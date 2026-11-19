@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="c34ba666df0aa02f7c6b6233675a6fe3a5d13b7368c60e0081b0a1431afbd1f4"
+BROOMVA_REGISTRY_SHA256="bd4d104b78fe28daf9918a7b6512e893d90e5b55081b229c271a32878b69acd8"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -74,6 +74,7 @@ _broomva_state_entry() {
         'leverage_metrics') printf '%s\n' 'leverage-metrics.jsonl' ;;
         'leverage_state') printf '%s\n' 'leverage-state.json' ;;
         'leverage_ship_state') printf '%s\n' 'leverage-ship-state.json' ;;
+        'leverage_fleet_state') printf '%s\n' 'leverage-fleet-state.json' ;;
         *) return 2 ;;
     esac
 }
