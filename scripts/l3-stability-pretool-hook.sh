@@ -44,10 +44,13 @@ L3_PATHS=(
     "AGENTS.md"
     ".control/policy.yaml"
     ".control/rcs-parameters.toml"
+    ".broomva/policy.yaml"
+    ".broomva/rcs-parameters.toml"
     "METALAYER.md"
     # BRO-1707: the leverage governor's own dial + sensors are L3 — an agent must not
     # silently retune the metric that watches it (governor-edits-its-own-setpoints).
     ".control/leverage-setpoints.yaml"
+    ".broomva/leverage-setpoints.yaml"
     "scripts/leverage-sensor.py"
     "scripts/leverage-ship-sensor.py"
     # BRO-3955: the fleet scan supplies m6 and the wait-time rows, so it is part of
@@ -83,10 +86,15 @@ fi
 # edits and sessions outside governed workspaces silent.
 SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
 source "$SELF_DIR/lib/broomva-paths.sh" || exit 0
-WORKSPACE="$(broomva_workspace_for --governed && printf '.')" || exit 0
+# --governed requires the legacy control directory. A moved workspace has only
+# the new one and is still governed; a workspace with neither is not.
+WORKSPACE="$(broomva_workspace_for && printf '.')" || exit 0
 WORKSPACE=${WORKSPACE%$'\n.'}  # preserve newlines in the directory name
 
-LOG_DIR="$WORKSPACE/$BROOMVA_REPO_LEGACY_DIR/audit"
+if [ ! -d "$WORKSPACE/$BROOMVA_REPO_LEGACY_DIR" ] && [ ! -d "$WORKSPACE/$BROOMVA_REPO_DIR" ]; then
+    exit 0
+fi
+LOG_DIR="$(broomva_repo_path audit "$WORKSPACE")" || exit 0
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 LOG_FILE="$LOG_DIR/l3-edits.jsonl"
 if [ -w "$(dirname "$LOG_FILE")" ] 2>/dev/null; then
