@@ -9,8 +9,7 @@ bstack's own tests check the control gate inside the bstack repository
 into. The `correct` skill (broomva/skills) does that. It keeps a rule registry in the
 workspace's governance folder and replays each rule's proofs and controls through the hook
 entry the harness would run. Bootstrap now calls it and ships the rows for bstack's own
-hooks. No runner code is copied into bstack, and bstack adds no command of its own for the
-registry: to replay one later, call the skill (`correct.py check`).
+hooks.
 
 - **`references/rules-pack.yaml`** — five rows that replay `scripts/control-gate-hook.sh`,
   entries for the five hooks bootstrap wires that enforce nothing, and two `gap` rows for
@@ -30,6 +29,13 @@ registry: to replay one later, call the skill (`correct.py check`).
   skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
   stops both. Without a copy of the skill that has `init --pack` it prints the install
   command and writes no registry. `BSTACK_SKIP_RULES=1` skips the phase.
+- **`bstack rules`** runs the skill's `status` by default and reports which parts of bstack's
+  pack are missing or differ. `bstack rules init` sets up a registry with the pack and replays
+  it. `bstack rules check` replays the existing registry. The CLI passes through the skill's
+  exit status.
+- **`bstack doctor`** reports the registry's status as an advisory check. It warns when the
+  registry lacks part of bstack's pack or could not be read. The check starts no hooks and
+  is hidden by `--quiet`.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook
   from then on. The skill says so when the hook is written, before the replay, and
@@ -71,9 +77,6 @@ registry: to replay one later, call the skill (`correct.py check`).
   - bstack sets no time limit on the replay. The skill's runner limits each case it
     replays, so a registry with many rows can still take minutes, and a copy of the skill
     that hangs holds bootstrap until it is stopped by hand.
-  - `bstack doctor` does not look at the registry. A hook that stops refusing is seen by
-    the skill's `correct.py check`, by the workspace's CI if it runs that, or by the next
-    bootstrap. Not by doctor.
   - Besides its own patterns the gate enforces every line of the policy file of the form
     `pattern: <regex>`, under any key, and does not read a line that begins `- pattern:`.
     It takes the rest of the line as the pattern, a trailing `# comment` included.

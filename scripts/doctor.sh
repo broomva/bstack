@@ -2184,6 +2184,23 @@ case "$_tree_status" in
        gap "working-tree entry ratchet failed" "see the failure above" ;;
 esac
 
+# Report the skill's read-only check without changing the totals or strict mode.
+section "34. Rule registry (advisory)"
+if [ "$QUIET" = "0" ]; then
+    _rules_status=0
+    _rules_report="$(BROOMVA_WORKSPACE="$WORKSPACE" bash "$BSTACK_REPO/scripts/rules-registry.sh" status 2>&1)" || _rules_status=$?
+    case "$_rules_status" in
+        0) echo "  [ok] rule registry holds all of bstack's pack" ;;
+        3) echo "  [warn] rule registry lacks part of bstack's pack" ;;
+        2) echo "  [warn] rule registry could not be read" ;;
+        127) echo "  [info] correct skill with status support is unavailable" ;;
+        *) echo "  [warn] rule registry status exited $_rules_status" ;;
+    esac
+    if [ -n "$_rules_report" ]; then
+        printf '%s\n' "$_rules_report" | sed 's/^/        /'
+    fi
+fi
+
 # ── summary ─────────────────────────────────────────────────────────────────
 echo ""
 TOTAL=$((PASSES + GAPS))

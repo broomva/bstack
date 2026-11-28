@@ -264,7 +264,7 @@ Future sessions inspect this for state. `bootstrap_status: failed` is captured t
    - `.claude/settings.json` (P1, P2, P7 hook wiring)
 3. Adds `make` targets to existing Makefile (or creates one): `bstack-check`, `control-audit`, `janitor`, `bstack-primitive-lint` (G-L3-1), `bstack-rule-of-three` (G-L3-2), `bstack-l3-trust` (combined L3 gates)
 4. Installs pre-commit hook (`.githooks/pre-commit`) via `git config core.hooksPath .githooks`
-   - Then **replays the control gate it wired**: `scripts/rules-registry.sh` finds the `correct` skill and runs its `init --pack references/rules-pack.yaml`, which writes a rule registry in the governance folder (the skill's starter rule plus bstack's rows) and runs every proof and control through the hook entry the harness would run. The starter rule comes with a hook that refuses edits on `main` and `master` where the harness runs it; the replay checks that it is registered. A workspace that already has a registry gets no file written, is replayed (a replay runs its hooks), and is told which of bstack's rows it lacks. To replay later, call the skill: `correct.py check`. Two of bstack's enforcing hooks have gap rows and are not replayed, and with the bstack plugin enabled the replay does not see the plugin's own hooks (BRO-3811). For a workspace bootstrapped before 0.53.0 see "Upgrading a workspace" in the 0.53.0 entry of `CHANGELOG.md`: the first replay there exits 1. Skip with `BSTACK_SKIP_RULES=1`
+   - Then **replays the control gate it wired**: `scripts/rules-registry.sh` finds the `correct` skill and runs its `init --pack references/rules-pack.yaml`, which writes a rule registry in the governance folder (the skill's starter rule plus bstack's rows) and runs every proof and control through the hook entry the harness would run. The starter rule comes with a hook that refuses edits on `main` and `master` where the harness runs it; the replay checks that it is registered. A workspace that already has a registry gets no file written, is replayed (a replay runs its hooks), and is told which of bstack's rows it lacks. To replay later, run `bstack rules check`. Two of bstack's enforcing hooks have gap rows and are not replayed, and with the bstack plugin enabled the replay does not see the plugin's own hooks (BRO-3811). For a workspace bootstrapped before 0.53.0 see "Upgrading a workspace" in the 0.53.0 entry of `CHANGELOG.md`: the first replay there exits 1. Skip with `BSTACK_SKIP_RULES=1`
 5. Runs `bstack doctor` to verify primitive contract compliance + `make bstack-l3-trust` to verify L3 gates pass
 6. Reports a *bootstrap receipt* — what was installed, what was scaffolded, what was already present
 7. **Recommends invoking `/autonomous` for the user's next substantive work unit** — the substrate is installed; the canonical mode is ready to engage
@@ -322,6 +322,17 @@ bstack bootstrap  =  STRUCTURED flow      →   GENERATIVE flow            →  
 Modes: default (full report), `--quiet` (only gaps), `--strict` (exit 1 on gap, for CI lanes). **Always exits 0 by default.** Each gap includes an actionable `→ fix:` hint.
 
 `bootstrap` invokes `doctor --quiet` automatically as its final step. The L3 trust gate (check 8) is the *substrate-level* equivalent of the new mode's anti-rationalization layer — both close the failure mode where governance evolves without machine-checkable evidence behind it.
+
+The rule registry section of `bstack doctor` uses the skill's read-only status check. It
+warns when the registry lacks part of bstack's pack or could not be read. The section is
+advisory and is hidden by `--quiet`.
+
+### `rules` — inspect or replay the rule registry
+
+Run `bstack rules` or `bstack rules status` to read the registry and see which parts of
+bstack's pack are missing or differ. This starts no hooks. Run `bstack rules init` to set
+up a registry with the pack and replay it, or `bstack rules check` to replay an existing
+registry. The CLI passes through the `correct` skill's exit status.
 
 ### `repair` — apply targeted fixes
 

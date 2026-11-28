@@ -3,9 +3,9 @@
 # replays the control gate it wired, and each row bstack ships (references/rules-pack.yaml)
 # fails when the gate stops refusing what the row replays.
 #
-# The replay is done by the `correct` skill (broomva/skills). This test needs a copy that
-# has `init --pack`: $BSTACK_TEST_CORRECT names its correct.py (CI pins one), otherwise the
-# installed skill is used. There is no skip path: without the skill the test fails.
+# The replay and read-only status are done by the `correct` skill (broomva/skills).
+# $BSTACK_TEST_CORRECT (CI) or $BSTACK_CORRECT names its correct.py. Otherwise the
+# installed skill is used. The test requires a copy with `init --pack` and `status`.
 #
 # Every case bootstraps an empty scratch repository under a scratch HOME, so the machine's
 # installed plugin and skills do not decide the result, and the workspaces, homes and
@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=97
+EXPECTED_ASSERTIONS=120
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -41,24 +41,28 @@ echo "── rules-pack (BRO-4147) ───────────────
 for name in $(compgen -v | grep -E '^GIT_' || true); do unset "$name"; done
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 # Nor does a bstack switch the caller happens to have set (BSTACK_NO_PLUGIN=1 turned the
-# plugin case into the other one): every BSTACK_* and BROOMVA_* variable is dropped, bar
-# the one that names the skill for this test. Each case sets what it needs.
+# plugin case into the other one): save the named skill, then drop every BSTACK_* and
+# BROOMVA_* variable. Each case sets what it needs.
+CORRECT="${BSTACK_TEST_CORRECT:-${BSTACK_CORRECT:-}}"
 for name in $(compgen -v | grep -E '^(BSTACK_|BROOMVA_)' || true); do
-    [ "$name" = BSTACK_TEST_CORRECT ] || unset "$name"
+    unset "$name"
 done
 REAL_SETTINGS="${HOME:-/nonexistent}/.claude/settings.json"
 real_settings_sum() { if [ -f "$REAL_SETTINGS" ]; then cksum <"$REAL_SETTINGS"; else echo none; fi; }
 REAL_SETTINGS_BEFORE="$(real_settings_sum)"
 
-CORRECT="${BSTACK_TEST_CORRECT:-}"
 if [ -z "$CORRECT" ]; then
     for candidate in "${HOME:-/nonexistent}/.claude/skills/correct/scripts/correct.py" \
                      "${HOME:-/nonexistent}/.agents/skills/correct/scripts/correct.py"; do
-        if [ -f "$candidate" ] && grep -q -- '--pack' "$candidate"; then CORRECT="$candidate"; break; fi
+        if [ -f "$candidate" ] && grep -qF -- '--pack' "$candidate" &&
+            grep -qF -- 'correct.py status' "$candidate"; then
+            CORRECT="$candidate"
+            break
+        fi
     done
 fi
-if [ -z "$CORRECT" ] || [ ! -f "$CORRECT" ] || ! grep -q -- '--pack' "$CORRECT"; then
-    echo "  [FAIL] no copy of the correct skill with \`init --pack\` (BSTACK_TEST_CORRECT='${BSTACK_TEST_CORRECT:-}')" >&2
+if [ ! -f "$CORRECT" ] || ! grep -qF -- '--pack' "$CORRECT" || ! grep -qF -- 'correct.py status' "$CORRECT"; then
+    echo "  [FAIL] no copy of the correct skill with init --pack and status (path: '$CORRECT')" >&2
     echo "         install it: npx skills add broomva/skills --skill correct -g" >&2
     exit 1
 fi
@@ -73,6 +77,7 @@ mkdir -p "$TMPDIR"
 OUT="$TMP/out"
 PACK="$REPO/references/rules-pack.yaml"
 SCRIPT="$REPO/scripts/rules-registry.sh"
+CLI="$REPO/bin/bstack"
 
 # shellcheck source=scripts/lib/broomva-paths.sh
 . "$REPO/scripts/lib/broomva-paths.sh"
@@ -151,19 +156,23 @@ boot() {
     env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" BSTACK_SKIP_SKILLS=1 "$@" \
         bash "$REPO/scripts/bootstrap.sh" >"$ws.log" 2>&1
 }
-# replay <workspace>: the skill's own `check` on it; output in $OUT, status in $RC. The
-# test asks the skill directly; bstack has no command of its own for this.
+# replay <workspace>: call the skill's `check` directly; output in $OUT, status in $RC.
 replay() {
     scratch "$1"
     RC=0
     env HOME="$HOME_PLAIN" python3 -I "$CORRECT" check --root "$1" >"$OUT" 2>&1 || RC=$?
 }
-# run_script <workspace> [VAR=value ...]: scripts/rules-registry.sh; output in $OUT, status in $RC.
-run_script() {
+# run_in <workspace> <command...>: run with the scratch HOME and skill; capture OUT and RC.
+run_in() {
     local ws="$1"; shift
     scratch "$ws"
     RC=0
-    env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" bash "$SCRIPT" >"$OUT" 2>&1 || RC=$?
+    env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" >"$OUT" 2>&1 || RC=$?
+}
+# run_script <workspace> [VAR=value ...]: run the wrapper with its default command.
+run_script() {
+    local ws="$1"; shift
+    run_in "$ws" env "$@" bash "$SCRIPT"
 }
 # tree_of <dir>: every path outside .git, and a checksum of every file's content.
 tree_of() { (cd "$1" && find . -path ./.git -prune -o -print | sort && find . -path ./.git -prune -o -type f -exec cksum {} + | sort); }
@@ -561,12 +570,10 @@ for tool in bash dirname grep; do ln -s "$(command -v "$tool")" "$TMP/no-python/
 RC=0
 env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" PATH="$TMP/no-python" "$TMP/no-python/bash" "$SCRIPT" >"$OUT" 2>&1 || RC=$?
 is "without python3 on PATH the script says so and exits 127" test "$RC" -eq 127 -a "$(grep -c 'python3 is not on PATH' "$OUT")" = 1 -a ! -e "$(registry_of "$BARE")"
-RC=0
-env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" --dry-run >"$OUT" 2>&1 || RC=$?
-is "the script takes no argument: exit 2, and nothing is written" test "$RC" -eq 2 -a ! -e "$(registry_of "$BARE")"
-RC=0
-env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" --unexpected >"$OUT" 2>&1 || RC=$?
-is "whatever the argument is" test "$RC" -eq 2 -a ! -e "$(registry_of "$BARE")"
+run_in "$BARE" bash "$SCRIPT" --dry-run
+is "an unknown registry argument exits 2 with one line and writes no registry" test "$RC" -eq 2 -a "$(wc -l <"$OUT")" -eq 1 -a ! -e "$(registry_of "$BARE")"
+run_in "$BARE" bash "$SCRIPT" init status
+is "extra registry arguments exit 2 with one line and write no registry" test "$RC" -eq 2 -a "$(wc -l <"$OUT")" -eq 1 -a ! -e "$(registry_of "$BARE")"
 
 # ── 9. A failure in this phase does not stop bootstrap, and its output is live ──
 echo "9. the phase cannot fail bootstrap"
@@ -609,6 +616,85 @@ is "bootstrap shows what the skill says while the skill is still running, unrele
 : >"$TMP/release"
 wait "$boot_pid"; RC=$?
 is "released, the skill ends with 77, and bootstrap reports it and still exits 0" test "$RC" -eq 0 -a "$(grep -c 'rule registry: exit 77' "$LIVE.log")" = 1
+
+# ── 10. Registry commands and the read-only doctor report (BRO-4192) ─────────
+echo "10. registry commands and doctor"
+cat >"$TMP/registry-args.py" <<'PY'
+# correct.py init --pack; correct.py status
+import sys
+print("\n".join(sys.argv[1:]))
+raise SystemExit({"init": 77, "status": 3, "check": 1}[sys.argv[1]])
+PY
+printf 'init\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/init.args"
+printf 'status\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/status.args"
+printf 'check\n--root\n%s\n' "$BARE" >"$TMP/check.args"
+for mode in init status check; do
+    run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$SCRIPT" "$mode"
+    is "wrapper passes exact $mode arguments" cmp -s "$OUT" "$TMP/$mode.args"
+done
+run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules init
+is "bstack rules init delegates and forwards exit 77" test "$RC" -eq 77 -a "$(cmp -s "$OUT" "$TMP/init.args"; echo $?)" = 0
+run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules check
+is "bstack rules check delegates and forwards exit 1" test "$RC" -eq 1 -a "$(cmp -s "$OUT" "$TMP/check.args"; echo $?)" = 0
+run_in "$BARE" bash "$CLI" --help
+is "usage lists bstack rules" has "$OUT" 'rules [init|status|check]'
+
+run_in "$WS" bash "$SCRIPT" status
+is "status after fresh bootstrap exits 0" test "$RC" -eq 0
+run_in "$WS" bash "$CLI" rules
+is "bare bstack rules uses status and forwards exit 0" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
+
+# The registered gate leaves a marker and otherwise behaves as before.
+OBSERVED="$(copy_ws "$WS" observed)" || exit 1
+GATE="$OBSERVED/scripts/control-gate-hook.sh"
+MARKER="$TMP/gate-ran"
+mv "$GATE" "$GATE.original" || exit 1
+printf '#!/usr/bin/env bash\n: > %q\nexec %q "$@"\n' "$MARKER" "$GATE.original" >"$GATE"
+chmod +x "$GATE"
+run_in "$OBSERVED" bash "$CLI" doctor
+is "doctor exits 0 and reports a complete rule registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
+is "doctor does not run the registered gate" test ! -e "$MARKER"
+run_in "$OBSERVED" bash "$SCRIPT" check
+is "check runs the registered gate and its replay passes" test "$RC" -eq 0 -a -f "$MARKER"
+
+# Remove one pack row; the skill names it even though doctor does not replay.
+python3 - "$(registry_of "$OBSERVED")" <<'PY' || exit 1
+import sys, yaml
+from pathlib import Path
+path = Path(sys.argv[1])
+data = yaml.safe_load(path.read_text())
+rows = [row for row in data["rules"] if row["id"] != "no-catastrophic-delete"]
+assert len(rows) == len(data["rules"]) - 1
+data["rules"] = rows
+path.write_text(yaml.safe_dump(data))
+PY
+run_in "$OBSERVED" bash "$SCRIPT" status
+is "status exits 3 and names the missing row" test "$RC" -eq 3 -a "$(grep -cF 'row(s) missing: no-catastrophic-delete' "$OUT")" = 1
+run_in "$OBSERVED" bash "$CLI" rules status
+is "bstack rules status forwards exit 3" test "$RC" -eq 3
+run_in "$OBSERVED" bash "$CLI" doctor
+is "doctor exits 0 and warns that part of the pack is missing" test "$RC" -eq 0 -a "$(grep -cF "[warn] rule registry lacks part of bstack's pack" "$OUT")" = 1
+is "doctor prints the skill's missing row line" has "$OUT" 'row(s) missing: no-catastrophic-delete'
+doctor_summary="$(grep -F '[bstack doctor]' "$OUT")"
+run_in "$OBSERVED" bash "$CLI" doctor --quiet
+is "quiet doctor omits the advisory and has the same summary" test "$RC" -eq 0 -a "$(grep -cEi 'rule registry|correct status|row\(s\) missing' "$OUT")" = 0 -a -n "$doctor_summary" -a "$(grep -F '[bstack doctor]' "$OUT")" = "$doctor_summary"
+
+run_in "$BARE" bash "$SCRIPT" status
+is "status without a registry exits 2" test "$RC" -eq 2
+run_in "$BARE" bash "$CLI" rules
+is "bare bstack rules forwards exit 2" test "$RC" -eq 2
+run_in "$BARE" bash "$CLI" doctor
+is "doctor exits 0 and warns that the registry could not be read" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry could not be read' "$OUT")" = 1
+is "doctor prints the skill's no-registry message" has "$OUT" 'there is no registry at'
+
+# This stand-in supports the pack option but predates status.
+old_skill="$HOME_ONE/.claude/skills/correct/scripts/correct.py"
+run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$SCRIPT" status
+is "status rejects a skill without status, exits 127 and shows the install hint" test "$RC" -eq 127 -a "$(grep -cF 'the only copy ran' "$OUT")" = 0 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
+run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
+is "bare bstack rules forwards exit 127" test "$RC" -eq 127
+run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" doctor
+is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cF '[info] correct skill with status support is unavailable' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
 
 is "the machine's own settings file was not touched" test "$(real_settings_sum)" = "$REAL_SETTINGS_BEFORE"
 
