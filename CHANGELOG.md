@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.53.0 — 2026-11-27
+## 0.53.0 — 2026-11-28
 
 ### feat(bootstrap): bootstrap ends with a rule registry that replays the control gate it wired (BRO-4147)
 
@@ -113,6 +113,22 @@ hooks.
   first line must already be on the terminal, or ends with 127 itself; no `python3`; no
   `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
+
+## 0.52.4 — 2026-11-28
+
+### fix(doctor): the wave check looks in the install; skipped schema sections name their python3 (BRO-4249)
+
+- **Wave check (doctor P19 row).** It looked for `bin/bstack-wave` and `scripts/wave.py`
+  in the workspace. They ship in the bstack install, and `bstack wave` runs them from
+  there, so a workspace without its own copies got a gap. It now looks in the install.
+- **Skipped schema sections.** The §10 and §11 skip lines name the `python3` they
+  checked, so a skip caused by a different interpreter first on `PATH` is visible.
+- **Tests.** `tests/doctor-false-gaps.test.sh`: six cases, including each half of the wave check (no `scripts/wave.py`, no `bin/bstack-wave`, a non-executable one). Each runs under a temp
+  `HOME` with every fixture setup asserted. Reverting either change fails its case.
+- **Not changed.** Doctor §9 keeps its wording contract: a primer passes with the
+  templates' rule sentence and Short-name index line. The leverage sensors' fallback
+  to the current directory, which let a session started in `$HOME` write a state
+  folder there, is tracked in BRO-4253.
 
 ## 0.52.3 — 2026-11-27
 
