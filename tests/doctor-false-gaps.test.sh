@@ -11,8 +11,9 @@
 #           workspace the hook-facing modes exit 0 and say why on stderr;
 #           --json and --closure print a JSON refusal and exit 1.
 #   hook    hooks/bstack-hook-guard.sh and scripts/knowledge-wakeup-hook.sh
-#           apply the same rule, by file identity (`-ef`), and survive an
-#           unset $HOME.
+#           apply the same rule against $HOME by file identity (`-ef`), and
+#           survive an unset $HOME; the sensors also check the password
+#           database's home.
 #
 # Hermetic: temp dirs only; inherited git state is cleared for the whole file
 # and discovery is fenced with GIT_CEILING_DIRECTORIES. The legacy folder name
@@ -38,12 +39,23 @@ nofiles() { [ "$(find "$1" -type f -not -path '*/.git/*' | wc -l | tr -d ' ')" =
 jsonok() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if ($1) else 1)" "$TMP/out" "${2:-}"; }
 
 # ── wave ────────────────────────────────────────────────────────────────────
-WS="$TMP/ws"; mkdir -p "$WS"; git -C "$WS" init -q
-DOC="$(BROOMVA_WORKSPACE="$WS" bash "$ROOT/scripts/doctor.sh" 2>&1)"
+WS="$TMP/ws"; mkdir -p "$WS" "$TMP/dochome"; git -C "$WS" init -q
+[ -d "$WS/.git" ] || { echo "  FAIL  setup: git init $WS"; exit 1; }
+DOC="$(HOME="$TMP/dochome" BROOMVA_WORKSPACE="$WS" bash "$ROOT/scripts/doctor.sh" 2>&1)"
 check "wave: found in the install" "grep -q '\[ok\] P19 mechanism' <<<\"\$DOC\""
 cp -R "$ROOT" "$TMP/install"; rm -f "$TMP/install/scripts/wave.py"
-DOC="$(BROOMVA_WORKSPACE="$WS" bash "$TMP/install/scripts/doctor.sh" 2>&1)"
+DOC="$(HOME="$TMP/dochome" BROOMVA_WORKSPACE="$WS" bash "$TMP/install/scripts/doctor.sh" 2>&1)"
 check "wave: an install without wave.py is a gap" "grep -q '\[gap\] P19 mechanism' <<<\"\$DOC\""
+
+# skipped schema sections name the python3 they checked: a shim first on PATH
+# that lacks jsonschema and PyYAML must be the interpreter the skip line names
+SHIM="$TMP/shim"; mkdir -p "$SHIM"
+printf '#!/bin/bash\nfor a in "$@"; do case "$a" in "import jsonschema, yaml"|"import yaml") exit 1;; esac; done\nexec %s "$@"\n' "$(command -v python3)" > "$SHIM/python3"
+chmod +x "$SHIM/python3"
+mkdir -p "$WS/$LEGACY" && printf 'gates: []\n' > "$WS/$LEGACY/policy.yaml"  # §11 runs only with a policy
+DOC="$(PATH="$SHIM:$PATH" HOME="$TMP/dochome" BROOMVA_WORKSPACE="$WS" bash "$ROOT/scripts/doctor.sh" 2>&1)"
+check "doctor §10: the skip line names the python3 it checked" "grep -qF 'not installed in $SHIM/python3' <<<\"\$DOC\""
+check "doctor §11: the skip line names the python3 it checked" "grep -qF 'gate-enforcement lint ($SHIM/python3)' <<<\"\$DOC\""
 
 # ── sensors ─────────────────────────────────────────────────────────────────
 for s in leverage-sensor.py leverage-ship-sensor.py; do
@@ -57,10 +69,12 @@ for s in leverage-sensor.py leverage-ship-sensor.py; do
   check "$s --json: in \$HOME, exit 1 with a JSON refusal" "[ $rc = 1 ] && jsonok 'd[\"workspace\"] is None and d[\"error\"]'"
   # a home that is a git repo, with no state folder yet
   h="$TMP/h2-$b"; mkdir -p "$h"; git -C "$h" init -q
+  [ -d "$h/.git" ] || { echo "  FAIL  setup: git init $h"; exit 1; }
   (cd "$h" && HOME="$h" GIT_CEILING_DIRECTORIES="$TMP" python3 -I "$S" --json >/dev/null 2>&1)
   check "$s: a git repo at \$HOME is not a workspace" "[ ! -e '$h/$LEGACY' ] && nofiles '$h'"
   # --workspace naming $HOME through a symlink
   h="$TMP/h3-$b"; mkdir -p "$h"; govern "$h"; ln -s "$h" "$TMP/h3link-$b"
+  [ "$TMP/h3link-$b" -ef "$h" ] || { echo "  FAIL  setup: symlink to $h"; exit 1; }
   (cd "$TMP" && HOME="$h" python3 -I "$S" --workspace "$TMP/h3link-$b" >/dev/null 2>&1)
   check "$s: --workspace through a symlink to \$HOME writes nothing" "nofiles '$h'"
   # a case-insensitive alias of $HOME (only where the file system folds case)
@@ -72,6 +86,19 @@ for s in leverage-sensor.py leverage-ship-sensor.py; do
     echo "  SKIP  $s: case alias (case-sensitive file system)"
   fi
 done
+
+# the password database's home is $HOME even when $HOME says otherwise
+PWHOME="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+[ -d "$PWHOME" ] || { echo "  FAIL  setup: no password-database home"; exit 1; }
+(cd "$TMP" && HOME="$TMP/elsewhere" python3 -I "$ROOT/scripts/leverage-sensor.py" --workspace "$PWHOME" --json --no-store >"$TMP/out" 2>/dev/null); rc=$?
+check "leverage-sensor.py: the password-database home is refused when \$HOME differs" "[ $rc = 1 ] && jsonok 'd[\"workspace\"] is None'"
+(cd "$TMP" && HOME="$TMP/elsewhere" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --workspace "$PWHOME" --json >"$TMP/out" 2>/dev/null); rc=$?
+check "leverage-ship-sensor.py: the password-database home is refused when \$HOME differs" "[ $rc = 1 ] && jsonok 'd[\"workspace\"] is None'"
+
+# `link/..` names the link target's parent, not the link's parent
+L="$TMP/dotdot"; mkdir -p "$L/real/sub"; govern "$L/real"; ln -s "$L/real/sub" "$L/link"
+(cd "$L" && HOME="$L" python3 -I "$ROOT/scripts/leverage-sensor.py" --workspace link/.. --json --no-store >"$TMP/out" 2>/dev/null)
+check "leverage-sensor.py: --workspace link/.. resolves physically, not to \$HOME" "jsonok 'd.get(\"workspace\") and __import__(\"os\").path.samefile(d[\"workspace\"], sys.argv[2])' '$L/real'"
 
 # positive control: a governed directory that is not $HOME is measured
 g="$TMP/g"; mkdir -p "$g"; govern "$g"
@@ -85,6 +112,8 @@ check "leverage-sensor.py --closure: in \$HOME, exit 1 with closed=false" "[ $rc
 d="$TMP/fixture"; mkdir -p "$d"; echo '[]' > "$TMP/prs.json"
 (cd "$d" && HOME="$d" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --fixture "$TMP/prs.json" --config-json '{"repos":[]}' --json >"$TMP/out" 2>/dev/null); rc=$?
 check "ship --fixture --config-json: runs without a workspace" "[ $rc = 0 ] && jsonok 'True' && nofiles '$d'"
+(cd "$d" && HOME="$d" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --fixture "$TMP/prs.json" --json >"$TMP/out" 2>/dev/null); rc=$?
+check "ship --fixture: runs without a workspace on default setpoints" "[ $rc = 0 ] && jsonok 'True' && nofiles '$d'"
 
 # ── hooks ───────────────────────────────────────────────────────────────────
 # Stub sensors record whether the wakeup hook called them (its first call is
@@ -102,6 +131,10 @@ guard "$h" env HOME="$h";                  check "hook guard: in \$HOME, runs no
 wake "$h" env HOME="$TMP/hk-link";         check "wakeup hook: \$HOME behind a symlink, runs no sensor" "[ ! -e '$TMP/called' ]"
 guard "$h" env HOME="$TMP/hk-link";        check "hook guard: \$HOME behind a symlink, runs nothing" "[ ! -e '$TMP/ran' ]"
 wake "$h" env HOME="$h" CDPATH="$TMP/ws";  check "wakeup hook: CDPATH does not disguise \$HOME" "[ ! -e '$TMP/called' ]"
+# a decoy named like the workspace on CDPATH: `cd hk-home` would land there
+mkdir -p "$TMP/cdpath/hk-home"
+wake "$TMP" env HOME="$h" BROOMVA_WORKSPACE=hk-home CDPATH="$TMP/cdpath"; check "wakeup hook: a relative workspace with CDPATH is still \$HOME" "[ ! -e '$TMP/called' ]"
+guard "$TMP" env HOME="$h" BROOMVA_WORKSPACE=hk-home CDPATH="$TMP/cdpath"; check "hook guard: a relative workspace with CDPATH is still \$HOME" "[ ! -e '$TMP/ran' ]"
 
 n="$TMP/hk-plain"; mkdir -p "$n"
 wake "$n" env HOME="$TMP/elsewhere";       check "wakeup hook: an ungoverned non-git directory runs no sensor" "[ ! -e '$TMP/called' ]"

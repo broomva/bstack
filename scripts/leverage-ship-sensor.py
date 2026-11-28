@@ -96,13 +96,17 @@ def resolve_workspace(arg=None):
     root, and a ~/.control is the defect doctor reports (BRO-4249). Outside a git
     repo, the current directory counts only when it holds .control/, the same
     test hooks/bstack-hook-guard.sh applies."""
-    cand = None
+    cand = raw = None
     if arg:
-        cand = os.path.abspath(arg)
+        raw = arg
     else:
-        env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-        if env:
-            cand = os.path.abspath(env)
+        raw = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
+    if raw:
+        # abspath collapses `..` lexically, so `link/..` would name the link's
+        # parent rather than its target's; resolve such a path physically, as
+        # the file system and the hooks' `-ef` do.
+        cand = (os.path.realpath(raw) if ".." in raw.replace("\\", "/").split("/")
+                else os.path.abspath(raw))
     if cand is None:
         try:
             top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
@@ -339,9 +343,10 @@ def main():
     args = ap.parse_args()
 
     workspace = resolve_workspace(args.workspace)
-    if workspace is None and not (args.fixture and args.config_json):
-        # --fixture with --config-json is hermetic: it neither reads nor writes
-        # the workspace. Every other path reads its setpoints or state.
+    if workspace is None and not (args.fixture or args.no_store):
+        # Only the throttle read and the state write need a workspace. --fixture
+        # and --no-store do neither, so they run without one on default setpoints
+        # (or --config-json), as they did before BRO-4249.
         reason = "no workspace: none given, no git repo and no governed current directory, or the one found is $HOME"
         if args.json:
             print(json.dumps({"workspace": None, "error": reason}, indent=2))
@@ -349,7 +354,7 @@ def main():
         print(f"leverage-ship-sensor: {reason}; nothing measured", file=sys.stderr)
         return
 
-    if args.throttle and not args.fixture:
+    if args.throttle and not args.fixture and workspace:
         try:
             st = json.load(open(os.path.join(workspace, ".control", "leverage-ship-state.json")))
             if time.time() - datetime.fromisoformat(st["measured_at"]).timestamp() < args.throttle:
@@ -360,8 +365,8 @@ def main():
         cfg = json.loads(args.config_json)
         window = args.window if args.window is not None else 7
     else:
-        setpoints_path = os.path.join(workspace, ".control", "leverage-setpoints.yaml")
-        setpoints = load_setpoints(setpoints_path)
+        setpoints = (load_setpoints(os.path.join(workspace, ".control", "leverage-setpoints.yaml"))
+                     if workspace else {})
         cfg = setpoints.get("ship_signal", {}) or {}
         window = args.window if args.window is not None else setpoints.get("window_days", 7)
 

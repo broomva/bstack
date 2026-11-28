@@ -71,13 +71,17 @@ def resolve_workspace(arg=None):
     root, and a ~/.control is the defect doctor reports (BRO-4249). Outside a git
     repo, the current directory counts only when it holds .control/, the same
     test hooks/bstack-hook-guard.sh applies."""
-    cand = None
+    cand = raw = None
     if arg:
-        cand = os.path.abspath(arg)
+        raw = arg
     else:
-        env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-        if env:
-            cand = os.path.abspath(env)
+        raw = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
+    if raw:
+        # abspath collapses `..` lexically, so `link/..` would name the link's
+        # parent rather than its target's; resolve such a path physically, as
+        # the file system and the hooks' `-ef` do.
+        cand = (os.path.realpath(raw) if ".." in raw.replace("\\", "/").split("/")
+                else os.path.abspath(raw))
     if cand is None:
         try:
             top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
