@@ -97,7 +97,7 @@ fi
 LOG_DIR="$(broomva_repo_path audit "$WORKSPACE")" || exit 0
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 LOG_FILE="$LOG_DIR/l3-edits.jsonl"
-if [ -w "$(dirname "$LOG_FILE")" ] 2>/dev/null; then
+if [ -w "$LOG_DIR" ] && _broomva_ok "$LOG_FILE" 1 && [ ! -d "$LOG_FILE" ]; then
     # tool_name must be a bare JSON string VALUE (e.g. "Edit"). The prior grep
     # captured the whole `"tool_name":"Edit"` pair and re-embedded it under %s,
     # producing malformed `"tool_name":"tool_name":"Edit"` (BRO-1707 fix).
