@@ -56,7 +56,13 @@ def resolve_workspace(arg=None):
             return top
     except Exception:
         pass
-    return os.getcwd()
+    # Outside a git repo, the current directory counts only if it already holds
+    # workspace state. A session started in $HOME used to create ~/.control and
+    # write empty metrics there (BRO-4249); now there is no workspace to measure.
+    cwd = os.getcwd()
+    if any(os.path.isdir(os.path.join(cwd, d)) for d in (".control", ".broomva")):
+        return cwd
+    return None
 
 
 def transcript_glob(workspace, arg=None):
@@ -1173,6 +1179,10 @@ def main():
     args = ap.parse_args()
 
     workspace = resolve_workspace(args.workspace)
+    if workspace is None:
+        print("no workspace here (not a git repo, no .control/ or .broomva/); "
+              "pass --workspace or set BROOMVA_WORKSPACE", file=sys.stderr)
+        return
     glob_pat = transcript_glob(workspace, args.transcripts)
     setpoints_path = os.path.join(workspace, ".control", "leverage-setpoints.yaml")
     state_file = os.path.join(workspace, ".control", "leverage-state.json")

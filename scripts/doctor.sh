@@ -380,8 +380,9 @@ for i in "${!SCRIPT_PATHS[@]}"; do
 done
 
 # P19 mechanism: bstack wave subcommand
-_WAVE_BIN="$WORKSPACE/bin/bstack-wave"
-_WAVE_PY="$WORKSPACE/scripts/wave.py"
+# wave ships in the bstack install, not in the workspace (BRO-4249)
+_WAVE_BIN="$BSTACK_REPO/bin/bstack-wave"
+_WAVE_PY="$BSTACK_REPO/scripts/wave.py"
 if [ -x "$_WAVE_BIN" ] && [ -f "$_WAVE_PY" ]; then
   ok "P19 mechanism: bin/bstack-wave + scripts/wave.py present"
 else
@@ -520,7 +521,10 @@ fi
 
 # ── 9. Naming convention propagation ────────────────────────────────────────
 # The `Name (Pn)` rule must be present in the LLM-loaded surfaces (CLAUDE.md +
-# AGENTS.md). The Short-name index must enumerate exactly 20 primitives. Closes
+# AGENTS.md), and those surfaces must pair every primitive with its name: the
+# Short-name index line with exactly 20 entries, or a primitive table whose rows
+# read `| Pn | **Name** |` for all 20 (a compacted primer keeps only the table;
+# BRO-4249). Closes
 # the failure mode where agents revert to bare `Pn` in prose because the rule
 # was buried in only one document.
 section "9. Naming convention propagation (Name (Pn) rule)"
@@ -530,7 +534,7 @@ for f in CLAUDE.md AGENTS.md; do
     [ -f "$fp" ] || continue
 
     # 9a. Naming rule present (the binding instruction in prose)
-    if grep -qE "use the .*Name \(Pn\). form" "$fp" 2>/dev/null; then
+    if grep -qiE "use (the )?[^ ]*Name \(Pn\)" "$fp" 2>/dev/null; then
         ok "$f restates the Name (Pn) naming rule"
     else
         gap "$f missing the Name (Pn) naming rule in prose" \
@@ -548,8 +552,14 @@ for f in CLAUDE.md AGENTS.md; do
                 "the Short-name index must list every primitive once; add or remove entries to match"
         fi
     else
-        gap "$f missing **Short-name index** line" \
-            "add the canonical short-name index after the naming rule"
+        tbl_entries="$(grep -oE '^\| P[0-9]+ \| \*\*[^*]+\*\* \|' "$fp" 2>/dev/null \
+            | grep -oE 'P[0-9]+' | sort -u | wc -l | tr -d ' ')"
+        if [ "$tbl_entries" = "$EXPECTED_INDEX_COUNT" ]; then
+            ok "$f primitive table names all $EXPECTED_INDEX_COUNT primitives"
+        else
+            gap "$f missing **Short-name index** line (and no primitive table names all $EXPECTED_INDEX_COUNT)" \
+                "add the canonical short-name index after the naming rule"
+        fi
     fi
 done
 
@@ -572,7 +582,7 @@ if [ ! -d "$SCHEMAS_DIR" ]; then
 elif ! command -v python3 >/dev/null 2>&1; then
     echo "  [skip] python3 not available — cannot run schema validation"
 elif ! python3 -c "import jsonschema, yaml" 2>/dev/null; then
-    echo "  [skip] python3 packages jsonschema + PyYAML not installed"
+    echo "  [skip] python3 packages jsonschema + PyYAML not installed in $(command -v python3)"
     echo "         pip install jsonschema PyYAML  (then re-run bstack doctor)"
 else
     # Validate primitives.yaml against primitives.v1.json
@@ -633,7 +643,7 @@ POLICY_FOR_GATES="$WORKSPACE/.control/policy.yaml"
 if [ ! -f "$POLICY_FOR_GATES" ]; then
     echo "  [skip] no policy.yaml at $POLICY_FOR_GATES"
 elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import yaml" 2>/dev/null; then
-    echo "  [skip] python3 + PyYAML required for gate-enforcement lint"
+    echo "  [skip] python3 + PyYAML required for gate-enforcement lint ($(command -v python3 || echo 'no python3'))"
 else
     gate_lint=$(python3 - "$POLICY_FOR_GATES" <<'PYEOF'
 import sys, yaml

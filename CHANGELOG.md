@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.52.4 — 2026-11-28
+
+### fix(doctor): three false gaps, and the leverage sensors no longer write to `~/.control` (BRO-4249)
+
+- **Wave check (doctor P19 row).** It looked for `bin/bstack-wave` and `scripts/wave.py`
+  in the workspace. Both ship in the bstack install, and `bstack wave` runs them from
+  there, so every workspace got a gap. It now looks in the install.
+- **Naming rule (doctor §9).** A primer that keeps the 20-row primitive table
+  (`| Pn | **Name** | … |`) and says "Use `Name (Pn)` when referencing a primitive"
+  now passes. A table missing a row, or a primer without the rule, is still a gap.
+  The templates still carry the Short-name index line; that form passes as before.
+- **Leverage sensors.** `scripts/leverage-sensor.py` and `scripts/leverage-ship-sensor.py`
+  fell back to the current directory when there was no `--workspace`, no
+  `BROOMVA_WORKSPACE` and no git repo. A session started in `$HOME` created
+  `~/.control` and wrote empty metrics there, which doctor then reported. Outside a
+  git repo they now use the current directory only if it already has `.control/` or
+  `.broomva/`; otherwise they print one line to stderr and write nothing.
+- **Skipped schema sections.** The §10 and §11 skip lines now name the `python3`
+  they checked, so a skip caused by a different interpreter on `PATH` is visible.
+- **Tests.** `tests/doctor-false-gaps.test.sh` covers all three changes, with a
+  failing case for each.
+
 ## 0.52.3 — 2026-11-27
 
 ### docs(primitives): the P20 round budget points to the cross-review skill (BRO-4180)
