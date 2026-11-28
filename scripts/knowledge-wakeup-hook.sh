@@ -16,13 +16,6 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 SENSOR="$SELF_DIR/leverage-sensor.py"
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
-# $HOME is never a workspace (BRO-4249): a ~/.control left by an older run is the
-# defect doctor reports, and the sensors would write to it. `-ef` compares file
-# identity, so a symlink, a case-insensitive alias or CDPATH cannot disguise it.
-# With $HOME unset this check passes; the sensors, which do the writing, then
-# check the password database's home themselves.
-if [ -n "${HOME:-}" ] && [ "$WORKSPACE" -ef "$HOME" ]; then exit 0; fi
-git -C "$WORKSPACE" rev-parse --show-toplevel >/dev/null 2>&1 || [ -d "$WORKSPACE/.control" ] || exit 0
 
 # python3 -I, never bare python3 (BRO-2652): no script dir, cwd, PYTHONPATH or user
 # site on sys.path, so a json.py beside the sensors or in the environment cannot

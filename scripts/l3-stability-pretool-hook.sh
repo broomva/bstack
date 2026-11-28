@@ -53,8 +53,6 @@ L3_PATHS=(
     # The context ledger runs inside the sensor's process and its headline joins the
     # sensor's `metrics`, so it is part of the metric that watches the agent.
     "scripts/context_ledger.py"
-    # BRO-4249: decides which workspace both sensors measure.
-    "scripts/sensor_workspace.py"
 )
 
 # Check if file_path matches any L3 path (suffix match on basename or full

@@ -29,12 +29,6 @@
 set -euo pipefail
 
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
-# $HOME is never a workspace (BRO-4249): a ~/.control left by an older run is the
-# defect doctor reports, and the sensors would write to it. `-ef` compares file
-# identity, so a symlink, a case-insensitive alias or CDPATH cannot disguise it.
-# With $HOME unset this check passes; the sensors, which do the writing, then
-# check the password database's home themselves.
-if [ -n "${HOME:-}" ] && [ "$WORKSPACE" -ef "$HOME" ]; then exit 0; fi
 
 # Not a bstack-governed workspace — no-op (exit 0, no output). The wrapped hooks are
 # SessionStart/Stop only, so "no opinion" is the correct neutral result.

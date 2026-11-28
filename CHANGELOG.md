@@ -2,41 +2,19 @@
 
 ## 0.52.4 — 2026-11-28
 
-### fix(doctor): the wave check looks in the install; the leverage sensors and their hooks never treat `$HOME` as a workspace (BRO-4249)
+### fix(doctor): the wave check looks in the install; skipped schema sections name their python3 (BRO-4249)
 
 - **Wave check (doctor P19 row).** It looked for `bin/bstack-wave` and `scripts/wave.py`
   in the workspace. They ship in the bstack install, and `bstack wave` runs them from
   there, so a workspace without its own copies got a gap. It now looks in the install.
-- **Leverage sensors.** `scripts/leverage-sensor.py` and `scripts/leverage-ship-sensor.py`
-  fell back to the current directory when nothing else named a workspace, so a
-  session started in `$HOME` created a state folder there and wrote empty metrics
-  into it. Both now take their workspace from one resolver, `scripts/sensor_workspace.py`.
-  - **Order:** `--workspace`, then `BSTACK_WORKSPACE` / `BROOMVA_WORKSPACE`, then the
-    git top level, then the current directory if it holds `.control/` (the test
-    `hooks/bstack-hook-guard.sh` already applied).
-  - **`$HOME` is never a workspace.** The check compares file identity against both
-    `$HOME` and the password database's home, so a symlink, a case-insensitive
-    alias, or a redirected or unset `$HOME` does not hide it. A path containing `..`
-    is resolved physically, as the file system does.
-  - **Without a workspace:** `--json` and `--closure` print a JSON refusal and exit 1.
-    The hook-facing modes print one line to stderr and exit 0.
-  - **Ship sensor:** `--fixture` and `--no-store` read and write no workspace state,
-    so they still run without a workspace, on default setpoints or
-    `--config-json`. A `--workspace` or environment that names `$HOME` is refused in
-    every mode.
-- **Hooks.** `hooks/bstack-hook-guard.sh` and `scripts/knowledge-wakeup-hook.sh`
-  refuse `$HOME` with `-ef`, so a symlink, a case alias or `CDPATH` cannot disguise
-  it. An unset `$HOME` raises no error; the sensors' own check covers that case.
-  Before, the wakeup hook passed `--workspace "$PWD"` for any directory. It now
-  passes it only for a git repo or a governed directory.
 - **Skipped schema sections.** The §10 and §11 skip lines name the `python3` they
-  checked, so a skip caused by a different interpreter on `PATH` is visible.
-- **Tests.** `tests/doctor-false-gaps.test.sh` has 37 cases. They cover each `$HOME`
-  alias found in review, the password-database home, a `CDPATH` decoy, `link/..`, an explicit `$HOME` in each ship mode,
-  the fixture runs, positive controls for a governed directory, the skip lines and
-  the wave check. Every fixture setup is asserted.
-- **Not changed.** Doctor §9, the naming-rule check, keeps its wording contract. A
-  primer passes it with the templates' sentence and Short-name index line.
+  checked, so a skip caused by a different interpreter first on `PATH` is visible.
+- **Tests.** `tests/doctor-false-gaps.test.sh`: four cases. Each runs under a temp
+  `HOME` with every fixture setup asserted. Reverting either change fails its case.
+- **Not changed.** Doctor §9 keeps its wording contract: a primer passes with the
+  templates' rule sentence and Short-name index line. The leverage sensors' fallback
+  to the current directory, which let a session started in `$HOME` write a state
+  folder there, is tracked in BRO-4253.
 
 ## 0.52.3 — 2026-11-27
 

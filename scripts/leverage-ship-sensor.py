@@ -69,22 +69,19 @@ PENDING_SIGNALS = {"PENDING", "EXPECTED", "IN_PROGRESS", "QUEUED", "WAITING"}
 
 
 def resolve_workspace(arg=None):
-    """(workspace, why) from scripts/sensor_workspace.py, loaded by FILE PATH:
-    the hooks start this file with `python3 -I`, which leaves the script
-    directory off sys.path. That module states the rule (BRO-4249)."""
-    import importlib.util
-    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "sensor_workspace.py")
-    spec = importlib.util.spec_from_file_location("sensor_workspace", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.resolve(arg, ".control")
-
-
-_NO_WORKSPACE = {
-    "none": "no workspace: none given, no git repo, and the current directory is not governed",
-    "home-implicit": "no workspace: the git repo or current directory found is $HOME, which is never one",
-    "home-explicit": "refused: --workspace or the environment names $HOME, which is never a workspace",
-}
+    if arg:
+        return os.path.abspath(arg)
+    env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
+    if env:
+        return os.path.abspath(env)
+    try:
+        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        if top:
+            return top
+    except Exception:
+        pass
+    return os.getcwd()
 
 
 def _import_yaml():
@@ -305,20 +302,9 @@ def main():
                     help="skip recompute if ship-state younger than N sec (SessionStart wire)")
     args = ap.parse_args()
 
-    workspace, why = resolve_workspace(args.workspace)
-    # Only the throttle read and the state write need a workspace. --fixture and
-    # --no-store do neither, so they run without one on default setpoints (or
-    # --config-json), as they did before BRO-4249 — unless the caller named $HOME,
-    # which is refused whatever the mode.
-    if why == "home-explicit" or (workspace is None and not (args.fixture or args.no_store)):
-        reason = _NO_WORKSPACE[why]
-        if args.json:
-            print(json.dumps({"workspace": None, "error": reason}, indent=2))
-            sys.exit(1)
-        print(f"leverage-ship-sensor: {reason}; nothing measured", file=sys.stderr)
-        return
+    workspace = resolve_workspace(args.workspace)
 
-    if args.throttle and not args.fixture and workspace:
+    if args.throttle and not args.fixture:
         try:
             st = json.load(open(os.path.join(workspace, ".control", "leverage-ship-state.json")))
             if time.time() - datetime.fromisoformat(st["measured_at"]).timestamp() < args.throttle:
@@ -329,8 +315,8 @@ def main():
         cfg = json.loads(args.config_json)
         window = args.window if args.window is not None else 7
     else:
-        setpoints = (load_setpoints(os.path.join(workspace, ".control", "leverage-setpoints.yaml"))
-                     if workspace else {})
+        setpoints_path = os.path.join(workspace, ".control", "leverage-setpoints.yaml")
+        setpoints = load_setpoints(setpoints_path)
         cfg = setpoints.get("ship_signal", {}) or {}
         window = args.window if args.window is not None else setpoints.get("window_days", 7)
 

@@ -1016,7 +1016,6 @@ class Cli(unittest.TestCase):
         probe = self.root / "scripts"
         probe.mkdir()
         shutil.copy(SCRIPTS / "leverage-sensor.py", probe / "leverage-sensor.py")
-        shutil.copy(SCRIPTS / "sensor_workspace.py", probe / "sensor_workspace.py")  # the resolver it loads (BRO-4249)
         marker = self.root / "ledger-ran"
         (probe / "context_ledger.py").write_text(
             "import os\nDEFAULT_BUDGET_S = 12.0\ndef analyze_context(*a):\n"
@@ -1043,7 +1042,6 @@ class Cli(unittest.TestCase):
         broken = self.root / "scripts"
         broken.mkdir()
         shutil.copy(SCRIPTS / "leverage-sensor.py", broken / "leverage-sensor.py")
-        shutil.copy(SCRIPTS / "sensor_workspace.py", broken / "sensor_workspace.py")  # the resolver it loads (BRO-4249)
         (broken / "context_ledger.py").write_text("raise RuntimeError('ledger import exploded')\n")
         rec = json.loads(self.run_sensor(broken, "--json"))
         self.assertEqual(rec["context_ledger"]["status"], "error")
