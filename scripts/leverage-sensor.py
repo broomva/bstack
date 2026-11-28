@@ -43,29 +43,56 @@ _START = time.monotonic()
 LEDGER_DEADLINE_S = 20.0
 
 
-def resolve_workspace(arg=None):
-    if arg:
-        return os.path.abspath(arg)
-    env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-    if env:
-        return os.path.abspath(env)
+def _is_home(path):
+    """True when `path` is the user's home directory, by file identity (st_dev,
+    st_ino), not by spelling: a symlink, a case-insensitive alias or a relative
+    path to it all count. Both $HOME and the password database's home are checked,
+    so an unset or redirected $HOME does not hide it."""
+    homes = [os.path.expanduser("~")]
     try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
-        if top:
-            return top
+        import pwd
+        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
     except Exception:
         pass
-    # Outside a git repo, the current directory is a workspace only when it is
-    # governed (holds .control/, the same test hooks/bstack-hook-guard.sh applies)
-    # and is not $HOME. ~/.broomva is the machine state root, and a ~/.control
-    # left by an older run is the defect doctor reports, not a workspace: a
-    # session started in $HOME must not write there (BRO-4249).
-    cwd = os.getcwd()
-    home = os.path.realpath(os.path.expanduser("~"))
-    if os.path.realpath(cwd) != home and os.path.isdir(os.path.join(cwd, ".control")):
-        return cwd
-    return None
+    for home in homes:
+        try:
+            if home and os.path.samefile(path, home):
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def resolve_workspace(arg=None):
+    """The workspace to measure, or None.
+
+    $HOME is never one, however it is reached (--workspace, the environment, a
+    git repo at $HOME, or the current directory): ~/.broomva is the machine state
+    root, and a ~/.control is the defect doctor reports (BRO-4249). Outside a git
+    repo, the current directory counts only when it holds .control/, the same
+    test hooks/bstack-hook-guard.sh applies."""
+    cand = None
+    if arg:
+        cand = os.path.abspath(arg)
+    else:
+        env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
+        if env:
+            cand = os.path.abspath(env)
+    if cand is None:
+        try:
+            top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
+                                 capture_output=True, text=True, timeout=5).stdout.strip()
+            if top:
+                cand = top
+        except Exception:
+            pass
+    if cand is None:
+        cwd = os.getcwd()
+        if os.path.isdir(os.path.join(cwd, ".control")):
+            cand = cwd
+    if cand is None or _is_home(cand):
+        return None
+    return cand
 
 
 def transcript_glob(workspace, arg=None):
@@ -1186,7 +1213,7 @@ def main():
         # Machine-readable callers get a machine-readable refusal and a failing
         # exit; the hook-facing modes (--brief, --cached, --throttle, human) say
         # why on stderr and exit 0, because a session outside a repo is normal.
-        reason = "no workspace: not in a git repo, not a governed directory other than $HOME, and neither --workspace nor BROOMVA_WORKSPACE is set"
+        reason = "no workspace: none given, no git repo and no governed current directory, or the one found is $HOME"
         if args.closure:
             print(json.dumps({"closed": False, "reason": reason}, indent=2))
             sys.exit(1)

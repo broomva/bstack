@@ -2,38 +2,34 @@
 
 ## 0.52.4 — 2026-11-28
 
-### fix(doctor): three false gaps; the leverage sensors and their hooks no longer write outside a workspace (BRO-4249)
+### fix(doctor): the wave check looks in the install; the leverage sensors and their hooks never treat `$HOME` as a workspace (BRO-4249)
 
 - **Wave check (doctor P19 row).** It looked for `bin/bstack-wave` and `scripts/wave.py`
-  in the workspace. Both ship in the bstack install, and `bstack wave` runs them from
-  there, so every workspace that is not itself a bstack checkout got a gap. It now
-  looks in the install.
-- **Naming rule (doctor §9a).** The rule passes when "use" opens a sentence or a clause
-  before `Name (Pn)`: "Use `Name (Pn)` when…" and the templates' "…, use the
-  `Name (Pn)` form". "Do not use `Name (Pn)`" and "asked agents to use `Name (Pn)`"
-  are gaps.
-- **Name pairing (doctor §9b).** Passes when the Short-name index line, or one
-  contiguous table whose rows open `| Pn | **Name** |`, names P1..P20 once each. The
-  index check used to count entries, so a duplicate in place of a missing primitive
-  passed; it now checks each number. A stale index no longer hides a full table.
+  in the workspace. They ship in the bstack install, and `bstack wave` runs them from
+  there, so a workspace without its own copies got a gap. It now looks in the install.
 - **Leverage sensors.** `scripts/leverage-sensor.py` and `scripts/leverage-ship-sensor.py`
-  fell back to the current directory when there was no `--workspace`, no
-  `BROOMVA_WORKSPACE` and no git repo. A session started in `$HOME` created a state
-  folder there and wrote empty metrics into it. Outside a git repo, the current
-  directory now counts only when it holds `.control/` (the test
-  `hooks/bstack-hook-guard.sh` already applied) and is not `$HOME`. `~/.broomva` is
-  the machine state root, and a leftover `~/.control` is the defect doctor reports;
-  neither makes `$HOME` a workspace. Without a workspace, `--json` and `--closure`
-  print a JSON refusal and exit 1. The hook-facing modes print one line to stderr
-  and exit 0. `--fixture` with `--config-json` still runs, since it neither reads
-  nor writes a workspace.
+  fell back to the current directory when nothing else named a workspace, so a
+  session started in `$HOME` created a state folder there and wrote empty metrics
+  into it. `$HOME` is now never a workspace, however it is reached: `--workspace`,
+  `BROOMVA_WORKSPACE`, a git repo at `$HOME`, or the current directory. The check
+  compares file identity against both `$HOME` and the password database's home, so
+  a symlink, a case-insensitive alias or an unset `$HOME` does not hide it. Outside
+  a git repo, the current directory counts only when it holds `.control/`, the test
+  `hooks/bstack-hook-guard.sh` already applied. Without a workspace, `--json` and
+  `--closure` print a JSON refusal and exit 1. The hook-facing modes print one line
+  to stderr and exit 0. `--fixture` with `--config-json` still runs, since it
+  neither reads nor writes a workspace.
 - **Hooks.** `hooks/bstack-hook-guard.sh` and `scripts/knowledge-wakeup-hook.sh`
-  apply the same rule: `$HOME` is never a workspace. Before, the wakeup hook passed
-  `--workspace "$PWD"` for any directory.
+  apply the same rule with `-ef`, so `CDPATH` and symlinks cannot disguise `$HOME`,
+  and an unset `$HOME` raises no error. Before, the wakeup hook passed
+  `--workspace "$PWD"` for any directory. It now passes it only for a git repo or a
+  governed directory.
 - **Skipped schema sections.** The §10 and §11 skip lines name the `python3` they
   checked, so a skip caused by a different interpreter on `PATH` is visible.
-- **Tests.** `tests/doctor-false-gaps.test.sh` has 29 cases: every bypass
-  found in review, plus a positive control. Reverting any one fix makes at least one case fail.
+- **Tests.** `tests/doctor-false-gaps.test.sh` has 27 cases: each `$HOME` alias
+  found in review, positive controls for a governed directory, and the wave check.
+- **Not changed.** Doctor §9, the naming-rule check, keeps its wording contract. A
+  primer passes it with the templates' sentence and Short-name index line.
 
 ## 0.52.3 — 2026-11-27
 

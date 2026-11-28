@@ -521,10 +521,7 @@ fi
 
 # ── 9. Naming convention propagation ────────────────────────────────────────
 # The `Name (Pn)` rule must be present in the LLM-loaded surfaces (CLAUDE.md +
-# AGENTS.md), and those surfaces must pair every primitive with its name: the
-# Short-name index line with exactly 20 entries, or a primitive table whose rows
-# read `| Pn | **Name** |` for all 20 (a compacted primer keeps only the table;
-# BRO-4249). Closes
+# AGENTS.md). The Short-name index must enumerate exactly 20 primitives. Closes
 # the failure mode where agents revert to bare `Pn` in prose because the rule
 # was buried in only one document.
 section "9. Naming convention propagation (Name (Pn) rule)"
@@ -533,50 +530,28 @@ for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
     [ -f "$fp" ] || continue
 
-    # 9a. Naming rule present (the binding instruction in prose). "use" must
-    # open a sentence or a clause: "…comments, use the `Name (Pn)` form" and
-    # "Use `Name (Pn)` when…" pass; "Do not use `Name (Pn)`" and "asked agents
-    # to use `Name (Pn)`" do not (BRO-4249).
-    if grep -qE '(^|[.:;,][[:space:]]+)[Uu]se (the )?([A-Za-z-]+ )?`?Name \(Pn\)' "$fp" 2>/dev/null; then
+    # 9a. Naming rule present (the binding instruction in prose)
+    if grep -qE "use the .*Name \(Pn\). form" "$fp" 2>/dev/null; then
         ok "$f restates the Name (Pn) naming rule"
     else
         gap "$f missing the Name (Pn) naming rule in prose" \
             "add §Naming convention paragraph (see bstack/SKILL.md naming-convention block)"
     fi
 
-    # 9b. Every primitive paired with its name, in either form (BRO-4249):
-    #   - the **Short-name index** line naming P1..P$EXPECTED_INDEX_COUNT, each once;
-    #   - one contiguous table whose rows open `| Pn | **Name** |`, numbered
-    #     P1..P$EXPECTED_INDEX_COUNT, each once (rows split across tables, a
-    #     duplicate, a missing number or an extra one do not count).
-    pair_form="$(awk -v n="$EXPECTED_INDEX_COUNT" '
-        function full(cnt, seen,   i) {
-            if (cnt != n) return 0
-            for (i = 1; i <= n; i++) if (seen[i] != 1) return 0
-            return 1
-        }
-        function close_run() { if (full(run, rs)) tbl = 1; run = 0; split("", rs) }
-        /^\*\*Short-name index\*\*/ && !idx_seen {
-            idx_seen = 1; line = $0; c = 0; split("", is)
-            while (match(line, /\(P[0-9]+\)/)) {
-                k = substr(line, RSTART + 2, RLENGTH - 3) + 0; is[k]++; c++
-                line = substr(line, RSTART + RLENGTH)
-            }
-            if (full(c, is)) idx = 1
-        }
-        /^\|[ ]*P[0-9]+[ ]*\|[ ]*\*\*[^*|]+\*\*[ ]*\|/ {
-            cell = $0; sub(/^\|[ ]*P/, "", cell); sub(/[^0-9].*$/, "", cell)
-            rs[cell + 0]++; run++; next
-        }
-        { close_run() }
-        END { close_run(); if (idx) print "index"; else if (tbl) print "table" }
-    ' "$fp" 2>/dev/null)"
-    case "$pair_form" in
-        index) ok "$f Short-name index names all $EXPECTED_INDEX_COUNT primitives once" ;;
-        table) ok "$f primitive table names all $EXPECTED_INDEX_COUNT primitives once" ;;
-        *) gap "$f pairs no full set of primitives with names: neither a **Short-name index** line nor one primitive table names P1..P$EXPECTED_INDEX_COUNT once each" \
-               "add the canonical short-name index after the naming rule" ;;
-    esac
+    # 9b. Short-name index present + has 20 entries
+    if grep -qE '^\*\*Short-name index\*\*' "$fp" 2>/dev/null; then
+        idx_line="$(grep -E '^\*\*Short-name index\*\*' "$fp" | head -1)"
+        idx_entries="$(echo "$idx_line" | grep -oE '\(P[0-9]+\)' | wc -l | tr -d ' ')"
+        if [ "$idx_entries" = "$EXPECTED_INDEX_COUNT" ]; then
+            ok "$f Short-name index has $EXPECTED_INDEX_COUNT entries"
+        else
+            gap "$f Short-name index has $idx_entries entries (expected $EXPECTED_INDEX_COUNT)" \
+                "the Short-name index must list every primitive once; add or remove entries to match"
+        fi
+    else
+        gap "$f missing **Short-name index** line" \
+            "add the canonical short-name index after the naming rule"
+    fi
 done
 
 # ── Section 10: schema validation (v0.6.0+) ────────────────────────────────

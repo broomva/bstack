@@ -29,9 +29,14 @@
 set -euo pipefail
 
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
-# $HOME is never a workspace: a ~/.control left by an older run is the defect
-# doctor reports, and running the wrapped sensors there would write to it (BRO-4249).
-[ "$(cd "$WORKSPACE" 2>/dev/null && pwd -P)" != "$(cd "$HOME" 2>/dev/null && pwd -P)" ] || exit 0
+# $HOME is never a workspace (BRO-4249): a ~/.control left by an older run is the
+# defect doctor reports, and the sensors would write to it. `-ef` compares file
+# identity, so a symlink, a case-insensitive alias or CDPATH cannot disguise it;
+# the password database's home is checked too, so an unset $HOME does not either.
+_pw_home="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null || true)"
+for _h in "${HOME:-}" "$_pw_home"; do
+    [ -n "$_h" ] && [ "$WORKSPACE" -ef "$_h" ] && exit 0
+done
 
 # Not a bstack-governed workspace — no-op (exit 0, no output). The wrapped hooks are
 # SessionStart/Stop only, so "no opinion" is the correct neutral result.

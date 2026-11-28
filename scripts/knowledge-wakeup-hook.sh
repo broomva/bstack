@@ -16,9 +16,15 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 SENSOR="$SELF_DIR/leverage-sensor.py"
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
-# Same rule as hooks/bstack-hook-guard.sh and the sensors (BRO-4249): a non-git
-# directory is a workspace only when governed, and $HOME never is one.
-[ "$(cd "$WORKSPACE" 2>/dev/null && pwd -P)" != "$(cd "$HOME" 2>/dev/null && pwd -P)" ] || exit 0
+# Same rule as hooks/bstack-hook-guard.sh and the sensors. $HOME is never a
+# workspace (BRO-4249): a ~/.control left by an older run is the
+# defect doctor reports, and the sensors would write to it. `-ef` compares file
+# identity, so a symlink, a case-insensitive alias or CDPATH cannot disguise it;
+# the password database's home is checked too, so an unset $HOME does not either.
+_pw_home="$(python3 -I -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)' 2>/dev/null || true)"
+for _h in "${HOME:-}" "$_pw_home"; do
+    [ -n "$_h" ] && [ "$WORKSPACE" -ef "$_h" ] && exit 0
+done
 git -C "$WORKSPACE" rev-parse --show-toplevel >/dev/null 2>&1 || [ -d "$WORKSPACE/.control" ] || exit 0
 
 # python3 -I, never bare python3 (BRO-2652): no script dir, cwd, PYTHONPATH or user
