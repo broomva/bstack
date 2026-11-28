@@ -380,8 +380,9 @@ for i in "${!SCRIPT_PATHS[@]}"; do
 done
 
 # P19 mechanism: bstack wave subcommand
-_WAVE_BIN="$WORKSPACE/bin/bstack-wave"
-_WAVE_PY="$WORKSPACE/scripts/wave.py"
+# wave ships in the bstack install, not in the workspace (BRO-4249)
+_WAVE_BIN="$BSTACK_REPO/bin/bstack-wave"
+_WAVE_PY="$BSTACK_REPO/scripts/wave.py"
 if [ -x "$_WAVE_BIN" ] && [ -f "$_WAVE_PY" ]; then
   ok "P19 mechanism: bin/bstack-wave + scripts/wave.py present"
 else
@@ -572,7 +573,7 @@ if [ ! -d "$SCHEMAS_DIR" ]; then
 elif ! command -v python3 >/dev/null 2>&1; then
     echo "  [skip] python3 not available — cannot run schema validation"
 elif ! python3 -c "import jsonschema, yaml" 2>/dev/null; then
-    echo "  [skip] python3 packages jsonschema + PyYAML not installed"
+    echo "  [skip] python3 packages jsonschema + PyYAML not installed in $(command -v python3)"
     echo "         pip install jsonschema PyYAML  (then re-run bstack doctor)"
 else
     # Validate primitives.yaml against primitives.v1.json
@@ -633,7 +634,7 @@ POLICY_FOR_GATES="$WORKSPACE/.control/policy.yaml"
 if [ ! -f "$POLICY_FOR_GATES" ]; then
     echo "  [skip] no policy.yaml at $POLICY_FOR_GATES"
 elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import yaml" 2>/dev/null; then
-    echo "  [skip] python3 + PyYAML required for gate-enforcement lint"
+    echo "  [skip] python3 + PyYAML required for gate-enforcement lint ($(command -v python3 || echo 'no python3'))"
 else
     gate_lint=$(python3 - "$POLICY_FOR_GATES" <<'PYEOF'
 import sys, yaml
