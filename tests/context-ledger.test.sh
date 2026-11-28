@@ -27,7 +27,7 @@ ok()  { PASS=$((PASS + 1)); echo "  [pass] $1"; }
 bad() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; [ -n "${2:-}" ] && echo "         $2"; }
 
 echo "── context ledger (shadow) ─────────────────────────────────────────"
-for f in scripts/context_ledger.py scripts/leverage-sensor.py tests/test_context_ledger.py \
+for f in scripts/context_ledger.py scripts/leverage-sensor.py scripts/sensor_workspace.py tests/test_context_ledger.py \
          tests/context_ledger_mutation.py; do
     [ -f "$f" ] || { echo "  [FAIL] missing $f"; exit 1; }
 done

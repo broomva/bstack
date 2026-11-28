@@ -114,6 +114,10 @@ d="$TMP/fixture"; mkdir -p "$d"; echo '[]' > "$TMP/prs.json"
 check "ship --fixture --config-json: runs without a workspace" "[ $rc = 0 ] && jsonok 'True' && nofiles '$d'"
 (cd "$d" && HOME="$d" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --fixture "$TMP/prs.json" --json >"$TMP/out" 2>/dev/null); rc=$?
 check "ship --fixture: runs without a workspace on default setpoints" "[ $rc = 0 ] && jsonok 'True' && nofiles '$d'"
+(cd "$TMP" && HOME="$d" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --workspace "$d" --fixture "$TMP/prs.json" --json >"$TMP/out" 2>/dev/null); rc=$?
+check "ship --fixture: an explicit --workspace \$HOME is refused" "[ $rc = 1 ] && jsonok 'd[\"workspace\"] is None and \"refused\" in d[\"error\"]'"
+(cd "$TMP" && HOME="$d" BROOMVA_WORKSPACE="$d" python3 -I "$ROOT/scripts/leverage-ship-sensor.py" --no-store --json >"$TMP/out" 2>/dev/null); rc=$?
+check "ship --no-store: BROOMVA_WORKSPACE=\$HOME is refused" "[ $rc = 1 ] && jsonok 'd[\"workspace\"] is None and \"refused\" in d[\"error\"]'"
 
 # ── hooks ───────────────────────────────────────────────────────────────────
 # Stub sensors record whether the wakeup hook called them (its first call is

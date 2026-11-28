@@ -43,60 +43,23 @@ _START = time.monotonic()
 LEDGER_DEADLINE_S = 20.0
 
 
-def _is_home(path):
-    """True when `path` is the user's home directory, by file identity (st_dev,
-    st_ino), not by spelling: a symlink, a case-insensitive alias or a relative
-    path to it all count. Both $HOME and the password database's home are checked,
-    so an unset or redirected $HOME does not hide it."""
-    homes = [os.path.expanduser("~")]
-    try:
-        import pwd
-        homes.append(pwd.getpwuid(os.getuid()).pw_dir)
-    except Exception:
-        pass
-    for home in homes:
-        try:
-            if home and os.path.samefile(path, home):
-                return True
-        except OSError:
-            pass
-    return False
-
-
 def resolve_workspace(arg=None):
-    """The workspace to measure, or None.
+    """(workspace, why) from scripts/sensor_workspace.py, loaded by FILE PATH:
+    the hooks start this file with `python3 -I`, which leaves the script
+    directory off sys.path. That module states the rule (BRO-4249)."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "sensor_workspace.py")
+    spec = importlib.util.spec_from_file_location("sensor_workspace", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.resolve(arg, ".control")
 
-    $HOME is never one, however it is reached (--workspace, the environment, a
-    git repo at $HOME, or the current directory): ~/.broomva is the machine state
-    root, and a ~/.control is the defect doctor reports (BRO-4249). Outside a git
-    repo, the current directory counts only when it holds .control/, the same
-    test hooks/bstack-hook-guard.sh applies."""
-    cand = raw = None
-    if arg:
-        raw = arg
-    else:
-        raw = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-    if raw:
-        # abspath collapses `..` lexically, so `link/..` would name the link's
-        # parent rather than its target's; resolve such a path physically, as
-        # the file system and the hooks' `-ef` do.
-        cand = (os.path.realpath(raw) if ".." in raw.replace("\\", "/").split("/")
-                else os.path.abspath(raw))
-    if cand is None:
-        try:
-            top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                                 capture_output=True, text=True, timeout=5).stdout.strip()
-            if top:
-                cand = top
-        except Exception:
-            pass
-    if cand is None:
-        cwd = os.getcwd()
-        if os.path.isdir(os.path.join(cwd, ".control")):
-            cand = cwd
-    if cand is None or _is_home(cand):
-        return None
-    return cand
+
+_NO_WORKSPACE = {
+    "none": "no workspace: none given, no git repo, and the current directory is not governed",
+    "home-implicit": "no workspace: the git repo or current directory found is $HOME, which is never one",
+    "home-explicit": "refused: --workspace or the environment names $HOME, which is never a workspace",
+}
 
 
 def transcript_glob(workspace, arg=None):
@@ -1212,12 +1175,12 @@ def main():
                     help="skip recompute if state.json younger than N sec (Stop-hook throttle)")
     args = ap.parse_args()
 
-    workspace = resolve_workspace(args.workspace)
+    workspace, why = resolve_workspace(args.workspace)
     if workspace is None:
         # Machine-readable callers get a machine-readable refusal and a failing
         # exit; the hook-facing modes (--brief, --cached, --throttle, human) say
         # why on stderr and exit 0, because a session outside a repo is normal.
-        reason = "no workspace: none given, no git repo and no governed current directory, or the one found is $HOME"
+        reason = _NO_WORKSPACE[why]
         if args.closure:
             print(json.dumps({"closed": False, "reason": reason}, indent=2))
             sys.exit(1)

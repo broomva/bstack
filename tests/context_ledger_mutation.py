@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-FILES = ("leverage-sensor.py", "context_ledger.py")
+FILES = ("leverage-sensor.py", "context_ledger.py", "sensor_workspace.py")
 
 # (label, file, anchor, replacement, killing test)
 L, S, D = "context_ledger.py", "leverage-sensor.py", "doctor.sh"
