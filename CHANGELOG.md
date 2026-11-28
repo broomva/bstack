@@ -9,7 +9,7 @@
   there, so a workspace without its own copies got a gap. It now looks in the install.
 - **Skipped schema sections.** The §10 and §11 skip lines name the `python3` they
   checked, so a skip caused by a different interpreter first on `PATH` is visible.
-- **Tests.** `tests/doctor-false-gaps.test.sh`: four cases. Each runs under a temp
+- **Tests.** `tests/doctor-false-gaps.test.sh`: six cases, including each half of the wave check (no `scripts/wave.py`, no `bin/bstack-wave`, a non-executable one). Each runs under a temp
   `HOME` with every fixture setup asserted. Reverting either change fails its case.
 - **Not changed.** Doctor §9 keeps its wording contract: a primer passes with the
   templates' rule sentence and Short-name index line. The leverage sensors' fallback
