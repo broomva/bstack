@@ -16,6 +16,10 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
 SENSOR="$SELF_DIR/leverage-sensor.py"
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
+# Same rule as hooks/bstack-hook-guard.sh and the sensors (BRO-4249): a non-git
+# directory is a workspace only when governed, and $HOME never is one.
+[ "$(cd "$WORKSPACE" 2>/dev/null && pwd -P)" != "$(cd "$HOME" 2>/dev/null && pwd -P)" ] || exit 0
+git -C "$WORKSPACE" rev-parse --show-toplevel >/dev/null 2>&1 || [ -d "$WORKSPACE/.control" ] || exit 0
 
 # python3 -I, never bare python3 (BRO-2652): no script dir, cwd, PYTHONPATH or user
 # site on sys.path, so a json.py beside the sensors or in the environment cannot

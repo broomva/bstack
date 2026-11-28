@@ -29,6 +29,9 @@
 set -euo pipefail
 
 WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
+# $HOME is never a workspace: a ~/.control left by an older run is the defect
+# doctor reports, and running the wrapped sensors there would write to it (BRO-4249).
+[ "$(cd "$WORKSPACE" 2>/dev/null && pwd -P)" != "$(cd "$HOME" 2>/dev/null && pwd -P)" ] || exit 0
 
 # Not a bstack-governed workspace — no-op (exit 0, no output). The wrapped hooks are
 # SessionStart/Stop only, so "no opinion" is the correct neutral result.

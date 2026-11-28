@@ -2,25 +2,38 @@
 
 ## 0.52.4 — 2026-11-28
 
-### fix(doctor): three false gaps, and the leverage sensors no longer write to `~/.control` (BRO-4249)
+### fix(doctor): three false gaps; the leverage sensors and their hooks no longer write outside a workspace (BRO-4249)
 
 - **Wave check (doctor P19 row).** It looked for `bin/bstack-wave` and `scripts/wave.py`
   in the workspace. Both ship in the bstack install, and `bstack wave` runs them from
-  there, so every workspace got a gap. It now looks in the install.
-- **Naming rule (doctor §9).** A primer that keeps the 20-row primitive table
-  (`| Pn | **Name** | … |`) and says "Use `Name (Pn)` when referencing a primitive"
-  now passes. A table missing a row, or a primer without the rule, is still a gap.
-  The templates still carry the Short-name index line; that form passes as before.
+  there, so every workspace that is not itself a bstack checkout got a gap. It now
+  looks in the install.
+- **Naming rule (doctor §9a).** The rule passes when "use" opens a sentence or a clause
+  before `Name (Pn)`: "Use `Name (Pn)` when…" and the templates' "…, use the
+  `Name (Pn)` form". "Do not use `Name (Pn)`" and "asked agents to use `Name (Pn)`"
+  are gaps.
+- **Name pairing (doctor §9b).** Passes when the Short-name index line, or one
+  contiguous table whose rows open `| Pn | **Name** |`, names P1..P20 once each. The
+  index check used to count entries, so a duplicate in place of a missing primitive
+  passed; it now checks each number. A stale index no longer hides a full table.
 - **Leverage sensors.** `scripts/leverage-sensor.py` and `scripts/leverage-ship-sensor.py`
   fell back to the current directory when there was no `--workspace`, no
-  `BROOMVA_WORKSPACE` and no git repo. A session started in `$HOME` created
-  `~/.control` and wrote empty metrics there, which doctor then reported. Outside a
-  git repo they now use the current directory only if it already has `.control/` or
-  `.broomva/`; otherwise they print one line to stderr and write nothing.
-- **Skipped schema sections.** The §10 and §11 skip lines now name the `python3`
-  they checked, so a skip caused by a different interpreter on `PATH` is visible.
-- **Tests.** `tests/doctor-false-gaps.test.sh` covers all three changes, with a
-  failing case for each.
+  `BROOMVA_WORKSPACE` and no git repo. A session started in `$HOME` created a state
+  folder there and wrote empty metrics into it. Outside a git repo, the current
+  directory now counts only when it holds `.control/` (the test
+  `hooks/bstack-hook-guard.sh` already applied) and is not `$HOME`. `~/.broomva` is
+  the machine state root, and a leftover `~/.control` is the defect doctor reports;
+  neither makes `$HOME` a workspace. Without a workspace, `--json` and `--closure`
+  print a JSON refusal and exit 1. The hook-facing modes print one line to stderr
+  and exit 0. `--fixture` with `--config-json` still runs, since it neither reads
+  nor writes a workspace.
+- **Hooks.** `hooks/bstack-hook-guard.sh` and `scripts/knowledge-wakeup-hook.sh`
+  apply the same rule: `$HOME` is never a workspace. Before, the wakeup hook passed
+  `--workspace "$PWD"` for any directory.
+- **Skipped schema sections.** The §10 and §11 skip lines name the `python3` they
+  checked, so a skip caused by a different interpreter on `PATH` is visible.
+- **Tests.** `tests/doctor-false-gaps.test.sh` has 29 cases: every bypass
+  found in review, plus a positive control. Reverting any one fix makes at least one case fail.
 
 ## 0.52.3 — 2026-11-27
 
