@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=162
+EXPECTED_ASSERTIONS=163
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -725,7 +725,7 @@ is "status without a registry exits 2 and points at bootstrap" test "$RC" -eq 2 
 run_in "$BARE" bash "$CLI" rules
 is "bare bstack rules forwards exit 2" test "$RC" -eq 2
 run_in "$BARE" bash "$CLI" doctor
-is "doctor exits 0 and says there is no registry, pointing at bootstrap" test "$RC" -eq 0 -a "$(grep -cF "[info] no rule registry in $BARE; \`bstack bootstrap\` with that path writes one" "$OUT")" = 1
+is "doctor exits 0 and says there is no registry, pointing at bootstrap with the path" test "$RC" -eq 0 -a "$(grep -cF "[info] no rule registry in $BARE; \`bstack bootstrap $BARE\` writes one" "$OUT")" = 1
 
 # same_summary <workspace> [VAR=value ...]: doctor's summary line is the one --quiet prints,
 # so §34 changed no total.
@@ -814,7 +814,7 @@ other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules from another checkout reads that checkout, not the configured workspace" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $OTHER/" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor from another checkout reports the configured workspace's registry and names it" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1 -a "$(grep -cF "run in $WS," "$OUT")" = 1
+is "doctor from another checkout reports the configured workspace's registry and names it" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1 -a "$(grep -cF "BROOMVA_WORKSPACE=$WS bstack rules status" "$OUT")" = 1
 
 # Writing a registry is bootstrap's: the CLI has no init, and the wrapper's init writes only
 # into the workspace BROOMVA_WORKSPACE names.
@@ -876,11 +876,19 @@ RC=0; ( cd "$TMP/dir-registry" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORREC
 is "a folder at the registry's name gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
 RC=0; ( cd "$TMP/dir-registry" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor says a folder at the registry's name is not a file, and promises no write" test "$(grep -cF "rules.yaml in $TMP/dir-registry is not a file" "$OUT")" = 1 -a "$(grep -cF 'no rule registry' "$OUT")" = 0
+# A governance folder that cannot be searched leaves absence unknown: neither doctor nor
+# bstack rules says bootstrap would write a registry there.
+mkdir -p "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/locked-ws" init -q && : >"$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && chmod 000 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
+RC=0; ( cd "$TMP/locked-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+locked_doctor="$(grep -cF 'could not be searched' "$OUT")"; locked_doctor_write="$(grep -cF 'writes one' "$OUT")"
+RC=0; ( cd "$TMP/locked-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
+chmod 700 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
+is "an unsearchable governance folder: doctor says absence is unknown, and neither command promises a write" test "$locked_doctor" = 1 -a "$locked_doctor_write" = 0 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
 
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
-run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules
-is "a silent skill exit is reported with its status" test "$RC" -eq 77 -a "$(grep -cF 'the correct skill exited 77' "$OUT")" = 1
+RC=0; ( cd "$BARE" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/silent77.py" BROOMVA_WORKSPACE="$BARE" bash "$CLI" rules ) >"$OUT" 2>"$OUT.err" || RC=$?
+is "a silent skill exit is reported on stderr with its status" test "$RC" -eq 77 -a "$(grep -cF 'the correct skill exited 77' "$OUT.err")" = 1 -a ! -s "$OUT"
 printf '# --pack; correct.py status\nraise SystemExit(1)\n' >"$TMP/silent1.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/silent1.py" bash "$CLI" rules
 is "a silent exit 1 is reported with its status" test "$RC" -eq 1 -a "$(grep -cF 'the correct skill exited 1.' "$OUT")" = 1

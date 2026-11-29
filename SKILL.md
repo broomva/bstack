@@ -324,8 +324,9 @@ Modes: default (full report), `--quiet` (only gaps), `--strict` (exit 1 on gap, 
 `bootstrap` invokes `doctor --quiet` automatically as its final step. The L3 trust gate (check 8) is the *substrate-level* equivalent of the new mode's anti-rationalization layer — both close the failure mode where governance evolves without machine-checkable evidence behind it.
 
 The rule registry section of `bstack doctor` checks whether a registry file is there. When
-one is, it points at `bstack rules status`, run in that workspace, to compare it with
-bstack's pack; when none is, it points at `bstack bootstrap`. It starts no skill, is
+one is, it gives `BROOMVA_WORKSPACE=<path> bstack rules status` to compare it with bstack's
+pack; when none is, `bstack bootstrap <path>`; when a governance folder cannot be searched,
+it says whether a registry is there is unknown. It starts no skill, is
 advisory and is hidden by `--quiet`.
 
 ### `rules` — inspect or replay the rule registry

@@ -145,11 +145,13 @@ fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
 # has_registry: something is at a registry's name in either governance folder (a file, a folder
-# or a link; the skill says what is wrong with it). Names from the path registry.
+# or a link; the skill says what is wrong with it), or a governance folder cannot be searched
+# (absence is then unknown). Names from the path registry.
 has_registry() {
     local dir
     for dir in $(. "$SCRIPT_DIR/lib/broomva-paths.sh" && printf '%s %s' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR"); do
         { [ -e "$WORKSPACE/$dir/rules.yaml" ] || [ -L "$WORKSPACE/$dir/rules.yaml" ]; } && return 0
+        { [ -d "$WORKSPACE/$dir" ] && ! [ -x "$WORKSPACE/$dir" ]; } && return 0
     done
     return 1
 }

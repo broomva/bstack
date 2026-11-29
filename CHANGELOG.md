@@ -41,7 +41,9 @@ hooks.
   is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
 - **`bstack doctor`** says, as an advisory line, whether the workspace has a rule registry,
-  and points at `bstack rules status` to compare it with bstack's pack. It starts no skill
+  and gives the command that compares it with bstack's pack (`BROOMVA_WORKSPACE=<path>
+  bstack rules status`), or `bstack bootstrap <path>` when none is there; when a governance
+  folder cannot be searched it says absence is unknown. It starts no skill
   and no hook, is hidden by `--quiet`, and changes neither the totals nor the exit status.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook
@@ -91,7 +93,8 @@ hooks.
     The registry accounts only for patterns under `gates.hard` (BRO-4169).
   - A workspace whose name ends in a space gets no registry: the skill drops trailing
     whitespace from git's top level and refuses it (BRO-4268); bootstrap says so and goes on.
-  - A workspace whose path has a space or a quote (`'`, `"`) in it gets hook commands that cannot run; the first replay fails the gate's rows
+  - A workspace whose path has a space or a `'` in it gets hook commands that cannot run; the first replay fails the gate's rows.
+    A `"` in the path stops bootstrap's hook setup with exit 1 before phase 3.7, as before this version
     (BRO-4184; it predates this version, and nothing reported it before).
   - A replay runs the workspace's hooks, and the skill's starter hook leaves
     `scripts/__pycache__` in the workspace (BRO-4185).

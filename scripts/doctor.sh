@@ -2245,22 +2245,32 @@ section "34. Rule registry (advisory)"
 if [ "$QUIET" = "0" ]; then
     # Something at a registry's name counts, as `bstack rules` counts it: a file, or a folder
     # or link the skill will say is wrong.
+    # A folder that cannot be searched is not proof that no registry is there.
     _rules_found=""
+    _rules_unsure=""
     _rules_dirs="$(. "$BSTACK_REPO/scripts/lib/broomva-paths.sh" && printf '%s\n%s\n' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR")"
     while IFS= read -r _rules_dir; do
-        if [ -n "$_rules_dir" ] && { [ -e "$WORKSPACE/$_rules_dir/rules.yaml" ] || [ -L "$WORKSPACE/$_rules_dir/rules.yaml" ]; }; then
+        [ -n "$_rules_dir" ] || continue
+        if [ -e "$WORKSPACE/$_rules_dir/rules.yaml" ] || [ -L "$WORKSPACE/$_rules_dir/rules.yaml" ]; then
             _rules_found="$_rules_dir/rules.yaml"
             break
+        fi
+        if [ -d "$WORKSPACE/$_rules_dir" ] && ! [ -x "$WORKSPACE/$_rules_dir" ]; then
+            _rules_unsure="$_rules_dir"
         fi
     done <<EOF_RULES_DIRS
 $_rules_dirs
 EOF_RULES_DIRS
+    _rules_abs="$(cd -P -- "$WORKSPACE" 2>/dev/null && pwd -P)" || _rules_abs="$WORKSPACE"
+    _rules_cmd="BROOMVA_WORKSPACE=$_rules_abs bstack rules status"
     if [ -n "$_rules_found" ] && [ -f "$WORKSPACE/$_rules_found" ]; then
-        echo "  [info] rule registry present at $_rules_found; \`bstack rules status\`, run in $WORKSPACE, compares it with bstack's pack"
+        echo "  [info] rule registry present at $_rules_found; \`$_rules_cmd\` compares it with bstack's pack"
     elif [ -n "$_rules_found" ]; then
-        echo "  [info] $_rules_found in $WORKSPACE is not a file; \`bstack rules status\`, run there, says what is wrong"
+        echo "  [info] $_rules_found in $_rules_abs is not a file; \`$_rules_cmd\` says what is wrong"
+    elif [ -n "$_rules_unsure" ]; then
+        echo "  [info] $_rules_unsure in $_rules_abs could not be searched, so whether a rule registry is there is unknown; \`$_rules_cmd\` says more"
     else
-        echo "  [info] no rule registry in $WORKSPACE; \`bstack bootstrap\` with that path writes one"
+        echo "  [info] no rule registry in $_rules_abs; \`bstack bootstrap $_rules_abs\` writes one"
     fi
 fi
 
