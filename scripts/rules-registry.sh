@@ -31,12 +31,15 @@ unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BSTACK_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
-if [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
+if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
+    # Named: used as given, byte for byte (a command substitution would drop a trailing newline).
+    WORKSPACE="$BROOMVA_WORKSPACE"
+elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$SCRIPT_DIR/lib/resolve-workspace.sh"
     WORKSPACE="$(resolve_workspace)"
 else
-    WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+    WORKSPACE="$PWD"
 fi
 PACK="$BSTACK_REPO/references/rules-pack.yaml"
 INSTALL_HINT="npx skills add broomva/skills --skill correct -g"

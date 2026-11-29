@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=141
+EXPECTED_ASSERTIONS=142
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -294,14 +294,24 @@ commit_all "$WS" bootstrapped
 # manifest <dir>: every file under it, ignored ones too, with its content hash; .git and
 # scripts/__pycache__ (above) aside.
 manifest() {
-    (cd "$1" && find . -path ./.git -prune -o -path ./scripts/__pycache__ -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do
-        printf '%s %s\n' "$(cksum <"$f")" "$f"
-    done)
+    python3 -I - "$1" <<'PY'
+import hashlib, os, sys
+root, lines = sys.argv[1], []
+for top, dirs, files in os.walk(root):
+    rel = os.path.relpath(top, root)
+    dirs[:] = [d for d in dirs if not (rel == "." and d == ".git") and not (rel == "scripts" and d == "__pycache__")]
+    for name in files:
+        path = os.path.join(top, name)
+        with open(path, "rb") as fh:  # an unreadable file stops the manifest
+            lines.append(repr(os.path.relpath(path, root)) + " " + hashlib.sha256(fh.read()).hexdigest())
+print("\n".join(sorted(lines)))
+PY
 }
-ws_before="$(manifest "$WS")"
+ws_before="$(manifest "$WS")" || exit 1
 is "bootstrap exits 0 again" boot "$WS"
 is "git sees no change in the tree" test -z "$(git -C "$WS" status --porcelain)"
-is "no file changed or appeared, files git ignores included" test -n "$ws_before" -a "$(manifest "$WS")" = "$ws_before"
+ws_after="$(manifest "$WS")" || ws_after="manifest failed"
+is "no file changed or appeared, files git ignores included" test -n "$ws_before" -a "$ws_after" = "$ws_before"
 is "it says the registry is kept" has "$WS.log" "already has a registry"
 is "and still replays it" has "$WS.log" "rule registry: replayed, and no row failed."
 is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 7 row(s) are in this registry"
@@ -773,6 +783,15 @@ RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORREC
 is "rules init from another checkout refuses, and writes into neither the configured workspace nor the caller" test "$RC" -eq 2 -a ! -e "$FRESH/$BROOMVA_REPO_LEGACY_DIR" -a "$(grep -c 'Nothing was written' "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 RC=0; ( cd "$OTHER" && env HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "named in BROOMVA_WORKSPACE, the workspace gets the registry and the caller nothing" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+
+# A workspace named in BROOMVA_WORKSPACE reaches the skill byte for byte, a trailing
+# newline included.
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("root=" + repr(sys.argv[sys.argv.index("--root") + 1]))\n' >"$TMP/root-correct.py"
+NAMED="$TMP/named
+"
+mkdir -p "$NAMED"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$NAMED" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "a named workspace reaches the skill unchanged" test "$RC" -eq 0 -a "$(grep -cxF "root='$TMP/named\\n'" "$OUT")" = 1
 
 # A child folder holding a policy file in the new governance folder: rules init from it
 # refuses and never writes into the repository around it.
