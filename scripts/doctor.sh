@@ -39,7 +39,7 @@
 #      (the canonical operating mode on top of the substrate)
 #   9. Naming convention propagation — Name (Pn) rule + Short-name index
 #      present in CLAUDE.md + AGENTS.md (the LLM-loaded surfaces). Index has
-#      exactly 20 entries (one per primitive).
+#      one entry per primitive with the canonical short name.
 #  10. Schema validation (v0.6.0+) — references/primitives.yaml validates
 #      against schemas/primitives.v1.json; workspace .control/policy.yaml
 #      validates against schemas/policy.v1.json. Skipped gracefully if
@@ -521,11 +521,26 @@ fi
 
 # ── 9. Naming convention propagation ────────────────────────────────────────
 # The `Name (Pn)` rule must be present in the LLM-loaded surfaces (CLAUDE.md +
-# AGENTS.md). The Short-name index must enumerate exactly 20 primitives. Closes
-# the failure mode where agents revert to bare `Pn` in prose because the rule
-# was buried in only one document.
+# AGENTS.md). The Short-name index must list each primitive with its short name.
 section "9. Naming convention propagation (Name (Pn) rule)"
-EXPECTED_INDEX_COUNT=20
+index_ids='^P([1-9]|1[0-9]|20)$'
+index_entry='^(.+) \((P[0-9]+)\)$'
+index_prefix='**Short-name index**: '
+index_registry="$BSTACK_REPO/references/primitives.yaml"
+index_names=()
+if [ -r "$index_registry" ]; then
+    # Read the registry's plain id and short_name fields with Bash builtins.
+    registry_id=''
+    while IFS= read -r line; do
+        case "$line" in
+            '  - id: '*) registry_id="${line#'  - id: '}" ;;
+            '    short_name: '*)
+                if [[ $registry_id =~ $index_ids ]]; then
+                    index_names[${BASH_REMATCH[1]}]="${line#'    short_name: '}"
+                fi ;;
+        esac
+    done < "$index_registry"
+fi
 for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
     [ -f "$fp" ] || continue
@@ -538,19 +553,58 @@ for f in CLAUDE.md AGENTS.md; do
             "add §Naming convention paragraph (see bstack/SKILL.md naming-convention block)"
     fi
 
-    # 9b. Short-name index present + has 20 entries
-    if grep -qE '^\*\*Short-name index\*\*' "$fp" 2>/dev/null; then
-        idx_line="$(grep -E '^\*\*Short-name index\*\*' "$fp" | head -1)"
-        idx_entries="$(echo "$idx_line" | grep -oE '\(P[0-9]+\)' | wc -l | tr -d ' ')"
-        if [ "$idx_entries" = "$EXPECTED_INDEX_COUNT" ]; then
-            ok "$f Short-name index has $EXPECTED_INDEX_COUNT entries"
-        else
-            gap "$f Short-name index has $idx_entries entries (expected $EXPECTED_INDEX_COUNT)" \
-                "the Short-name index must list every primitive once; add or remove entries to match"
-        fi
-    else
+    # 9b. Check the fixed-format index line against the installed registry.
+    if ! idx_line="$(grep -m1 -E '^\*\*Short-name index\*\*' "$fp")"; then
         gap "$f missing **Short-name index** line" \
             "add the canonical short-name index after the naming rule"
+        continue
+    fi
+    if [[ $idx_line != "$index_prefix"* ]]; then
+        gap "$f has a malformed Short-name index line" \
+            "start the line with '$index_prefix' followed by Name (Pn) entries separated by ' · '"
+        continue
+    fi
+
+    index_start_gaps=$GAPS
+    entries="${idx_line#"$index_prefix"}"
+    entries="${entries%.}"
+    seen=()
+    while IFS= read -r entry; do
+        if [[ ! $entry =~ $index_entry ]]; then
+            gap "$f Short-name index has malformed entry '$entry'" \
+                "write each entry as Name (Pn) and separate entries with ' · '"
+            continue
+        fi
+        name="${BASH_REMATCH[1]}"
+        id="${BASH_REMATCH[2]}"
+        if [[ ! $id =~ $index_ids ]]; then
+            gap "$f Short-name index includes unexpected $id" \
+                "remove $entry and list only P1–P20"
+            continue
+        fi
+        n="${BASH_REMATCH[1]}"
+        canonical="${index_names[n]:-}"
+        if [ -z "$canonical" ]; then
+            gap "Short-name index registry lacks a canonical name for $id" \
+                "restore $id's short_name in $index_registry"
+        else
+            if [ "${seen[n]:-}" ]; then
+                gap "$f Short-name index duplicates $id" "keep one $canonical ($id) entry"
+            fi
+            if [ "$name" != "$canonical" ]; then
+                gap "$f Short-name index names $id '$name'" "use $canonical ($id)"
+            fi
+        fi
+        seen[n]=1
+    done <<< "${entries// · /$'\n'}"
+    for n in {1..20}; do
+        if [ -z "${seen[n]:-}" ]; then
+            gap "$f Short-name index is missing P$n" \
+                "add ${index_names[n]:-the canonical short name} (P$n)"
+        fi
+    done
+    if [ "$GAPS" = "$index_start_gaps" ]; then
+        ok "$f Short-name index has 20 entries"
     fi
 done
 

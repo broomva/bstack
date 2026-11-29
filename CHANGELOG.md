@@ -114,6 +114,14 @@ hooks.
   `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
 
+## 0.52.5 — 2026-11-29
+
+### fix(doctor) validate primitive names and IDs in the Short-name index (BRO-4254)
+
+- Doctor §9 checks that each of P1–P20 appears once in the Short-name index and
+  uses the canonical short name from `references/primitives.yaml`. Gap messages
+  identify the entry to add, remove, or rename.
+
 ## 0.52.4 — 2026-11-28
 
 ### fix(doctor): the wave check looks in the install; skipped schema sections name their python3 (BRO-4249)
