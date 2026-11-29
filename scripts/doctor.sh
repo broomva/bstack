@@ -2262,7 +2262,9 @@ if [ "$QUIET" = "0" ]; then
 $_rules_dirs
 EOF_RULES_DIRS
     _rules_abs="$(cd -P -- "$WORKSPACE" 2>/dev/null && pwd -P)" || _rules_abs="$WORKSPACE"
-    _rules_cmd="BROOMVA_WORKSPACE=$_rules_abs bstack rules status"
+    # Quoted for a shell, so the printed command names this directory when it is run.
+    _rules_q="$(printf '%q' "$_rules_abs")"
+    _rules_cmd="BROOMVA_WORKSPACE=$_rules_q bstack rules status"
     if [ -n "$_rules_found" ] && [ -f "$WORKSPACE/$_rules_found" ]; then
         echo "  [info] rule registry present at $_rules_found; \`$_rules_cmd\` compares it with bstack's pack"
     elif [ -n "$_rules_found" ]; then
@@ -2270,7 +2272,7 @@ EOF_RULES_DIRS
     elif [ -n "$_rules_unsure" ]; then
         echo "  [info] $_rules_unsure in $_rules_abs could not be searched, so whether a rule registry is there is unknown; \`$_rules_cmd\` says more"
     else
-        echo "  [info] no rule registry in $_rules_abs; \`bstack bootstrap $_rules_abs\` writes one"
+        echo "  [info] no rule registry in $_rules_abs; \`bstack bootstrap $_rules_q\` writes one"
     fi
 fi
 

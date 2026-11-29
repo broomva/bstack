@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=163
+EXPECTED_ASSERTIONS=165
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -876,6 +876,19 @@ RC=0; ( cd "$TMP/dir-registry" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORREC
 is "a folder at the registry's name gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
 RC=0; ( cd "$TMP/dir-registry" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor says a folder at the registry's name is not a file, and promises no write" test "$(grep -cF "rules.yaml in $TMP/dir-registry is not a file" "$OUT")" = 1 -a "$(grep -cF 'no rule registry' "$OUT")" = 0
+# The commands doctor prints are quoted for a shell: for a workspace named `team one` beside a
+# sibling `team`, the printed path reads back as the one workspace, not two words.
+mkdir -p "$TMP/team" "$TMP/team one" && git -C "$TMP/team" init -q && git -C "$TMP/team one" init -q
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$TMP/team one" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+printed="$(sed -n 's/.*`bstack bootstrap \(.*\)` writes one.*/\1/p' "$OUT")"
+words="$(eval "set -- $printed"; printf '%s|' "$#" "$@")"
+is "doctor's printed bootstrap command names the workspace as one argument" test -n "$printed" -a "$words" = "1|$TMP/team one|"
+mkdir -p "$TMP/team one/$BROOMVA_REPO_LEGACY_DIR" && : >"$TMP/team one/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$TMP/team one" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+printed="$(sed -n 's/.*`BROOMVA_WORKSPACE=\(.*\) bstack rules status`.*/\1/p' "$OUT")"
+named="$(eval "named=$printed"; printf '%s' "$named")"
+is "doctor's printed rules command names the workspace exactly" test -n "$printed" -a "$named" = "$TMP/team one"
+
 # A governance folder that cannot be searched leaves absence unknown: neither doctor nor
 # bstack rules says bootstrap would write a registry there.
 mkdir -p "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/locked-ws" init -q && : >"$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && chmod 000 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
