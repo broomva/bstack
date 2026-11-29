@@ -56,6 +56,15 @@ OTHER_T4="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$OTHER_T4" init -q
 got="$(cd "$REPO_T4/sub/dir" && GIT_DIR="$OTHER_T4/.git" GIT_WORK_TREE="$OTHER_T4" BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
 [ "$got" = "$REPO_T4" ] && ok "tier 4: GIT_DIR and GIT_WORK_TREE are not followed" || fail "tier 4 (GIT_DIR) got '$got' (expected $REPO_T4)"
 rm -rf "$OTHER_T4"
+# tier 4 — a top level whose name ends in a newline is not passed on (it would name a sibling)
+NL_T4="$(cd "$(mktemp -d)" && pwd -P)"
+git -C "$NL_T4" init -q ledger; git -C "$NL_T4" init -q "ledger
+"; mkdir -p "$NL_T4/ledger
+/sub"
+got="$(cd "$NL_T4/ledger
+/sub" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
+[ "$got" != "$NL_T4/ledger" ] && ok "tier 4: a top level with a newline in its name is not passed on" || fail "tier 4 (newline) named the sibling '$got'"
+rm -rf "$NL_T4"
 rm -rf "$REPO_T4"
 
 rm -rf "$PLAIN" "$WS_PWD" "$CFG_OTHER" "$OTHER" "$CFG" "$WS"

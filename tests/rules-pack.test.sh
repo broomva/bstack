@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=135
+EXPECTED_ASSERTIONS=137
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -748,6 +748,8 @@ env HOME="$CONFIG_HOME" bash "$REPO/bin/bstack-config" set workspace "$WS" >/dev
 other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules from another checkout reports the configured workspace" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
+RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules init from another checkout writes nothing there" test "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 # rules init with a configured workspace that has no registry yet writes the registry there.
@@ -775,6 +777,11 @@ other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prun
 RC=0; ( cd "$OTHER/child" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "rules init from a child workspace writes nothing into the repository around it" test "$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)" = "$other_before"
 rm -rf "${OTHER:?}/child"
+
+# A .git file git does not accept is not a repository: doctor stops, as it does with none.
+mkdir -p "$TMP/bogus" && : >"$TMP/bogus/.git"
+RC=0; ( cd "$TMP/bogus" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+is "doctor refuses a folder whose .git file git does not accept" test "$RC" -eq 3 -a "$(grep -c 'workspace not found' "$OUT")" = 1
 
 # From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
 mkdir -p "$WS/src"

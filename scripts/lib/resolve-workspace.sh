@@ -48,6 +48,14 @@ resolve_workspace() {
   fi
   # 4. last resort: run from a subdirectory of a repository, the repository is the
   #    workspace (BRO-4147: `bstack rules` and doctor must agree there).
-  #    The caller's GIT_DIR / GIT_WORK_TREE are not followed.
-  command env -u GIT_DIR -u GIT_WORK_TREE git -C "${PWD}" rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "${PWD}"
+  #    The caller's GIT_DIR / GIT_WORK_TREE are not followed. A top level whose name holds a
+  #    newline cannot cross a command substitution intact (a trailing one is dropped, which
+  #    can name another folder), so it is not used.
+  local _top
+  _top="$(command env -u GIT_DIR -u GIT_WORK_TREE git -C "${PWD}" rev-parse --show-toplevel 2>/dev/null && printf '.')" || _top=""
+  _top="${_top%.}"; _top="${_top%$'\n'}"
+  case "${_top}" in
+    ""|*$'\n'*) printf '%s\n' "${PWD}" ;;
+    *) printf '%s\n' "${_top}" ;;
+  esac
 }
