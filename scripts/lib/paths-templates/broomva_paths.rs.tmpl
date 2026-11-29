@@ -440,8 +440,8 @@ fn account_home() -> Result<Option<String>> {
     } else {
         ("/usr/bin/getent", "passwd", 5)
     };
-    let out = Command::new(program).args([query, uid.trim_end_matches('\n')]).output()
-        .map_err(|e| io_err(program, e))?;
+    let out =
+        Command::new(program).args([query, uid.trim_end_matches('\n')]).output().map_err(|e| io_err(program, e))?;
     if !out.status.success() {
         return Ok(None);
     }
@@ -455,9 +455,7 @@ pub fn workspace_for(arg: Option<&Path>) -> Result<WorkspaceResolution> {
 
     let home = env_str("HOME")?.filter(|s| !s.is_empty());
     let account = account_home()?;
-    let is_home = |path: &str| {
-        [&home, &account].into_iter().flatten().any(|h| samefile(path, h))
-    };
+    let is_home = |path: &str| [&home, &account].into_iter().flatten().any(|h| samefile(path, h));
     let mut explicit = arg.filter(|p| !p.as_os_str().is_empty()).map(path_str).transpose()?;
     if explicit.is_none() {
         for key in WORKSPACE_ENV {
