@@ -105,8 +105,8 @@ hooks.
   a doctor section that replayed the registry, a script that added `gates.hard` to an
   older policy file, and a time limit on the replay. Review rounds found defects in each,
   mostly where they re-derived something the skill already decides, and they were cut.
-  `bstack rules [status|check]` and doctor's read-only §34 came back in this version
-  as thin callers of the skill's own commands (BRO-4192).
+  `bstack rules [status|check]` came back in this version as a thin caller of the skill's
+  own commands, and doctor's §34 as a check that a registry file is there (BRO-4192).
 - **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default)
   or `check` on one workspace, chosen in one place (`select_workspace` in
   `scripts/rules-registry.sh`): `$BROOMVA_WORKSPACE` as given, else the current directory.

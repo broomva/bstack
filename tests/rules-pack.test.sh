@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=154
+EXPECTED_ASSERTIONS=156
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -736,6 +736,34 @@ same_summary() {
     test -n "$full" -a "$full" = "$quiet"
 }
 is "a missing registry changes no doctor total" same_summary "$BARE"
+# An independent baseline: the same doctor with §34 cut out, run from a tree of links to this
+# one. Its summary must be the one doctor prints, with and without a registry.
+BASE_TREE="$TMP/doctor-base"
+mkdir -p "$BASE_TREE/scripts"
+for entry in "$REPO"/* "$REPO"/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "${entry##*/}" = scripts ] || ln -s "$entry" "$BASE_TREE/${entry##*/}"
+done
+for entry in "$REPO"/scripts/* "$REPO"/scripts/.[!.]*; do
+    [ -e "$entry" ] || continue
+    [ "${entry##*/}" = doctor.sh ] || ln -s "$entry" "$BASE_TREE/scripts/${entry##*/}"
+done
+python3 - "$REPO/scripts/doctor.sh" "$BASE_TREE/scripts/doctor.sh" <<'PY' || exit 1
+import sys
+text = open(sys.argv[1]).read()
+start = text.index("# Say whether the workspace has a rule registry")
+end = text.index("# \u2500\u2500 summary")
+open(sys.argv[2], "w").write(text[:start] + text[end:])
+PY
+# baseline_summary <workspace>: doctor's summary line equals the line of doctor without §34.
+baseline_summary() {
+    local ws="$1" with without
+    with="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$REPO/scripts/doctor.sh" 2>&1 | grep -F '[bstack doctor]')"
+    without="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$BASE_TREE/scripts/doctor.sh" 2>&1 | grep -F '[bstack doctor]')"
+    test -n "$with" -a "$with" = "$without"
+}
+is "doctor's totals equal doctor without §34, with no registry" baseline_summary "$BARE"
+is "doctor's totals equal doctor without §34, with a registry" baseline_summary "$OBSERVED"
 
 # This stand-in supports the pack option but predates status.
 old_skill="$HOME_ONE/.claude/skills/correct/scripts/correct.py"
