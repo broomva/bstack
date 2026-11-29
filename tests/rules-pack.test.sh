@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=151
+EXPECTED_ASSERTIONS=153
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -817,6 +817,20 @@ is "bstack rules check from a repository whose name ends in a newline refuses an
 RC=0; ( cd "$FRESH
 " && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor there does not report the sibling's registry" test "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 0
+# A skill whose status does not finish is stopped at doctor's limit; doctor reaches its summary.
+cat >"$TMP/slow-correct.py" <<PY
+# --pack; correct.py status
+import os, time
+open("$TMP/slow.pid", "w").write(str(os.getpid()))
+print("slow start", flush=True)
+time.sleep(60)
+PY
+run_in "$BARE" env BSTACK_CORRECT="$TMP/slow-correct.py" BSTACK_DOCTOR_RULES_TIMEOUT=2 bash "$CLI" doctor
+slow_pid="$(cat "$TMP/slow.pid" 2>/dev/null)"
+is "doctor stops a status that does not finish and still prints its summary" test "$RC" -eq 0 -a "$(grep -cF 'rule registry status did not finish within 2s and was stopped' "$OUT")" = 1 -a "$(grep -c '^\[bstack doctor\]' "$OUT")" = 1
+stopped() { [ -n "$1" ] && ! kill -0 "$1" 2>/dev/null; }
+is "the stopped skill is not left running" stopped "$slow_pid"
+
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules

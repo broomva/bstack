@@ -23,9 +23,10 @@ hooks.
 - **Bootstrap phase 3.7** runs `scripts/rules-registry.sh`, which finds the skill and runs
   its `correct.py init --pack references/rules-pack.yaml`, and reports the skill's exit
   status. A workspace with no registry gets one (the skill's starter rule plus the pack)
-  and it is replayed. In a workspace that has one, neither bstack nor the skill writes a
+  and it is replayed. In a workspace that has one, phase 3.7 writes no
   registry, policy or hook file; the workspace is replayed and told which rows of the pack it lacks or holds differently.
-  Bootstrap's earlier phases work there as before: a custom `.githooks/pre-commit` is moved
+  Bootstrap's earlier phases work there as before (they scaffold a policy file, settings and
+  hook scripts that are missing): a custom `.githooks/pre-commit` is moved
   to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry. A
   replay runs the workspace's own hooks, which are the workspace's code and write what they
   write (the starter hook leaves `scripts/__pycache__`).
@@ -39,8 +40,9 @@ hooks.
   is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
 - **`bstack doctor`** reports the registry's status as an advisory check. It warns when the
-  registry lacks part of bstack's pack or could not be read. The check starts no hooks and
-  is hidden by `--quiet`.
+  registry lacks part of bstack's pack or could not be read. The check starts no hooks, is
+  hidden by `--quiet`, and is stopped after 30 seconds (`BSTACK_DOCTOR_RULES_TIMEOUT`), so
+  a skill that hangs cannot keep doctor from its summary.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook
   from then on. The skill says so when the hook is written, before the replay, and
