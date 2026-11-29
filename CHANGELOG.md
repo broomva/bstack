@@ -90,7 +90,7 @@ hooks.
     The registry accounts only for patterns under `gates.hard` (BRO-4169).
   - A workspace whose name ends in a space gets no registry: the skill drops trailing
     whitespace from git's top level and refuses it (BRO-4268); bootstrap says so and goes on.
-  - A workspace whose path has a space in it gets hook commands that cannot run; the replay reports the gate's rows as not registered
+  - A workspace whose path has a space or a quote (`'`, `"`) in it gets hook commands that cannot run; the first replay fails the gate's rows
     (BRO-4184; it predates this version, and nothing reported it before).
   - A replay runs the workspace's hooks, and the skill's starter hook leaves
     `scripts/__pycache__` in the workspace (BRO-4185).

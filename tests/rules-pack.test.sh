@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=161
+EXPECTED_ASSERTIONS=162
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -755,15 +755,19 @@ start = text.index("# Say whether the workspace has a rule registry")
 end = text.index("# \u2500\u2500 summary")
 open(sys.argv[2], "w").write(text[:start] + text[end:])
 PY
-# baseline_summary <workspace>: doctor's summary line equals the line of doctor without §34.
+# baseline_summary <workspace> [doctor flags]: doctor's summary line and exit status equal
+# those of doctor without §34.
 baseline_summary() {
-    local ws="$1" with without
-    with="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$REPO/scripts/doctor.sh" 2>&1 | grep -F '[bstack doctor]')"
-    without="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$BASE_TREE/scripts/doctor.sh" 2>&1 | grep -F '[bstack doctor]')"
-    test -n "$with" -a "$with" = "$without"
+    local ws="$1" with without with_rc=0 without_rc=0; shift
+    with="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$REPO/scripts/doctor.sh" "$@" 2>&1)" || with_rc=$?
+    without="$(cd "$ws" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$ws" bash "$BASE_TREE/scripts/doctor.sh" "$@" 2>&1)" || without_rc=$?
+    with="$(printf '%s\n' "$with" | grep -F '[bstack doctor]')"
+    without="$(printf '%s\n' "$without" | grep -F '[bstack doctor]')"
+    test -n "$with" -a "$with" = "$without" -a "$with_rc" -eq "$without_rc"
 }
 is "doctor's totals equal doctor without §34, with no registry" baseline_summary "$BARE"
 is "doctor's totals equal doctor without §34, with a registry" baseline_summary "$OBSERVED"
+is "strict doctor's totals and exit equal strict doctor without §34" baseline_summary "$OBSERVED" --strict
 
 # This stand-in supports the pack option but predates status.
 old_skill="$HOME_ONE/.claude/skills/correct/scripts/correct.py"
@@ -810,7 +814,7 @@ other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules from another checkout reads that checkout, not the configured workspace" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $OTHER/" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1
+is "doctor from another checkout reports the configured workspace's registry and names it" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1 -a "$(grep -cF "run in $WS," "$OUT")" = 1
 
 # Writing a registry is bootstrap's: the CLI has no init, and the wrapper's init writes only
 # into the workspace BROOMVA_WORKSPACE names.
