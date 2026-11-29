@@ -2,10 +2,10 @@
 # rules-registry.sh — find the `correct` skill and run a command on the workspace.
 #
 # Usage: rules-registry.sh [init|status|check]
-# The workspace is found as `bstack doctor` finds it (scripts/lib/resolve-workspace.sh:
+# The workspace is chosen by select_workspace below (doctor's resolver, scripts/lib/resolve-workspace.sh:
 # $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
-# configured workspace, else the current directory), so `bstack rules` and doctor's §34
-# report on the same workspace.
+# configured workspace, else the current directory), so `bstack rules` reads the workspace
+# doctor audits.
 # init writes, and only into the workspace $BROOMVA_WORKSPACE names: bootstrap (phase 3.7)
 # names it, and `bstack rules` has no init.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
@@ -30,13 +30,6 @@ unset CDPATH
 # here, and in the skill, describe another repository than the one named or stood in.
 unset GIT_DIR GIT_WORK_TREE
 
-# A name passed on to the skill must mean one place. A newline cannot cross a command
-# substitution intact (the skill's own git reads drop it), and the skill expands a leading ~.
-case "${BROOMVA_WORKSPACE:-}" in
-    *$'\n'*|'~'*)
-        echo "bstack rules: BROOMVA_WORKSPACE must not begin with ~ or hold a newline; name the workspace by its absolute path. Nothing was run." >&2
-        exit 2 ;;
-esac
 case "${BSTACK_CORRECT:-}" in
     *$'\n'*)
         echo "bstack rules: BSTACK_CORRECT must not hold a newline. Nothing was run." >&2
@@ -45,24 +38,44 @@ esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BSTACK_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
-if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
-    # Named: used as given, never through a command substitution.
-    WORKSPACE="$BROOMVA_WORKSPACE"
-elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
-    # shellcheck source=scripts/lib/resolve-workspace.sh
-    . "$SCRIPT_DIR/lib/resolve-workspace.sh"
-    # Captured exactly: only the resolver's own line end is removed, so a name ending in a
-    # newline is not turned into its sibling's.
-    WORKSPACE="$(resolve_workspace; printf .)"
+
+refuse() { echo "bstack rules: $1 Nothing was run." >&2; exit 2; }
+
+# select_workspace: set WORKSPACE to the one directory that was meant, or refuse.
+# Meant: $BROOMVA_WORKSPACE as given; else what doctor's resolver finds (the current directory
+# when it holds a policy file, else the configured workspace, else the current directory). A
+# configured workspace is taken only when the config file's line reads back whole (the config
+# reader keeps its first word). A spelling that cannot mean one place (a newline, a leading ~)
+# is refused. The skill gets the physical path of the directory meant, captured exactly.
+select_workspace() {
+    local meant how cfg raw
+    if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
+        meant="$BROOMVA_WORKSPACE"; how="BROOMVA_WORKSPACE"
+    elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
+        # shellcheck source=scripts/lib/resolve-workspace.sh
+        . "$SCRIPT_DIR/lib/resolve-workspace.sh"
+        meant="$(resolve_workspace; printf .)"; meant="${meant%.}"; meant="${meant%$'\n'}"
+        how="the workspace found here"
+        if [ "$meant" != "$PWD" ]; then
+            how="the configured workspace"
+            cfg="${BSTACK_STATE_DIR:-${HOME:-}/.bstack}/config.yaml"
+            raw="$(sed -n 's/^workspace:[[:space:]]*//p' "$cfg" 2>/dev/null | tail -n 1; printf .)"
+            raw="${raw%.}"; raw="${raw%$'\n'}"
+            [ "$raw" = "$meant" ] || refuse "the configured workspace in $cfg does not read back whole (the config reader keeps its first word); name it in BROOMVA_WORKSPACE."
+        fi
+    else
+        meant="$PWD"; how="the current directory"
+    fi
+    case "$meant" in
+        *$'\n'*|'~'*) refuse "$how holds a newline or begins with ~; name the workspace by its absolute path." ;;
+    esac
+    WORKSPACE="$(cd -P -- "$meant" 2>/dev/null && pwd -P && printf .)" || WORKSPACE=""
     WORKSPACE="${WORKSPACE%.}"; WORKSPACE="${WORKSPACE%$'\n'}"
-else
-    WORKSPACE="$PWD"
-fi
-case "$WORKSPACE" in
-    *$'\n'*|'~'*)
-        echo "bstack rules: the workspace found here holds a newline or begins with ~; name it by an absolute path. Nothing was run." >&2
-        exit 2 ;;
-esac
+    case "$WORKSPACE" in
+        ""|*$'\n'*) refuse "$how ($meant) is not a directory that can be named exactly." ;;
+    esac
+}
+select_workspace
 PACK="$BSTACK_REPO/references/rules-pack.yaml"
 INSTALL_HINT="npx skills add broomva/skills --skill correct -g"
 

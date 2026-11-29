@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=156
+EXPECTED_ASSERTIONS=153
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -688,12 +688,12 @@ mv "$GATE" "$GATE.original" || exit 1
 printf '#!/usr/bin/env bash\n: > %q\nexec %q "$@"\n' "$MARKER" "$GATE.original" >"$GATE"
 chmod +x "$GATE"
 run_in "$OBSERVED" bash "$CLI" doctor
-is "doctor exits 0 and reports a complete rule registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
+is "doctor exits 0 and says the registry is present, pointing at bstack rules status" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1 -a "$(grep -cF 'bstack rules status' "$OUT")" -ge 1
 is "doctor does not run the registered gate" test ! -e "$MARKER"
 run_in "$OBSERVED" bash "$SCRIPT" check
 is "check runs the registered gate and its replay passes" test "$RC" -eq 0 -a -f "$MARKER"
 
-# Remove one pack row; the skill names it even though doctor does not replay.
+# Remove one pack row; bstack rules status names it (doctor only says a registry is there).
 python3 - "$(registry_of "$OBSERVED")" <<'PY' || exit 1
 import sys, yaml
 from pathlib import Path
@@ -709,8 +709,6 @@ is "status exits 3 and names the missing row" test "$RC" -eq 3 -a "$(grep -cF 'r
 run_in "$OBSERVED" bash "$CLI" rules status
 is "bstack rules status forwards exit 3" test "$RC" -eq 3
 run_in "$OBSERVED" bash "$CLI" doctor
-is "doctor exits 0 and warns that part of the pack is missing" test "$RC" -eq 0 -a "$(grep -cF "[warn] rule registry lacks part of bstack's pack" "$OUT")" = 1
-is "doctor prints the skill's missing row line" has "$OUT" 'row(s) missing: no-catastrophic-delete'
 doctor_summary="$(grep -F '[bstack doctor]' "$OUT")"
 run_in "$OBSERVED" bash "$CLI" doctor --quiet
 is "quiet doctor omits the advisory and has the same summary" test "$RC" -eq 0 -a "$(grep -cEi 'rule registry|correct status|row\(s\) missing' "$OUT")" = 0 -a -n "$doctor_summary" -a "$(grep -F '[bstack doctor]' "$OUT")" = "$doctor_summary"
@@ -724,18 +722,17 @@ is "status without a registry exits 2 and points at bootstrap" test "$RC" -eq 2 
 run_in "$BARE" bash "$CLI" rules
 is "bare bstack rules forwards exit 2" test "$RC" -eq 2
 run_in "$BARE" bash "$CLI" doctor
-is "doctor exits 0 and warns that the registry could not be read" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry could not be read' "$OUT")" = 1
-is "doctor prints the skill's no-registry message" has "$OUT" 'there is no registry at'
+is "doctor exits 0 and says there is no registry, pointing at bootstrap" test "$RC" -eq 0 -a "$(grep -cF '[info] no rule registry; `bstack bootstrap` writes one' "$OUT")" = 1
 
 # same_summary <workspace> [VAR=value ...]: doctor's summary line is the one --quiet prints,
-# so §34 changed no total, whatever the skill answered.
+# so §34 changed no total.
 same_summary() {
     local ws="$1" full quiet; shift
     full="$(cd "$ws" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" bash "$CLI" doctor 2>&1 | grep -F '[bstack doctor]')"
     quiet="$(cd "$ws" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" bash "$CLI" doctor --quiet 2>&1 | grep -F '[bstack doctor]')"
     test -n "$full" -a "$full" = "$quiet"
 }
-is "an unreadable registry changes no doctor total" same_summary "$BARE"
+is "a missing registry changes no doctor total" same_summary "$BARE"
 
 # This stand-in supports the pack option but predates status.
 old_skill="$HOME_ONE/.claude/skills/correct/scripts/correct.py"
@@ -743,9 +740,6 @@ run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$SCRIPT" status
 is "status rejects a skill without status, exits 127 and shows the install hint" test "$RC" -eq 127 -a "$(grep -cF 'the only copy ran' "$OUT")" = 0 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
-run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" doctor
-is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
-is "a skill without status changes no doctor total" same_summary "$BARE" BSTACK_CORRECT="$old_skill"
 
 # The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("isolated=%%d" %% sys.flags.isolated)\n' >"$TMP/flags-correct.py"
@@ -753,23 +747,20 @@ run_in "$BARE" env BSTACK_CORRECT="$TMP/flags-correct.py" bash "$SCRIPT" status
 is "the skill is started with -B" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
 is "the skill is started with -I" test "$(grep -cx 'isolated=1' "$OUT")" = 1
 
-# A skill that crashes: doctor names its exit status, shows its output, and still exits 0.
-printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.stderr.write("kaboom\\n")\nsys.exit(1)\n' >"$TMP/crash-correct.py"
-run_in "$BARE" env BSTACK_CORRECT="$TMP/crash-correct.py" bash "$CLI" doctor
-is "doctor exits 0 and names a crashing skill's exit status and output" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry status exited 1' "$OUT")" = 1 -a "$(grep -cx '        kaboom' "$OUT")" = 1
-is "a crashing skill changes no doctor total" same_summary "$BARE" BSTACK_CORRECT="$TMP/crash-correct.py"
-
-# A skill that itself exits 127: doctor guesses no cause, and shows what the skill said.
-printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.stderr.write("own 127\\n")\nsys.exit(127)\n' >"$TMP/exit127-correct.py"
-run_in "$BARE" env BSTACK_CORRECT="$TMP/exit127-correct.py" bash "$CLI" doctor
-is "doctor reports a skill's own 127 without naming a cause" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cx '        own 127' "$OUT")" = 1 -a "$(sed -n '/34\. Rule registry/,$p' "$OUT" | grep -ciE 'no usable|unavailable|not found|not on PATH')" = 0
+# Doctor starts no skill: a skill that would leave a mark is never run by it.
+cat >"$TMP/marking-correct.py" <<PY
+# --pack; correct.py status
+open("$TMP/doctor-ran-skill", "w").write("ran")
+PY
+run_in "$BARE" env BSTACK_CORRECT="$TMP/marking-correct.py" bash "$CLI" doctor
+is "doctor does not start the correct skill" test "$RC" -eq 0 -a ! -e "$TMP/doctor-ran-skill"
 
 # A skill path that begins with a dash is run as a script, not read as an interpreter option.
 mkdir -p "$TMP/dash" && cp "$TMP/flags-correct.py" "$TMP/dash/-correct.py"
 RC=0; ( cd "$TMP/dash" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="-correct.py" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "a skill path beginning with a dash runs" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
 
-# No python3 on PATH: the script says so and exits 127; doctor reports it under the 127 line.
+# No python3 on PATH: the script says so and exits 127.
 NOPY="$TMP/nopy"; mkdir -p "$NOPY"
 for tool in /usr/bin/* /bin/*; do
     name="${tool##*/}"
@@ -778,8 +769,6 @@ for tool in /usr/bin/* /bin/*; do
 done
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "status with no python3 exits 127 and says python3 is missing" test "$RC" -eq 127 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
-RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor with no python3 exits 0, reports the 127 line and the missing python3" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
 
 # With no BROOMVA_WORKSPACE, bstack rules reads the workspace doctor reads: from another
 # checkout, the configured workspace, not the checkout it is run from.
@@ -790,7 +779,7 @@ other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules from another checkout reports the configured workspace" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
+is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1
 
 # Writing a registry is bootstrap's: the CLI has no init, and the wrapper's init writes only
 # into the workspace BROOMVA_WORKSPACE names.
@@ -830,20 +819,6 @@ env HOME="$TILDE_HOME" bash "$REPO/bin/bstack-config" set workspace '~/tgt' >/de
 RC=0; ( cd "$TMP/tilde-cwd" && env -u BROOMVA_WORKSPACE HOME="$TILDE_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "a configured workspace beginning with ~ is refused" test "$RC" -eq 2 -a "$(grep -c 'begins with ~' "$OUT")" = 1
 
-# A skill whose status does not finish is stopped at doctor's limit; doctor reaches its summary.
-cat >"$TMP/slow-correct.py" <<PY
-# --pack; correct.py status
-import os, time
-open("$TMP/slow.pid", "w").write(str(os.getpid()))
-print("slow start", flush=True)
-time.sleep(60)
-PY
-run_in "$BARE" env BSTACK_CORRECT="$TMP/slow-correct.py" BSTACK_DOCTOR_RULES_TIMEOUT=2 bash "$CLI" doctor
-slow_pid="$(cat "$TMP/slow.pid" 2>/dev/null)"
-is "doctor stops a status that does not finish and still prints its summary" test "$RC" -eq 0 -a "$(grep -cF 'rule registry status did not finish within 2s and was stopped' "$OUT")" = 1 -a "$(grep -c '^\[bstack doctor\]' "$OUT")" = 1
-stopped() { [ -n "$1" ] && ! kill -0 "$1" 2>/dev/null; }
-is "the stopped skill is not left running" stopped "$slow_pid"
-
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules
@@ -864,13 +839,13 @@ RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.
 is "a named workspace beginning with ~ is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
 # Doctor reads a named workspace as given too: with a sibling that differs only by the
 # trailing newline, it does not report on the sibling.
-mkdir -p "$TMP/reader" && git -C "$TMP/reader" init -q
+mkdir -p "$TMP/reader/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/reader" init -q && : >"$TMP/reader/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
 READER="$TMP/reader
 "
 git -C "$TMP" init -q "reader
 "
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$READER" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor does not read the sibling of a named workspace" test "$(grep -c "registry at $TMP/reader/" "$OUT")" = 0
+is "doctor does not read the sibling of a named workspace" test "$(grep -cF '[info] no rule registry' "$OUT")" = 1 -a "$(grep -cF '[info] rule registry present' "$OUT")" = 0
 # A skill path holding a newline is refused: the file checked must be the file run.
 printf '# --pack; correct.py status\nprint("named skill")\n' >"$TMP/nl-skill.py
 "
@@ -886,6 +861,38 @@ is "a plain folder named with a borrowed GIT_DIR gets no registry" test "$RC" -n
 GITENVWS="$(new_ws gitenv-top)" || exit 1
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$GITENVWS" GIT_DIR="$TMP/no-such-git-dir" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "a stray GIT_DIR does not turn a named repository away" test -f "$GITENVWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+
+# Workspace identity: with siblings that differ only by a trailing newline or by a space, every
+# route that selects a workspace (named, the current directory, the configured one, a link)
+# either hands the skill the physical path of the directory meant, or refuses before it runs.
+IDENT="$TMP/ident"; ID="$IDENT/ws"; TWIN="$IDENT/ws
+"
+for d in "$ID" "$TWIN" "$IDENT/my ws" "$IDENT/my"; do
+    mkdir -p "$d/$BROOMVA_REPO_LEGACY_DIR" && git -C "$d" init -q && : >"$d/$BROOMVA_REPO_LEGACY_DIR/policy.yaml"
+done
+ln -s "$ID" "$IDENT/link"
+ID_HOME="$(new_home ident-home)" || exit 1
+SPACE_HOME="$(new_home ident-space-home)" || exit 1
+mkdir -p "$ID_HOME/.bstack" "$SPACE_HOME/.bstack"
+printf 'workspace: %s\n' "$ID" >"$ID_HOME/.bstack/config.yaml"
+printf 'workspace: %s\n' "$IDENT/my ws" >"$SPACE_HOME/.bstack/config.yaml"
+# reaches <expected root, or "refused"> <label> <cwd> [VAR=value ...]
+reaches() {
+    local want="$1" label="$2" cwd="$3" rc=0; shift 3
+    ( cd "$cwd" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" "$@" bash "$CLI" rules status ) >"$OUT" 2>&1 || rc=$?
+    if [ "$want" = refused ]; then
+        is "$label" test "$rc" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0 -a "$(grep -c 'Nothing was run' "$OUT")" = 1
+    else
+        is "$label" test "$rc" -eq 0 -a "$(grep -c '^root=' "$OUT")" = 1 -a "$(grep -cxF "root='$want'" "$OUT")" = 1
+    fi
+}
+reaches "$ID" "named: the skill gets the directory named" "$OTHER" BROOMVA_WORKSPACE="$ID"
+reaches refused "named with a trailing newline: refused, the sibling is not reached" "$OTHER" BROOMVA_WORKSPACE="$TWIN"
+reaches "$ID" "named through a link: the skill gets the physical directory" "$OTHER" BROOMVA_WORKSPACE="$IDENT/link"
+reaches "$ID" "current directory: the skill gets that directory" "$ID"
+reaches refused "current directory with a trailing newline: refused, the sibling is not reached" "$TWIN"
+reaches "$ID" "configured: the skill gets the configured directory" "$OTHER" HOME="$ID_HOME"
+reaches refused "configured with a space the config reader drops: refused, the shorter sibling is not reached" "$OTHER" HOME="$SPACE_HOME"
 
 # A .git file git does not accept is not a repository: doctor stops, as it does with none.
 mkdir -p "$TMP/bogus" && : >"$TMP/bogus/.git"

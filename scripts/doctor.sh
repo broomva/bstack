@@ -2245,48 +2245,24 @@ case "$_tree_status" in
        gap "working-tree entry ratchet failed" "see the failure above" ;;
 esac
 
-# Report the skill's read-only check without changing the totals or strict mode.
+# Say whether the workspace has a rule registry; `bstack rules status` compares it with
+# bstack's pack. Doctor starts no skill here, and the totals and strict mode do not change.
 section "34. Rule registry (advisory)"
 if [ "$QUIET" = "0" ]; then
-    # status reads one file and starts no hook; a skill that does not finish within the
-    # limit is stopped, so doctor always reaches its summary.
-    _rules_status=0
-    _rules_report=""
-    _rules_limit="${BSTACK_DOCTOR_RULES_TIMEOUT:-30}"
-    case "$_rules_limit" in ''|*[!0-9]*) _rules_limit=30 ;; esac
-    _rules_out="$(mktemp "${TMPDIR:-/tmp}/bstack-doctor-rules.XXXXXX" 2>/dev/null)" || _rules_out=""
-    if [ -n "$_rules_out" ]; then
-        BROOMVA_WORKSPACE="$WORKSPACE" bash "$BSTACK_REPO/scripts/rules-registry.sh" status >"$_rules_out" 2>&1 &
-        _rules_pid=$!
-        _rules_ticks=0
-        while kill -0 "$_rules_pid" 2>/dev/null && [ "$_rules_ticks" -lt $((_rules_limit * 10)) ]; do
-            sleep 0.1
-            _rules_ticks=$((_rules_ticks + 1))
-        done
-        if kill -0 "$_rules_pid" 2>/dev/null; then
-            command pkill -TERM -P "$_rules_pid" 2>/dev/null
-            kill -TERM "$_rules_pid" 2>/dev/null
-            wait "$_rules_pid" 2>/dev/null
-            _rules_status=timeout
-        else
-            wait "$_rules_pid" || _rules_status=$?
+    _rules_found=""
+    _rules_dirs="$(. "$BSTACK_REPO/scripts/lib/broomva-paths.sh" && printf '%s\n%s\n' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR")"
+    while IFS= read -r _rules_dir; do
+        if [ -n "$_rules_dir" ] && [ -f "$WORKSPACE/$_rules_dir/rules.yaml" ]; then
+            _rules_found="$_rules_dir/rules.yaml"
+            break
         fi
-        _rules_report="$(cat "$_rules_out")"
-        rm -f "$_rules_out"
+    done <<EOF_RULES_DIRS
+$_rules_dirs
+EOF_RULES_DIRS
+    if [ -n "$_rules_found" ]; then
+        echo "  [info] rule registry present at $_rules_found; \`bstack rules status\` compares it with bstack's pack"
     else
-        _rules_status=temp
-    fi
-    case "$_rules_status" in
-        timeout) echo "  [warn] rule registry status did not finish within ${_rules_limit}s and was stopped" ;;
-        temp) echo "  [warn] rule registry status was not run: no temporary file could be made" ;;
-        0) echo "  [ok] rule registry holds all of bstack's pack" ;;
-        3) echo "  [warn] rule registry lacks part of bstack's pack" ;;
-        2) echo "  [warn] rule registry could not be read" ;;
-        127) echo "  [info] rule registry status exited 127; its output follows" ;;
-        *) echo "  [warn] rule registry status exited $_rules_status" ;;
-    esac
-    if [ -n "$_rules_report" ]; then
-        printf '%s\n' "$_rules_report" | sed 's/^/        /'
+        echo "  [info] no rule registry; \`bstack bootstrap\` writes one"
     fi
 fi
 

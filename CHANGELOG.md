@@ -39,10 +39,9 @@ hooks.
   pack are missing or differ. `bstack rules check` replays the existing registry. The registry
   is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
-- **`bstack doctor`** reports the registry's status as an advisory check. It warns when the
-  registry lacks part of bstack's pack or could not be read. The check starts no hooks, is
-  hidden by `--quiet`, and is stopped after 30 seconds (`BSTACK_DOCTOR_RULES_TIMEOUT`), so
-  a skill that hangs cannot keep doctor from its summary.
+- **`bstack doctor`** says, as an advisory line, whether the workspace has a rule registry,
+  and points at `bstack rules status` to compare it with bstack's pack. It starts no skill
+  and no hook, is hidden by `--quiet`, and changes neither the totals nor the exit status.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook
   from then on. The skill says so when the hook is written, before the replay, and
@@ -109,19 +108,20 @@ hooks.
   `bstack rules [status|check]` and doctor's read-only §34 came back in this version
   as thin callers of the skill's own commands (BRO-4192).
 - **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default)
-  or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
-  current directory holding `.control/policy.yaml`, else the configured workspace, else the
-  current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
-  pack without starting a hook, and never changes doctor's exit status. Of the `bstack`
-  commands only bootstrap writes a registry. Its script, `scripts/rules-registry.sh init`,
-  writes only into the workspace `BROOMVA_WORKSPACE` names, passed to the skill as given,
-  and refuses without one. A named workspace that begins with `~` or holds a newline is
-  refused, as is a `BSTACK_CORRECT` holding a newline, and so is a workspace found by the
-  resolver whose name holds a newline (the resolver's output is captured exactly, in the
-  script and in doctor, so such a name is not turned into its sibling's); the caller's
-  `GIT_DIR`/`GIT_WORK_TREE` are cleared for the script and the skill. Doctor reads a named
-  workspace as given. A skill exit status the skill does not explain (other than 0 to 3)
-  is named on stderr; a missing registry points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
+  or `check` on one workspace, chosen in one place (`select_workspace` in
+  `scripts/rules-registry.sh`): `$BROOMVA_WORKSPACE` as given, else what doctor's resolver
+  finds (a current directory holding `.control/policy.yaml`, else the configured workspace,
+  else the current directory). The skill gets the physical path of the directory meant. A
+  spelling that cannot mean one place is refused before the skill runs: a name holding a
+  newline or beginning with `~`, and a configured workspace whose config line does not read
+  back whole (the config reader keeps its first word, so a path with a space would name a
+  shorter sibling). Doctor's §34 only says whether a registry is there. Of the `bstack`
+  commands only bootstrap writes a registry; its script, `scripts/rules-registry.sh init`,
+  writes only into the workspace `BROOMVA_WORKSPACE` names and refuses without one. A
+  `BSTACK_CORRECT` holding a newline is refused; the caller's `GIT_DIR`/`GIT_WORK_TREE`
+  are cleared for the script and the skill; doctor reads a named workspace as given and
+  captures its resolver's answer exactly. A skill exit status the skill does not explain
+  (other than 0 to 3) is named on stderr; a missing registry points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
   not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
   where doctor looks, as on 0.54.0 (BRO-4267).

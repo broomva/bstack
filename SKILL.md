@@ -323,8 +323,8 @@ Modes: default (full report), `--quiet` (only gaps), `--strict` (exit 1 on gap, 
 
 `bootstrap` invokes `doctor --quiet` automatically as its final step. The L3 trust gate (check 8) is the *substrate-level* equivalent of the new mode's anti-rationalization layer — both close the failure mode where governance evolves without machine-checkable evidence behind it.
 
-The rule registry section of `bstack doctor` uses the skill's read-only status check. It
-warns when the registry lacks part of bstack's pack or could not be read. The section is
+The rule registry section of `bstack doctor` says whether the workspace has a registry and
+points at `bstack rules status` to compare it with bstack's pack. It starts no skill, is
 advisory and is hidden by `--quiet`.
 
 ### `rules` — inspect or replay the rule registry
