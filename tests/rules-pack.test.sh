@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=137
+EXPECTED_ASSERTIONS=140
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -698,6 +698,16 @@ run_in "$BARE" bash "$CLI" doctor
 is "doctor exits 0 and warns that the registry could not be read" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry could not be read' "$OUT")" = 1
 is "doctor prints the skill's no-registry message" has "$OUT" 'there is no registry at'
 
+# same_summary <workspace> [VAR=value ...]: doctor's summary line is the one --quiet prints,
+# so §34 changed no total, whatever the skill answered.
+same_summary() {
+    local ws="$1" full quiet; shift
+    full="$(cd "$ws" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" bash "$CLI" doctor 2>&1 | grep -F '[bstack doctor]')"
+    quiet="$(cd "$ws" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$ws" "$@" bash "$CLI" doctor --quiet 2>&1 | grep -F '[bstack doctor]')"
+    test -n "$full" -a "$full" = "$quiet"
+}
+is "an unreadable registry changes no doctor total" same_summary "$BARE"
+
 # This stand-in supports the pack option but predates status.
 old_skill="$HOME_ONE/.claude/skills/correct/scripts/correct.py"
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$SCRIPT" status
@@ -706,6 +716,7 @@ run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" doctor
 is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
+is "a skill without status changes no doctor total" same_summary "$BARE" BSTACK_CORRECT="$old_skill"
 
 # The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("isolated=%%d" %% sys.flags.isolated)\n' >"$TMP/flags-correct.py"
@@ -717,6 +728,7 @@ is "the skill is started with -I" test "$(grep -cx 'isolated=1' "$OUT")" = 1
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.stderr.write("kaboom\\n")\nsys.exit(1)\n' >"$TMP/crash-correct.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/crash-correct.py" bash "$CLI" doctor
 is "doctor exits 0 and names a crashing skill's exit status and output" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry status exited 1' "$OUT")" = 1 -a "$(grep -cx '        kaboom' "$OUT")" = 1
+is "a crashing skill changes no doctor total" same_summary "$BARE" BSTACK_CORRECT="$TMP/crash-correct.py"
 
 # A skill that itself exits 127: doctor guesses no cause, and shows what the skill said.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.stderr.write("own 127\\n")\nsys.exit(127)\n' >"$TMP/exit127-correct.py"

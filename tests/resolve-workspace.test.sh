@@ -6,9 +6,10 @@
 #
 # Resolution order under test:
 #   1. $BROOMVA_WORKSPACE
-#   2. $PWD if it is a workspace ($PWD/.control/policy.yaml exists)
+#   2. $PWD if it is a workspace (a policy file in either governance folder)
 #   3. ~/.bstack/config.yaml `workspace:` key
-#   4. $PWD (last resort)
+#   4. the top level of the git repository holding $PWD (git's own GIT_DIR and
+#      GIT_WORK_TREE not followed; a name holding a newline not used), else $PWD
 #
 # Each tier runs from an ISOLATED temp cwd so tier 2 (PWD-is-workspace) never fires
 # by accident.
