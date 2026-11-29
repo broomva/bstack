@@ -33,14 +33,24 @@ run_doctor_verbose
 assert_not_enabled 'folders present'
 run_doctor_verbose --strict || true
 assert_not_enabled 'strict'
+mkdir -p "$HOME_FIXTURE/.local/share/broomva/ask-decisions"
 bash "$DOCTOR" --baseline-roots >"$TMP/out"
 grep -q '.config/broomva/existing' "$TMP/out"
 run_doctor_verbose
 grep -q 'grandfathered folder: ~/.config/broomva/existing' "$TMP/out"
+grep -Fxq '[info] registered, move pending: ~/.local/share/broomva/ask-decisions (machine.ask_decisions_install)' "$TMP/out"
+if grep -Fq 'grandfathered folder: ~/.local/share/broomva/ask-decisions' "$TMP/out"; then
+    echo 'registered folder also reported as grandfathered' >&2
+    exit 1
+fi
 # A passing ratchet prints nothing under --quiet: a real machine has dozens of
 # grandfathered folders, and they are information, not findings.
 run_doctor
-if grep -q 'grandfathered\|machine folder' "$TMP/out"; then echo 'quiet mode listed grandfathered folders' >&2; exit 1; fi
+if grep -Eq 'grandfathered|machine folder|registered, move pending' "$TMP/out"; then
+    echo 'quiet mode listed machine folders' >&2
+    exit 1
+fi
+rmdir "$HOME_FIXTURE/.local/share/broomva/ask-decisions"
 if PATH="$TMP/no-python:$PATH" run_doctor; then echo 'enabled ratchet without python passed' >&2; exit 1; fi
 mkdir -p "$HOME_FIXTURE/.local/share/broomva/new-folder"
 if run_doctor; then echo 'new folder passed' >&2; exit 1; fi
@@ -54,8 +64,8 @@ python3 - "$TMP/copy/scripts/doctor-machine-folders.py" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-assert 'folders - saved - known' in s
-open(p, 'w').write(s.replace('folders - saved - known', 'folders - folders - known'))
+assert 'folders - saved - known.keys()' in s
+open(p, 'w').write(s.replace('folders - saved - known.keys()', 'folders - folders - known.keys()'))
 PY
 python3 -I "$TMP/copy/scripts/doctor-machine-folders.py" >"$TMP/out"
 # A registry legacy entry is accepted without being added to the baseline.
@@ -139,8 +149,8 @@ cp "$REPO/scripts/broomva_paths.py" "$TMP/copy/scripts/broomva_paths.py"
 python3 - "$REPO/scripts/doctor-machine-folders.py" "$TMP/copy/scripts/doctor-machine-folders.py" <<'PY_MUTANT'
 import sys
 s = open(sys.argv[1]).read()
-assert s.count('folders - saved - known') == 1
-open(sys.argv[2], 'w').write(s.replace('folders - saved - known', 'folders - folders - known'))
+assert s.count('folders - saved - known.keys()') == 1
+open(sys.argv[2], 'w').write(s.replace('folders - saved - known.keys()', 'folders - folders - known.keys()'))
 PY_MUTANT
 python3 -I "$TMP/copy/scripts/doctor-machine-folders.py" --json >"$TMP/json"
 grep -Fq '"unregistered": []' "$TMP/json"

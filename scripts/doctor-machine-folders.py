@@ -89,16 +89,16 @@ def main():
             report(None, None, None, f'no baseline recorded at {baseline}: run bstack doctor --baseline-roots')
         return 42  # No baseline: report an ordinary doctor gap.
     folders = scan(home)
-    known = set()
-    for _, old in paths.MACHINE.values():
+    known = {}
+    for name, (_, old) in paths.MACHINE.items():
         if old and old.startswith('~/'):
-            known.add(old[2:])
+            known[old[2:]] = name
         elif old and os.path.isabs(old):
             try:
-                known.add(str(Path(old).relative_to(home)))
+                known[str(Path(old).relative_to(home))] = name
             except ValueError:
                 pass
-    unknown = folders - saved - known
+    unknown = folders - saved - known.keys()
     if as_json:
         report(data['recorded_at'],
                [{'path': f'~/{folder}', 'suggested': suggested(folder)} for folder in sorted(unknown)],
@@ -107,7 +107,10 @@ def main():
     for folder in sorted(saved - folders):
         print(f'[info] baselined folder no longer exists: ~/{folder} (baseline can be tightened)')
     for folder in sorted(folders & saved):
-        print(f'[info] grandfathered folder: ~/{folder}')
+        if folder in known:
+            print(f'[info] registered, move pending: ~/{folder} (machine.{known[folder]})')
+        else:
+            print(f'[info] grandfathered folder: ~/{folder}')
     for folder in sorted(unknown):
         print(f'[failure] unregistered stack folder: ~/{folder}; place it under {suggested(folder)}')
     return int(bool(unknown))

@@ -1,7 +1,7 @@
 # The Broomva path registry (BRO-3216; unified-layout ADR, decision 2).
 #
 # The one table of where Broomva state lives: every name a Broomva reader uses
-# today (a name nothing reads yet is added with its first reader). Readers never search the disk for
+# today, plus migration names for known legacy writers. Readers never search the disk for
 # it: scripts/gen_paths.py embeds it into the generated readers
 # (scripts/broomva_paths.py, scripts/lib/broomva-paths.sh, and
 # scripts/lib/broomva_paths.rs, which Maestro vendors), and each carries
@@ -96,10 +96,8 @@ leverage_ship_state = { path = "leverage-ship-state.json" }
 
 # ── machine scope: $BROOMVA_HOME/<path> (BRO-2909 layout, plus this ADR's dirs)
 # `legacy` is an absolute (or ~) path read when the new one does not exist yet.
-# Only the destinations the ADR states are listed; the rest of the old roots
-# move at step 4, and get their entries then. Files the broomva CLI keeps at the
-# top of ~/.broomva today are listed where they are; step 4 gives them a place
-# under the layout below, and a legacy column.
+# Files the broomva CLI keeps at the top of ~/.broomva today are listed where
+# they are until they get a destination under the layout below.
 [machine]
 config = { path = "config" }
 secrets = { path = "secrets" }
@@ -122,3 +120,19 @@ session = { path = "session" }
 sessions = { path = "sessions" }
 daemon_log = { path = "daemon.log" }
 last_update_check = { path = "last-update-check" }
+
+# BRO-4251. The workspace's move-tool owns the <kind>/<name> layout, with kind
+# determined by the legacy root.
+# SSH control sockets and remote-run locks are transient.
+rhr = { path = "cache/rhr", legacy = "~/.cache/broomva/rhr" }
+# The self-hosted runner pool contains host registration and configuration.
+ci_runner = { path = "config/ci-runner", legacy = "~/.config/broomva/ci-runner" }
+# The reaper records runtime state and launchd output.
+worktree_reaper = { path = "config/worktree-reaper", legacy = "~/.config/broomva/worktree-reaper" }
+# The hook appends a private, machine-local decision log.
+ask_decisions_state = { path = "state/ask-decisions", legacy = "~/.local/state/broomva/ask-decisions" }
+# These three directories hold installed hook code. The workspace bundle also
+# holds release snapshots and installer backups.
+ask_decisions_install = { path = "data/ask-decisions", legacy = "~/.local/share/broomva/ask-decisions" }
+ask_preflight_install = { path = "data/ask-preflight", legacy = "~/.local/share/broomva/ask-preflight" }
+workspace_hooks_install = { path = "data/workspace-hooks", legacy = "~/.local/share/broomva/workspace-hooks" }
