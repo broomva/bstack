@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=127
+EXPECTED_ASSERTIONS=130
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -696,7 +696,7 @@ is "status rejects a skill without status, exits 127 and shows the install hint"
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" doctor
-is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry status exited 127' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
+is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
 
 # The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\n' >"$TMP/flags-correct.py"
@@ -708,6 +708,16 @@ printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.std
 run_in "$BARE" env BSTACK_CORRECT="$TMP/crash-correct.py" bash "$CLI" doctor
 is "doctor exits 0 and names a crashing skill's exit status and output" test "$RC" -eq 0 -a "$(grep -cF '[warn] rule registry status exited 1' "$OUT")" = 1 -a "$(grep -cx '        kaboom' "$OUT")" = 1
 
+# A skill that itself exits 127: doctor guesses no cause, and shows what the skill said.
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nsys.stderr.write("own 127\\n")\nsys.exit(127)\n' >"$TMP/exit127-correct.py"
+run_in "$BARE" env BSTACK_CORRECT="$TMP/exit127-correct.py" bash "$CLI" doctor
+is "doctor reports a skill's own 127 without naming a cause" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cx '        own 127' "$OUT")" = 1 -a "$(sed -n '/34\. Rule registry/,$p' "$OUT" | grep -ciE 'no usable|unavailable|not found|not on PATH')" = 0
+
+# A skill path that begins with a dash is run as a script, not read as an interpreter option.
+mkdir -p "$TMP/dash" && cp "$TMP/flags-correct.py" "$TMP/dash/-correct.py"
+RC=0; ( cd "$TMP/dash" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="-correct.py" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
+is "a skill path beginning with a dash runs" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
+
 # No python3 on PATH: the script says so and exits 127; doctor reports it under the 127 line.
 NOPY="$TMP/nopy"; mkdir -p "$NOPY"
 for tool in /usr/bin/* /bin/*; do
@@ -718,7 +728,7 @@ done
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "status with no python3 exits 127 and says python3 is missing" test "$RC" -eq 127 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor with no python3 reports the 127 line and the missing python3" test "$(grep -cF '[info] rule registry status exited 127' "$OUT")" = 1 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
+is "doctor with no python3 reports the 127 line and the missing python3" test "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
 
 # With no BROOMVA_WORKSPACE, bstack rules finds the workspace as doctor does: from another
 # checkout, the configured workspace, not the checkout it is run from.
@@ -733,8 +743,10 @@ is "bstack rules init from another checkout writes nothing there" test "$(cd "$O
 # From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
 mkdir -p "$WS/src"
 RC=0; ( cd "$WS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
-rmdir "$WS/src"
 is "bstack rules from a subdirectory reports the repository's registry" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
+RC=0; ( cd "$WS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+rmdir "$WS/src"
+is "doctor from the same subdirectory reports the same registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
 
 is "the machine's own settings file was not touched" test "$(real_settings_sum)" = "$REAL_SETTINGS_BEFORE"
 

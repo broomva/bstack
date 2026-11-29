@@ -4,7 +4,7 @@
 # Resolution order (BRO-1632):
 #   1. $BROOMVA_WORKSPACE                         (explicit env override)
 #   2. ~/.bstack/config.yaml `workspace:` key     (via bin/bstack-config get)
-#   3. $PWD                                        (last resort)
+#   3. the top level of the git repository holding $PWD, else $PWD (last resort)
 #
 # WHY: `bstack status` + its metrics collectors previously resolved the workspace
 # as `${BROOMVA_WORKSPACE:-$PWD}` only — they never consulted the configured
@@ -37,6 +37,7 @@ resolve_workspace() {
       return 0
     fi
   fi
-  # 4. last resort
-  printf '%s\n' "${PWD}"
+  # 4. last resort: run from a subdirectory of a repository, the repository is the
+  #    workspace (BRO-4147: `bstack rules` and doctor must agree there).
+  git -C "${PWD}" rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "${PWD}"
 }

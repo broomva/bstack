@@ -23,9 +23,11 @@ hooks.
 - **Bootstrap phase 3.7** runs `scripts/rules-registry.sh`, which finds the skill and runs
   its `correct.py init --pack references/rules-pack.yaml`, and reports the skill's exit
   status. A workspace with no registry gets one (the skill's starter rule plus the pack)
-  and it is replayed. A workspace that has one gets no file written, is replayed, and is
-  told which rows of the pack it lacks or holds differently. A failure in the phase never
-  aborts bootstrap. The phase's output goes to the terminal as it happens. It waits for the
+  and it is replayed. A workspace that has one keeps its registry, policy and hook files as
+  they are, is replayed (the replay runs its hooks, and the starter hook can leave
+  `scripts/__pycache__`), and is told which rows of the pack it lacks or holds differently.
+  A failure in the phase never aborts bootstrap. Bootstrap needs `python3` before it reaches
+  the phase, as it did before this version. The phase's output goes to the terminal as it happens. It waits for the
   skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
   stops both. Without a copy of the skill that has `init --pack` it prints the install
   command and writes no registry. `BSTACK_SKIP_RULES=1` skips the phase.
@@ -102,8 +104,15 @@ hooks.
 - **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default),
   `init` or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
-  current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
-  pack without starting a hook, and never changes doctor's exit status.
+  repository holding the current directory). Doctor §34 runs `status`: it reads the registry
+  and compares bstack's pack without starting a hook, and never changes doctor's exit status.
+  The copy of the skill it finds runs as the user's own code, with the user's environment;
+  the text check that picks it tells an old copy from a new one and is not a trust check.
+- **Workspace resolver.** The shared resolver's last resort (`scripts/lib/resolve-workspace.sh`)
+  is now the top level of the git repository holding the current directory, then the current
+  directory. Doctor, `bstack status` and `bstack rules` run from a subdirectory of a workspace,
+  with nothing configured, report on the workspace; doctor used to stop with "workspace not
+  found" there.
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
   directories, with git reading no outside configuration and every `BSTACK_*` variable of
   the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The
@@ -115,8 +124,9 @@ hooks.
   of the pack's hook rows. Also covered: a policy file from before 0.55.0, before and after
   it declares its hard gates; a policy in each governance folder; a registry that differs
   from the pack; a skill that is missing, too old, crashes, or is still running when its
-  first line must already be on the terminal, or ends with 127 itself; no `python3`; no
-  `HOME`; `CDPATH` set. The number of assertions is asserted.
+  first line must already be on the terminal, or ends with 127 itself; a skill path that
+  begins with a dash; `bstack rules` and doctor from a subdirectory and from another
+  checkout with a configured workspace; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
 
 ## 0.54.0 — 2026-11-29

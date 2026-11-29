@@ -4,8 +4,8 @@
 # Usage: rules-registry.sh [init|status|check]
 # The workspace is found as `bstack doctor` finds it (scripts/lib/resolve-workspace.sh:
 # $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
-# configured workspace, else the current directory), so `bstack rules` and doctor's §34 report
-# on the same workspace.
+# configured workspace, else the repository holding the current directory), so `bstack rules`
+# and doctor's §34 report on the same workspace.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
 # registry and replays it. status compares the registry with the pack without
 # starting hooks. check replays the registry as it is. The skill owns registry
@@ -14,7 +14,9 @@
 # $BSTACK_CORRECT names the only correct.py to consider when set and nonempty.
 # Otherwise the first usable copy under ~/.claude/skills/correct or
 # ~/.agents/skills/correct is used. A usable copy mentions `--pack` in its text.
-# For status it must also mention `correct.py status`.
+# For status it must also mention `correct.py status`. That text check tells an old copy
+# from a new one; it is not a trust check. The copy found runs as the user's own code, with
+# the user's environment, under the first python3 on PATH.
 #
 # The skill's exit status is passed through. This wrapper exits 2 for invalid
 # arguments and 127 when it cannot find a usable skill or python3.
@@ -29,11 +31,6 @@ if [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$SCRIPT_DIR/lib/resolve-workspace.sh"
     WORKSPACE="$(resolve_workspace)"
-    # The resolver's last resort is the current directory itself. Run from inside a
-    # repository (a subdirectory), the repository is the workspace, as the skill finds it.
-    if [ -z "${BROOMVA_WORKSPACE:-}" ] && [ "$WORKSPACE" = "$PWD" ]; then
-        WORKSPACE="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "$PWD")"
-    fi
 else
     WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
 fi
@@ -108,4 +105,4 @@ if [ "$mode" != check ]; then
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
-exec python3 -I -B -u "$correct" "${args[@]}"
+exec python3 -I -B -u -- "$correct" "${args[@]}"

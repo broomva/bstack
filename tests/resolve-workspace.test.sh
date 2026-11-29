@@ -43,6 +43,12 @@ got="$(cd "$PLAIN" && BSTACK_STATE_DIR="$CFG" bash -c "unset BROOMVA_WORKSPACE; 
 got="$(cd "$PLAIN" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
 [ "$got" = "$PLAIN" ] && ok "tier 4: \$PWD fallback" || fail "tier 4 got '$got' (expected $PLAIN)"
 
+# tier 4 — a subdirectory of a git repository, env unset, no config → the repository's top level
+REPO_T4="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$REPO_T4" init -q; mkdir -p "$REPO_T4/sub/dir"
+got="$(cd "$REPO_T4/sub/dir" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
+[ "$got" = "$REPO_T4" ] && ok "tier 4: repository top level from a subdirectory" || fail "tier 4 (git) got '$got' (expected $REPO_T4)"
+rm -rf "$REPO_T4"
+
 rm -rf "$PLAIN" "$WS_PWD" "$CFG_OTHER" "$OTHER" "$CFG" "$WS"
 echo ""
 echo "resolve-workspace: $PASS passed, $FAIL failed"
