@@ -121,16 +121,18 @@ sessions = { path = "sessions" }
 daemon_log = { path = "daemon.log" }
 last_update_check = { path = "last-update-check" }
 
-# BRO-4251. SSH control sockets and remote-run locks are transient.
+# BRO-4251. The workspace's move-tool owns the <kind>/<name> layout, with kind
+# determined by the legacy root.
+# SSH control sockets and remote-run locks are transient.
 rhr = { path = "cache/rhr", legacy = "~/.cache/broomva/rhr" }
 # The self-hosted runner pool contains host registration and configuration.
 ci_runner = { path = "config/ci-runner", legacy = "~/.config/broomva/ci-runner" }
 # The reaper records runtime state and launchd output.
-worktree_reaper = { path = "state/worktree-reaper", legacy = "~/.config/broomva/worktree-reaper" }
+worktree_reaper = { path = "config/worktree-reaper", legacy = "~/.config/broomva/worktree-reaper" }
 # The hook appends a private, machine-local decision log.
 ask_decisions_state = { path = "state/ask-decisions", legacy = "~/.local/state/broomva/ask-decisions" }
 # These three directories hold installed hook code. The workspace bundle also
 # holds release snapshots and installer backups.
-ask_decisions_install = { path = "releases/ask-decisions", legacy = "~/.local/share/broomva/ask-decisions" }
-ask_preflight_install = { path = "releases/ask-preflight", legacy = "~/.local/share/broomva/ask-preflight" }
-workspace_hooks_install = { path = "releases/workspace-hooks", legacy = "~/.local/share/broomva/workspace-hooks" }
+ask_decisions_install = { path = "data/ask-decisions", legacy = "~/.local/share/broomva/ask-decisions" }
+ask_preflight_install = { path = "data/ask-preflight", legacy = "~/.local/share/broomva/ask-preflight" }
+workspace_hooks_install = { path = "data/workspace-hooks", legacy = "~/.local/share/broomva/workspace-hooks" }

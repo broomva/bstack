@@ -45,7 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const REGISTRY_SHA256: &str = "ae9eb1092772165a4e226a9fc1f5183b6cad0755c386c2ebc65d2971a3950647";
+pub const REGISTRY_SHA256: &str = "bb6975f18b4e8c16d6d0d5afb89b66f86532ba81800aae90fdec4aa659857fe1";
 
 pub const REPO_DIR: &str = ".broomva";
 pub const REPO_LEGACY_DIR: &str = ".control";
@@ -122,11 +122,11 @@ pub const MACHINE: &[(&str, &str, Option<&str>)] = &[
     ("last_update_check", "last-update-check", None),
     ("rhr", "cache/rhr", Some("~/.cache/broomva/rhr")),
     ("ci_runner", "config/ci-runner", Some("~/.config/broomva/ci-runner")),
-    ("worktree_reaper", "state/worktree-reaper", Some("~/.config/broomva/worktree-reaper")),
+    ("worktree_reaper", "config/worktree-reaper", Some("~/.config/broomva/worktree-reaper")),
     ("ask_decisions_state", "state/ask-decisions", Some("~/.local/state/broomva/ask-decisions")),
-    ("ask_decisions_install", "releases/ask-decisions", Some("~/.local/share/broomva/ask-decisions")),
-    ("ask_preflight_install", "releases/ask-preflight", Some("~/.local/share/broomva/ask-preflight")),
-    ("workspace_hooks_install", "releases/workspace-hooks", Some("~/.local/share/broomva/workspace-hooks")),
+    ("ask_decisions_install", "data/ask-decisions", Some("~/.local/share/broomva/ask-decisions")),
+    ("ask_preflight_install", "data/ask-preflight", Some("~/.local/share/broomva/ask-preflight")),
+    ("workspace_hooks_install", "data/workspace-hooks", Some("~/.local/share/broomva/workspace-hooks")),
 ];
 
 /// Owner-written governance under both spellings: the literal list gates hold.

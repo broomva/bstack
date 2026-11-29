@@ -6,6 +6,9 @@
 
 - Add registry names for remote heavy-run coordination, the local CI runner,
   worktree reaper state, the ask decision log, and three installed hook bundles.
+  Destinations follow `move-tool` by legacy root. The reaper goes to
+  `config/worktree-reaper`, and the hook bundles go to `data/ask-decisions`,
+  `data/ask-preflight`, and `data/workspace-hooks`.
   The generated Python, shell, and Rust readers use the legacy path until the
   registered destination exists.
 - Doctor §31 identifies baselined folders with a registered destination as
