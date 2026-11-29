@@ -404,7 +404,7 @@ else
        # bstack does not read or edit the policy file, and this phase prescribes no edit: an
        # instruction printed here cannot know which case it is in. The one known cause on an
        # upgrade is written up where it can be exact, and this line says where.
-       echo "  A workspace bootstrapped before bstack 0.54.0: see \"Upgrading a workspace\" in the 0.54.0 entry of"
+       echo "  A workspace bootstrapped before bstack 0.55.0: see \"Upgrading a workspace\" in the 0.55.0 entry of"
        echo "  $SKILL_ROOT/CHANGELOG.md." ;;
   esac
   # The note below is about a replay, so it follows only a status a replay ends with.

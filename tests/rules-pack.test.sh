@@ -440,11 +440,11 @@ is "known limit (BRO-4200): bootstrap of a workspace with its policy in the new 
 is "it scaffolds a second policy file in the old folder, and doctor reports the name under both" test -f "$MOVED/$BROOMVA_REPO_LEGACY_DIR/policy.yaml" -a "$(grep -c "names under both $BROOMVA_REPO_DIR/ and $BROOMVA_REPO_LEGACY_DIR/ in .*: policy" "$MOVED.log")" = 1
 is "the phase replays the registry there, and no row fails" test "$(grep -c 'rule registry: replayed, and no row failed.' "$MOVED.log")" = 1
 
-# ── 5. A workspace bootstrapped before 0.54.0 ────────────────────────────────
+# ── 5. A workspace bootstrapped before 0.55.0 ────────────────────────────────
 # Its policy file has no gates.hard list. bstack does not edit the policy file, and neither
 # bootstrap nor its guides say what to write there: bootstrap says where the note is, and the
 # replay passes once the policy declares its hard gates (none, in this scaffold).
-echo "5. a workspace from before 0.54.0"
+echo "5. a workspace from before 0.55.0"
 OLD="$(new_ws old)" || exit 1
 is "BSTACK_SKIP_RULES=1 bootstraps without a registry" boot "$OLD" BSTACK_SKIP_RULES=1
 is "and writes none" test ! -e "$(registry_of "$OLD")"
@@ -466,8 +466,8 @@ cp "$(policy_of "$OLD")" "$TMP/old-policy.before"
 is "bootstrap exits 0" boot "$OLD"
 is "it leaves the policy file byte for byte" cmp -s "$(policy_of "$OLD")" "$TMP/old-policy.before"
 is "the replay says it cannot read the hard gates" has "$OLD.log" "cannot read the hard gates"
-is "and bootstrap says where the upgrade note is, and prescribes no edit itself" test "$(grep -c 'see "Upgrading a workspace" in the 0.54.0 entry of' "$OLD.log")$(grep -cF "$REPO/CHANGELOG.md" "$OLD.log")$(grep -c 'Add the line' "$OLD.log")" = 110
-is "the note it points to is there" test "$(grep -c 'Upgrading a workspace bootstrapped before 0.54.0' "$REPO/CHANGELOG.md")" = 1
+is "and bootstrap says where the upgrade note is, and prescribes no edit itself" test "$(grep -c 'see "Upgrading a workspace" in the 0.55.0 entry of' "$OLD.log")$(grep -cF "$REPO/CHANGELOG.md" "$OLD.log")$(grep -c 'Add the line' "$OLD.log")" = 110
+is "the note it points to is there" test "$(grep -c 'Upgrading a workspace bootstrapped before 0.55.0' "$REPO/CHANGELOG.md")" = 1
 # "Add `hard: []`" was printed by bootstrap, then written in SKILL.md, then in the note, and
 # each time a review found a policy where following it hid a gate from the replay.
 is "no guide and no script tells a user to add hard: []" test -z "$(grep -lF 'hard: []' "$REPO/SKILL.md" "$REPO/README.md" "$REPO/scripts/bootstrap.sh" "$REPO/scripts/rules-registry.sh")$(grep -c 'add the line' "$REPO/CHANGELOG.md" | grep -v '^0$')"

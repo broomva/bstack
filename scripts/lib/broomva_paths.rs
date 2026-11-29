@@ -45,7 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const REGISTRY_SHA256: &str = "81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca";
+pub const REGISTRY_SHA256: &str = "bb6975f18b4e8c16d6d0d5afb89b66f86532ba81800aae90fdec4aa659857fe1";
 
 pub const REPO_DIR: &str = ".broomva";
 pub const REPO_LEGACY_DIR: &str = ".control";
@@ -120,6 +120,13 @@ pub const MACHINE: &[(&str, &str, Option<&str>)] = &[
     ("sessions", "sessions", None),
     ("daemon_log", "daemon.log", None),
     ("last_update_check", "last-update-check", None),
+    ("rhr", "cache/rhr", Some("~/.cache/broomva/rhr")),
+    ("ci_runner", "config/ci-runner", Some("~/.config/broomva/ci-runner")),
+    ("worktree_reaper", "config/worktree-reaper", Some("~/.config/broomva/worktree-reaper")),
+    ("ask_decisions_state", "state/ask-decisions", Some("~/.local/state/broomva/ask-decisions")),
+    ("ask_decisions_install", "data/ask-decisions", Some("~/.local/share/broomva/ask-decisions")),
+    ("ask_preflight_install", "data/ask-preflight", Some("~/.local/share/broomva/ask-preflight")),
+    ("workspace_hooks_install", "data/workspace-hooks", Some("~/.local/share/broomva/workspace-hooks")),
 ];
 
 /// Owner-written governance under both spellings: the literal list gates hold.

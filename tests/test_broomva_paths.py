@@ -64,6 +64,23 @@ class Generator(unittest.TestCase):
     def test_committed_readers_are_current(self) -> None:
         self.assertEqual(gen_paths.main(["--check"]), 0, "run python3 scripts/gen_paths.py")
 
+    def test_legacy_machine_paths_match_move_tool_destinations(self) -> None:
+        # Pin TOOL_LEGACY and _tool from workspace scripts/broomva_home.py (BRO-3770).
+        kind_by_root = {
+            Path("~/.config/broomva"): "config",
+            Path("~/.local/share/broomva"): "data",
+            Path("~/.local/state/broomva"): "state",
+            Path("~/.cache/broomva"): "cache",
+        }
+        registry = gen_paths.load(gen_paths.REGISTRY.read_bytes())
+        for name, entry in registry["machine"].items():
+            if "legacy" not in entry:
+                continue
+            legacy = Path(entry["legacy"])
+            if legacy.parent in kind_by_root:
+                with self.subTest(name=name, legacy=legacy):
+                    self.assertEqual(entry["path"], f"{kind_by_root[legacy.parent]}/{legacy.name}")
+
     def test_readers_carry_the_registry_hash(self) -> None:
         want = hashlib.sha256((REPO / "references" / "paths.toml").read_bytes()).hexdigest()
         self.assertEqual(bp.REGISTRY_SHA256, want)
@@ -383,6 +400,31 @@ class ShellMatchesPython(Tmp):
             self.assertEqual(sh("broomva_workspace_path asks", env).stdout.strip(), str(bp.workspace_path("asks")))
             self.assertEqual(sh("broomva_machine_root; broomva_workspace_root", env).stdout.split(),
                              [str(bp.machine_root()), str(bp.workspace_root())])
+
+    def test_legacy_writer_paths_switch_to_the_registered_destination(self) -> None:
+        machine_home = self.tmp / "machine home"
+        env = {"HOME": str(self.tmp), "BROOMVA_HOME": str(machine_home)}
+        entries = (
+            ("rhr", ".cache/broomva/rhr", "cache/rhr"),
+            ("ci_runner", ".config/broomva/ci-runner", "config/ci-runner"),
+            ("worktree_reaper", ".config/broomva/worktree-reaper", "config/worktree-reaper"),
+            ("ask_decisions_state", ".local/state/broomva/ask-decisions", "state/ask-decisions"),
+            ("ask_decisions_install", ".local/share/broomva/ask-decisions", "data/ask-decisions"),
+            ("ask_preflight_install", ".local/share/broomva/ask-preflight", "data/ask-preflight"),
+            ("workspace_hooks_install", ".local/share/broomva/workspace-hooks", "data/workspace-hooks"),
+        )
+        with mock.patch.dict(os.environ, env):
+            for name, legacy, destination in entries:
+                with self.subTest(name=name):
+                    old, new = self.tmp / legacy, machine_home / destination
+                    old.mkdir(parents=True)
+                    for expected in (old, new):
+                        if expected == new:
+                            new.mkdir(parents=True)
+                        self.assertEqual(bp.machine_path(name), expected)
+                        result = sh(f"broomva_machine_path {name}", env)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, f"{expected}\n")
 
     def test_tree_paths_and_repo_roots(self) -> None:
         repo = make_repo(self.tmp / "r")

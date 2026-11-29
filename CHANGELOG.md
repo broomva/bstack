@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.54.0 — 2026-11-29
+## 0.55.0 — 2026-11-29
 
 ### feat(bootstrap): bootstrap ends with a rule registry that replays the control gate it wired (BRO-4147)
 
@@ -40,8 +40,8 @@ hooks.
   `main` and `master`. A workspace that gets its registry from this phase has that hook
   from then on. The skill says so when the hook is written, before the replay, and
   bootstrap shows it at once.
-- **Upgrading a workspace bootstrapped before 0.54.0.** The rule runner reads the policy
-  file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.54.0 has
+- **Upgrading a workspace bootstrapped before 0.55.0.** The rule runner reads the policy
+  file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.55.0 has
   none. bstack does not edit the policy file, and this note prescribes no edit: what belongs
   in the list is the policy's own gates that carry a `pattern:`, and only its owner knows
   them. Until the policy file declares the list, the replay says it cannot read the hard
@@ -107,12 +107,28 @@ hooks.
   starter hook's `scripts/__pycache__`. Removing any one of the nine patterns makes exactly
   one row of the registry fail, the one that replays it, and each rule must quote exactly
   the patterns its row replays. An allow-all gate fails all five
-  of the pack's hook rows. Also covered: a policy file from before 0.54.0, before and after
+  of the pack's hook rows. Also covered: a policy file from before 0.55.0, before and after
   it declares its hard gates; a policy in each governance folder; a registry that differs
   from the pack; a skill that is missing, too old, crashes, or is still running when its
   first line must already be on the terminal, or ends with 127 itself; no `python3`; no
   `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
+
+## 0.54.0 — 2026-11-29
+
+### feat(paths): register legacy machine writer folders (BRO-4251)
+
+- Add registry names for remote heavy-run coordination, the local CI runner,
+  worktree reaper state, the ask decision log, and three installed hook bundles.
+  Destinations follow `move-tool` by legacy root. The reaper goes to
+  `config/worktree-reaper`, and the hook bundles go to `data/ask-decisions`,
+  `data/ask-preflight`, and `data/workspace-hooks`.
+  The generated Python, shell, and Rust readers use the legacy path until the
+  registered destination exists.
+- Doctor §31 identifies baselined folders with a registered destination as
+  "registered, move pending."
+
+Writer adoption and folder moves follow in later steps.
 
 ## 0.53.0 — 2026-11-29
 
