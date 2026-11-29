@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=163
+EXPECTED_ASSERTIONS=162
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -831,16 +831,13 @@ CLINAMED="$(new_ws cli-named)" || exit 1
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$CLINAMED" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules init with a named workspace is refused and writes nothing" test "$RC" -eq 2 -a "$(grep -c 'bstack bootstrap' "$OUT")" -ge 1 -a ! -e "$CLINAMED/$BROOMVA_REPO_LEGACY_DIR"
 # Run from a repository whose name ends in a newline, with a sibling that has a registry, the
-# readers do not take the sibling for it: bstack rules refuses before replaying anything, and
-# doctor does not report the sibling's registry.
+# readers do not take the sibling for it: bstack rules refuses before replaying anything.
+# (Doctor's own discovery is main's; a newline in a workspace name is BRO-4267.)
 git -C "$(dirname "$FRESH")" init -q "$(basename "$FRESH")
 "
 RC=0; ( cd "$FRESH
 " && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules check ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules check from a repository whose name ends in a newline refuses and replays nothing" test "$RC" -eq 2 -a "$(grep -c 'holds a newline' "$OUT")" = 1 -a "$(grep -c 'PASS=' "$OUT")" = 0
-RC=0; ( cd "$FRESH
-" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor there reports no registry, not the sibling's" test "$RC" -eq 0 -a "$(grep -cF '[info] no rule registry' "$OUT")" = 1 -a "$(grep -cF '[info] rule registry present' "$OUT")" = 0
 # The CLI speaks only of status and check.
 run_in "$BARE" bash "$CLI" rules --help
 is "bstack rules --help names status and check, not init" test "$RC" -eq 0 -a "$(grep -c 'status|check' "$OUT")" = 1 -a "$(grep -c 'init|' "$OUT")" = 0
@@ -877,6 +874,8 @@ is "an exit 2 beside a registry is named, without the bootstrap hint" test "$RC"
 mkdir -p "$TMP/dir-registry/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && git -C "$TMP/dir-registry" init -q
 RC=0; ( cd "$TMP/dir-registry" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "a folder at the registry's name gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
+RC=0; ( cd "$TMP/dir-registry" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+is "doctor says a folder at the registry's name is not a file, and promises no write" test "$(grep -cF "rules.yaml in $TMP/dir-registry is not a file" "$OUT")" = 1 -a "$(grep -cF 'no rule registry' "$OUT")" = 0
 
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
@@ -901,15 +900,6 @@ mkdir -p "$OTHER/~/target"
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 rm -rf "${OTHER:?}/~"
 is "a named workspace beginning with ~ is refused and nothing runs, even where ./~ exists" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0 -a "$(grep -c 'begins with ~' "$OUT")" = 1
-# Doctor reads a named workspace as given too: with a sibling that differs only by the
-# trailing newline, it does not report on the sibling.
-mkdir -p "$TMP/reader/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/reader" init -q && : >"$TMP/reader/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
-READER="$TMP/reader
-"
-git -C "$TMP" init -q "reader
-"
-RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$READER" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor does not read the sibling of a named workspace" test "$(grep -cF '[info] no rule registry' "$OUT")" = 1 -a "$(grep -cF '[info] rule registry present' "$OUT")" = 0
 # A skill path holding a newline is refused: the file checked must be the file run.
 printf '# --pack; correct.py status\nprint("named skill")\n' >"$TMP/nl-skill.py
 "

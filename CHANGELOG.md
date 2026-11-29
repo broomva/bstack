@@ -28,8 +28,9 @@ hooks.
   Bootstrap's earlier phases work there as before (they scaffold a policy file, settings and
   hook scripts that are missing): a custom `.githooks/pre-commit` is moved
   to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry. A
-  replay runs the workspace's own hooks, which are the workspace's code and write what they
-  write (the starter hook leaves `scripts/__pycache__`).
+  replay runs the workspace's own hooks and the registry's own commands (`proof_test`,
+  `applies`), with the caller's environment; they are the workspace's code and write what
+  they write (the starter hook leaves `scripts/__pycache__`). Replaying a registry trusts it.
   A failure in the phase never aborts bootstrap. Bootstrap needs `python3` before it reaches
   the phase, as it did before this version. The phase's output goes to the terminal as it happens. It waits for the
   skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
@@ -119,8 +120,8 @@ hooks.
   commands only bootstrap writes a registry; its script, `scripts/rules-registry.sh init`,
   writes only into the workspace `BROOMVA_WORKSPACE` names and refuses without one. A
   `BSTACK_CORRECT` holding a newline is refused; the caller's `GIT_DIR`/`GIT_WORK_TREE`
-  are cleared for the script and the skill; doctor reads a named workspace as given and
-  captures its resolver's answer exactly. Any skill exit status other than 0 and 3 is named
+  are cleared for the script and the skill. Doctor's own workspace discovery is unchanged.
+  Any skill exit status other than 0 and 3 is named
   on stderr, and an exit 2 with nothing at the registry's name points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
   not a trust check. From a subdirectory, `bstack rules` reads that subdirectory, while

@@ -117,16 +117,10 @@ fi
 # FAIL LOUD (exit non-zero) rather than default — "nothing to audit" is a hard
 # error, distinct from the soft gaps the run otherwise exits 0 on.
 _DOCTOR_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/resolve-workspace.sh"
-if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
-    # Named: used as given, never through a command substitution (which drops a trailing
-    # newline and would name a sibling); `bstack rules` reads the same name.
-    WORKSPACE="$BROOMVA_WORKSPACE"
-elif [ -f "$_DOCTOR_LIB" ]; then
+if [ -f "$_DOCTOR_LIB" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$_DOCTOR_LIB"
-    # Captured exactly: only the resolver's own line end is removed.
-    WORKSPACE="$(resolve_workspace; printf .)"
-    WORKSPACE="${WORKSPACE%.}"; WORKSPACE="${WORKSPACE%$'\n'}"
+    WORKSPACE="$(resolve_workspace)"
 else
     # Degraded install (no resolver lib) — still never default to ~/broomva.
     WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
@@ -2249,18 +2243,22 @@ esac
 # bstack's pack. Doctor starts no skill here, and the totals and strict mode do not change.
 section "34. Rule registry (advisory)"
 if [ "$QUIET" = "0" ]; then
+    # Something at a registry's name counts, as `bstack rules` counts it: a file, or a folder
+    # or link the skill will say is wrong.
     _rules_found=""
     _rules_dirs="$(. "$BSTACK_REPO/scripts/lib/broomva-paths.sh" && printf '%s\n%s\n' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR")"
     while IFS= read -r _rules_dir; do
-        if [ -n "$_rules_dir" ] && [ -f "$WORKSPACE/$_rules_dir/rules.yaml" ]; then
+        if [ -n "$_rules_dir" ] && { [ -e "$WORKSPACE/$_rules_dir/rules.yaml" ] || [ -L "$WORKSPACE/$_rules_dir/rules.yaml" ]; }; then
             _rules_found="$_rules_dir/rules.yaml"
             break
         fi
     done <<EOF_RULES_DIRS
 $_rules_dirs
 EOF_RULES_DIRS
-    if [ -n "$_rules_found" ]; then
+    if [ -n "$_rules_found" ] && [ -f "$WORKSPACE/$_rules_found" ]; then
         echo "  [info] rule registry present at $_rules_found; \`bstack rules status\`, run in $WORKSPACE, compares it with bstack's pack"
+    elif [ -n "$_rules_found" ]; then
+        echo "  [info] $_rules_found in $WORKSPACE is not a file; \`bstack rules status\`, run there, says what is wrong"
     else
         echo "  [info] no rule registry in $WORKSPACE; \`bstack bootstrap\` with that path writes one"
     fi
