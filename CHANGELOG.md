@@ -106,17 +106,15 @@ hooks.
 - **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default),
   `init` or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
-  repository holding the current directory). Doctor §34 runs `status`: it reads the registry
-  and compares bstack's pack without starting a hook, and never changes doctor's exit status.
-  The copy of the skill it finds runs as the user's own code, with the user's environment;
-  the text check that picks it tells an old copy from a new one and is not a trust check.
-- **Workspace resolver.** The shared resolver's last resort (`scripts/lib/resolve-workspace.sh`)
-  is now the top level of the git repository holding the current directory, then the current
-  directory; the caller's `GIT_DIR` and `GIT_WORK_TREE` are not followed. A current directory
-  with a policy file in either governance folder is a workspace (it used to take only the old
-  folder), so a child workspace inside another repository is never taken for that repository. Doctor, `bstack status` and `bstack rules` run from a subdirectory of a workspace,
-  with nothing configured, report on the workspace; doctor used to stop with "workspace not
-  found" there. Doctor also accepts a linked worktree, whose `.git` is a file.
+  current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
+  pack without starting a hook, and never changes doctor's exit status. `bstack rules init`
+  writes only into the top level of the git repository it is run in, or into the workspace
+  `BROOMVA_WORKSPACE` names (bootstrap names it); anywhere else, a subdirectory or another
+  checkout with a configured workspace included, it refuses before the skill starts and
+  writes nothing. The copy of the skill it finds runs as the user's own code, with the
+  user's environment; the text check that picks it tells an old copy from a new one and is
+  not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
+  where doctor looks, as on 0.54.0 (BRO-4267).
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
   directories, with git reading no outside configuration and every `BSTACK_*` variable of
   the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The
@@ -129,9 +127,10 @@ hooks.
   it declares its hard gates; a policy in each governance folder; a registry that differs
   from the pack; a skill that is missing, too old, crashes, or is still running when its
   first line must already be on the terminal, or ends with 127 itself; a skill path that
-  begins with a dash; `bstack rules` and doctor from a subdirectory, from a linked worktree
-  and from another checkout with a configured workspace, and `bstack rules init` writing its
-  registry into a configured workspace that has none; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
+  begins with a dash; `bstack rules` and doctor from another checkout with a configured
+  workspace; `bstack rules init` refusing from another checkout, a subdirectory, a child
+  workspace and a repository whose name ends in a newline, and writing where
+  `BROOMVA_WORKSPACE` names or from the repository's top level; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
 
 ## 0.54.0 — 2026-11-29

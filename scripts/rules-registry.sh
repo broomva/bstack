@@ -4,8 +4,12 @@
 # Usage: rules-registry.sh [init|status|check]
 # The workspace is found as `bstack doctor` finds it (scripts/lib/resolve-workspace.sh:
 # $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
-# configured workspace, else the repository holding the current directory), so `bstack rules`
-# and doctor's §34 report on the same workspace.
+# configured workspace, else the current directory), so `bstack rules` and doctor's §34
+# report on the same workspace.
+# init writes. Unless $BROOMVA_WORKSPACE names the workspace (bootstrap names it), init
+# runs only when the workspace found is the top level of the git repository the caller
+# stands in; otherwise it refuses before the skill starts and writes nothing. A configured
+# workspace is a default for reading, not leave to write into it from another checkout.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
 # registry and replays it. status compares the registry with the pack without
 # starting hooks. check replays the registry as it is. The skill owns registry
@@ -41,6 +45,25 @@ mode="${1-init}"
 if [ "$#" -gt 1 ] || [[ "$mode" != init && "$mode" != status && "$mode" != check ]]; then
     echo "rules-registry: expected [init|status|check]" >&2
     exit 2
+fi
+
+if [ "$mode" = init ] && [ -z "${BROOMVA_WORKSPACE:-}" ]; then
+    # The caller's own repository, without the caller's GIT_DIR / GIT_WORK_TREE. A name
+    # holding a newline cannot cross a command substitution intact, so it is not compared.
+    top="$(command env -u GIT_DIR -u GIT_WORK_TREE git -C "$PWD" rev-parse --show-toplevel 2>/dev/null && printf .)" || top=""
+    top="${top%.}"; top="${top%$'\n'}"
+    here=""
+    case "$top" in
+        ""|*$'\n'*) ;;
+        *) here="$(cd -P -- "$top" 2>/dev/null && pwd -P)" || here="" ;;
+    esac
+    there="$(cd -P -- "$WORKSPACE" 2>/dev/null && pwd -P)" || there=""
+    if [ -z "$here" ] || [ "$here" != "$there" ]; then
+        echo "bstack rules init: writes only into the repository it is run in, at its top level, or into the workspace BROOMVA_WORKSPACE names." >&2
+        echo "  The workspace found here is $WORKSPACE; the repository here is ${top:-none}. Nothing was written." >&2
+        echo "  Run it from the top level of the repository to set up, or name it: BROOMVA_WORKSPACE=<path> bstack rules init" >&2
+        exit 2
+    fi
 fi
 
 supports_mode() {

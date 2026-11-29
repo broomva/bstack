@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=140
+EXPECTED_ASSERTIONS=141
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -764,44 +764,46 @@ RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRE
 is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules init from another checkout writes nothing there" test "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
-# rules init with a configured workspace that has no registry yet writes the registry there.
+# rules init writes only where it was told to: a configured workspace is a default for
+# reading, not leave to write into it from another checkout.
 FRESH="$(new_ws cfg-init)" || exit 1
 FRESH_HOME="$(new_home cfg-init-home)" || exit 1
 env HOME="$FRESH_HOME" bash "$REPO/bin/bstack-config" set workspace "$FRESH" >/dev/null 2>&1 || exit 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "bstack rules init writes the registry into the configured workspace and nothing into the caller" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+is "rules init from another checkout refuses, and writes into neither the configured workspace nor the caller" test "$RC" -eq 2 -a ! -e "$FRESH/$BROOMVA_REPO_LEGACY_DIR" -a "$(grep -c 'Nothing was written' "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+RC=0; ( cd "$OTHER" && env HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "named in BROOMVA_WORKSPACE, the workspace gets the registry and the caller nothing" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 
-# A linked worktree (its .git is a file): rules and doctor look for the same registry.
-# Checked out at the empty first commit, so the worktree has no governance folder either.
-git -C "$WS" worktree add -q -b rules-wt "$TMP/wt" "$(git -C "$WS" rev-list --max-parents=0 HEAD)" >/dev/null 2>&1 || exit 1
-RC=0; ( cd "$TMP/wt" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
-wt_rules="$(grep -o 'there is no registry at [^;]*' "$OUT")"
-RC=0; ( cd "$TMP/wt" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-wt_doctor="$(grep -o 'there is no registry at [^;]*' "$OUT")"
-git -C "$WS" worktree remove --force "$TMP/wt" >/dev/null 2>&1
-is "in a linked worktree, doctor reaches its rule registry section and names the registry bstack rules names" test "$RC" -eq 0 -a -n "$wt_rules" -a "$wt_rules" = "$wt_doctor" -a "$wt_rules" = "there is no registry at $TMP/wt/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
-
-# A child folder holding a policy file in the new governance folder is a workspace of its
-# own: rules init from it never writes into the repository around it.
+# A child folder holding a policy file in the new governance folder: rules init from it
+# refuses and never writes into the repository around it.
 mkdir -p "$OTHER/child/$BROOMVA_REPO_DIR"
 printf 'version: 1\ngates:\n  hard: []\n' >"$OTHER/child/$BROOMVA_REPO_DIR/policy.yaml"
 other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)"
 RC=0; ( cd "$OTHER/child" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a child workspace writes nothing into the repository around it" test "$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)" = "$other_before"
+is "rules init from a child workspace refuses and writes nothing into the repository around it" test "$RC" -eq 2 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)" = "$other_before"
 rm -rf "${OTHER:?}/child"
 
 # A .git file git does not accept is not a repository: doctor stops, as it does with none.
 mkdir -p "$TMP/bogus" && : >"$TMP/bogus/.git"
 RC=0; ( cd "$TMP/bogus" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor refuses a folder whose .git file git does not accept" test "$RC" -eq 3 -a "$(grep -c 'workspace not found' "$OUT")" = 1
+is "doctor refuses a folder whose .git file is not a repository" test "$RC" -eq 3 -a "$(grep -c 'workspace not found' "$OUT")" = 1
 
-# From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
-mkdir -p "$WS/src"
-RC=0; ( cd "$WS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
-is "bstack rules from a subdirectory reports the repository's registry" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
-RC=0; ( cd "$WS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-rmdir "$WS/src"
-is "doctor from the same subdirectory reports the same registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
+# From a subdirectory, rules init refuses; from the repository's top level it writes there.
+TOPWS="$(new_ws top-init)" || exit 1
+mkdir -p "$TOPWS/src"
+RC=0; ( cd "$TOPWS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "rules init from a subdirectory refuses and writes nothing" test "$RC" -eq 2 -a ! -e "$TOPWS/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$TOPWS/src/$BROOMVA_REPO_LEGACY_DIR"
+rmdir "$TOPWS/src"
+RC=0; ( cd "$TOPWS" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "rules init from the repository's top level writes the registry there" test -f "$TOPWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+# Run from a repository whose name ends in a newline, the name loses it on the way through
+# the shell and names a sibling; rules init refuses rather than write there.
+mkdir -p "$TMP/nl" && git -C "$TMP/nl" init -q ledger && git -C "$TMP/nl" init -q "ledger
+"
+RC=0; ( cd "$TMP/nl/ledger
+" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "rules init from a repository whose name ends in a newline refuses and writes into neither" test "$RC" -eq 2 -a ! -e "$TMP/nl/ledger/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$TMP/nl/ledger
+/$BROOMVA_REPO_LEGACY_DIR"
 
 is "the machine's own settings file was not touched" test "$(real_settings_sum)" = "$REAL_SETTINGS_BEFORE"
 
