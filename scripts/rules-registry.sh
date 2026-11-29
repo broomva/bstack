@@ -3,7 +3,7 @@
 #
 # Usage: rules-registry.sh [init|status|check]
 # The workspace is found as `bstack doctor` finds it (scripts/lib/resolve-workspace.sh:
-# $BROOMVA_WORKSPACE, else the current directory when it holds .control/policy.yaml, else the
+# $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
 # configured workspace, else the current directory), so `bstack rules` and doctor's §34 report
 # on the same workspace.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
