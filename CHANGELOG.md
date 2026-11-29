@@ -108,11 +108,12 @@ hooks.
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
   current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
   pack without starting a hook, and never changes doctor's exit status. `bstack rules init`
-  writes into the workspace `BROOMVA_WORKSPACE` names (bootstrap names it), or into the
-  workspace found as above when that is the top level of the git repository the caller
-  stands in (from a subdirectory too, when the configured workspace is that repository).
-  When the workspace found is anywhere else (the subdirectory itself, another checkout, a
-  child folder of the repository), it refuses before the skill starts and writes nothing. The copy of the skill it finds runs as the user's own code, with the
+  writes into the workspace `BROOMVA_WORKSPACE` names, used byte for byte (bootstrap names
+  it). Otherwise it runs only from the top level of a git repository (a linked worktree's
+  top level included), and only when the workspace found as above is that repository; from
+  a subdirectory, a child folder, another checkout, or a repository top level where the
+  configured workspace was found instead, it refuses before the skill starts, writes
+  nothing, and says how to name the target. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
   not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
   where doctor looks, as on 0.54.0 (BRO-4267).
