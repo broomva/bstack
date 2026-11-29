@@ -2,10 +2,7 @@
 # rules-registry.sh — find the `correct` skill and run a command on the workspace.
 #
 # Usage: rules-registry.sh [init|status|check]
-# The workspace is chosen by select_workspace below (doctor's resolver, scripts/lib/resolve-workspace.sh:
-# $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
-# configured workspace, else the current directory), so `bstack rules` reads the workspace
-# doctor audits.
+# The workspace is $BROOMVA_WORKSPACE, else the current directory (select_workspace below).
 # init writes, and only into the workspace $BROOMVA_WORKSPACE names: bootstrap (phase 3.7)
 # names it, and `bstack rules` has no init.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
@@ -42,27 +39,15 @@ BSTACK_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 refuse() { echo "bstack rules: $1 Nothing was run." >&2; exit 2; }
 
 # select_workspace: set WORKSPACE to the one directory that was meant, or refuse.
-# Meant: $BROOMVA_WORKSPACE as given; else what doctor's resolver finds (the current directory
-# when it holds a policy file, else the configured workspace, else the current directory). A
-# configured workspace is taken only when the config file's line reads back whole (the config
-# reader keeps its first word). A spelling that cannot mean one place (a newline, a leading ~)
-# is refused. The skill gets the physical path of the directory meant, captured exactly.
+# Meant: $BROOMVA_WORKSPACE as given, else the current directory. The configured default
+# workspace is not read here: its reader keeps the first word of the line and its resolver
+# falls back to the current directory, so it cannot say for certain which directory was
+# meant (BRO-4267). A spelling that cannot mean one place (a newline, a leading ~) is
+# refused. The skill gets the physical path of the directory meant, captured exactly.
 select_workspace() {
-    local meant how cfg raw
+    local meant how
     if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
         meant="$BROOMVA_WORKSPACE"; how="BROOMVA_WORKSPACE"
-    elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
-        # shellcheck source=scripts/lib/resolve-workspace.sh
-        . "$SCRIPT_DIR/lib/resolve-workspace.sh"
-        meant="$(resolve_workspace; printf .)"; meant="${meant%.}"; meant="${meant%$'\n'}"
-        how="the workspace found here"
-        if [ "$meant" != "$PWD" ]; then
-            how="the configured workspace"
-            cfg="${BSTACK_STATE_DIR:-${HOME:-}/.bstack}/config.yaml"
-            raw="$(sed -n 's/^workspace:[[:space:]]*//p' "$cfg" 2>/dev/null | tail -n 1; printf .)"
-            raw="${raw%.}"; raw="${raw%$'\n'}"
-            [ "$raw" = "$meant" ] || refuse "the configured workspace in $cfg does not read back whole (the config reader keeps its first word); name it in BROOMVA_WORKSPACE."
-        fi
     else
         meant="$PWD"; how="the current directory"
     fi
@@ -156,7 +141,7 @@ fi
 rc=0
 python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
 case "$rc" in
-    0|1|3) ;;  # the skill's own report says what happened
+    0|3) ;;  # the skill's own report says what happened
     2) [ "$mode" = init ] || echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2 ;;
     *) echo "rules-registry: the correct skill exited $rc." >&2 ;;
 esac

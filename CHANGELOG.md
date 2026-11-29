@@ -109,13 +109,13 @@ hooks.
   as thin callers of the skill's own commands (BRO-4192).
 - **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default)
   or `check` on one workspace, chosen in one place (`select_workspace` in
-  `scripts/rules-registry.sh`): `$BROOMVA_WORKSPACE` as given, else what doctor's resolver
-  finds (a current directory holding `.control/policy.yaml`, else the configured workspace,
-  else the current directory). The skill gets the physical path of the directory meant. A
-  spelling that cannot mean one place is refused before the skill runs: a name holding a
-  newline or beginning with `~`, and a configured workspace whose config line does not read
-  back whole (the config reader keeps its first word, so a path with a space would name a
-  shorter sibling). Doctor's §34 only says whether a registry is there. Of the `bstack`
+  `scripts/rules-registry.sh`): `$BROOMVA_WORKSPACE` as given, else the current directory.
+  The configured default workspace is not read: its reader keeps the first word of the
+  config line and the resolver falls back to the current directory, so it cannot say for
+  certain which directory was meant (BRO-4267). The skill gets the physical path of the
+  directory meant; a name holding a newline or beginning with `~` is refused before the
+  skill runs. Doctor's §34 only says whether a registry is there (in the workspace doctor
+  audits, which can be the configured one). Of the `bstack`
   commands only bootstrap writes a registry; its script, `scripts/rules-registry.sh init`,
   writes only into the workspace `BROOMVA_WORKSPACE` names and refuses without one. A
   `BSTACK_CORRECT` holding a newline is refused; the caller's `GIT_DIR`/`GIT_WORK_TREE`

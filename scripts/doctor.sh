@@ -2260,7 +2260,7 @@ if [ "$QUIET" = "0" ]; then
 $_rules_dirs
 EOF_RULES_DIRS
     if [ -n "$_rules_found" ]; then
-        echo "  [info] rule registry present at $_rules_found; \`bstack rules status\` compares it with bstack's pack"
+        echo "  [info] rule registry present at $_rules_found; \`bstack rules status\`, run in $WORKSPACE, compares it with bstack's pack"
     else
         echo "  [info] no rule registry; \`bstack bootstrap\` writes one"
     fi

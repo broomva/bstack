@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=153
+EXPECTED_ASSERTIONS=154
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -664,14 +664,17 @@ PY
 printf 'init\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/init.args"
 printf 'status\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/status.args"
 printf 'check\n--root\n%s\n' "$BARE" >"$TMP/check.args"
+# same_args <output> <expected>: the skill's argument lines, without the wrapper's own line
+# naming an exit status the skill did not explain.
+same_args() { grep -v '^rules-registry: the correct skill exited' "$1" | cmp -s - "$2"; }
 for mode in init status check; do
     run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$SCRIPT" "$mode"
-    is "wrapper passes exact $mode arguments" cmp -s "$OUT" "$TMP/$mode.args"
+    is "wrapper passes exact $mode arguments" same_args "$OUT" "$TMP/$mode.args"
 done
 run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules status
 is "bstack rules status delegates and forwards exit 3" test "$RC" -eq 3 -a "$(cmp -s "$OUT" "$TMP/status.args"; echo $?)" = 0
 run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules check
-is "bstack rules check delegates and forwards exit 1" test "$RC" -eq 1 -a "$(cmp -s "$OUT" "$TMP/check.args"; echo $?)" = 0
+is "bstack rules check delegates and forwards exit 1" test "$RC" -eq 1 -a "$(same_args "$OUT" "$TMP/check.args"; echo $?)" = 0
 run_in "$BARE" bash "$CLI" --help
 is "usage lists bstack rules" has "$OUT" 'rules [status|check]'
 
@@ -770,14 +773,14 @@ done
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "status with no python3 exits 127 and says python3 is missing" test "$RC" -eq 127 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
 
-# With no BROOMVA_WORKSPACE, bstack rules reads the workspace doctor reads: from another
-# checkout, the configured workspace, not the checkout it is run from.
+# With no BROOMVA_WORKSPACE, bstack rules reads the directory it is run in; the configured
+# default is doctor's (its reader drops bytes, BRO-4267), not bstack rules'.
 OTHER="$(new_ws other)" || exit 1
 CONFIG_HOME="$(new_home confighome)" || exit 1
 env HOME="$CONFIG_HOME" bash "$REPO/bin/bstack-config" set workspace "$WS" >/dev/null 2>&1 || exit 1
 other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
-is "bstack rules from another checkout reports the configured workspace" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
+is "bstack rules from another checkout reads that checkout, not the configured workspace" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $OTHER/" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1
 
@@ -805,24 +808,27 @@ RC=0; ( cd "$FRESH
 is "bstack rules check from a repository whose name ends in a newline refuses and replays nothing" test "$RC" -eq 2 -a "$(grep -c 'holds a newline' "$OUT")" = 1 -a "$(grep -c 'PASS=' "$OUT")" = 0
 RC=0; ( cd "$FRESH
 " && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor there does not report the sibling's registry" test "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 0
+is "doctor there reports no registry, not the sibling's" test "$RC" -eq 0 -a "$(grep -cF '[info] no rule registry' "$OUT")" = 1 -a "$(grep -cF '[info] rule registry present' "$OUT")" = 0
 # The CLI speaks only of status and check.
 run_in "$BARE" bash "$CLI" rules --help
 is "bstack rules --help names status and check, not init" test "$RC" -eq 0 -a "$(grep -c 'status|check' "$OUT")" = 1 -a "$(grep -c 'init|' "$OUT")" = 0
 run_in "$BARE" bash "$CLI" rules bogus
 is "bstack rules with an unknown argument says what it takes" test "$RC" -eq 2 -a "$(grep -cF 'expected [status|check]' "$OUT")" = 1
-# A configured workspace written with a leading ~ is refused, not expanded by the skill.
+# A configured workspace written with a leading ~ is not read, so the skill never expands it.
 TILDE_HOME="$(new_home tilde-home)" || exit 1
 mkdir -p "$TMP/tilde-cwd/~/tgt"
 # shellcheck disable=SC2088 # the literal ~ is the case under test
 env HOME="$TILDE_HOME" bash "$REPO/bin/bstack-config" set workspace '~/tgt' >/dev/null 2>&1 || exit 1
 RC=0; ( cd "$TMP/tilde-cwd" && env -u BROOMVA_WORKSPACE HOME="$TILDE_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
-is "a configured workspace beginning with ~ is refused" test "$RC" -eq 2 -a "$(grep -c 'begins with ~' "$OUT")" = 1
+is "a configured workspace beginning with ~ is not read; the current directory is" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $TMP/tilde-cwd/" "$OUT")" = 1
 
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules
 is "a silent skill exit is reported with its status" test "$RC" -eq 77 -a "$(grep -cF 'the correct skill exited 77' "$OUT")" = 1
+printf '# --pack; correct.py status\nraise SystemExit(1)\n' >"$TMP/silent1.py"
+run_in "$BARE" env BSTACK_CORRECT="$TMP/silent1.py" bash "$CLI" rules
+is "a silent exit 1 is reported with its status" test "$RC" -eq 1 -a "$(grep -cF 'the correct skill exited 1.' "$OUT")" = 1
 
 # A workspace named in BROOMVA_WORKSPACE reaches the skill as given; a name that cannot mean
 # one place (a newline, a leading ~) is refused before anything runs.
@@ -863,7 +869,8 @@ RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_
 is "a stray GIT_DIR does not turn a named repository away" test -f "$GITENVWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
 
 # Workspace identity: with siblings that differ only by a trailing newline or by a space, every
-# route that selects a workspace (named, the current directory, the configured one, a link)
+# route that selects a workspace (named, the current directory, a link; a configured default is
+# not read)
 # either hands the skill the physical path of the directory meant, or refuses before it runs.
 IDENT="$TMP/ident"; ID="$IDENT/ws"; TWIN="$IDENT/ws
 "
@@ -891,8 +898,8 @@ reaches refused "named with a trailing newline: refused, the sibling is not reac
 reaches "$ID" "named through a link: the skill gets the physical directory" "$OTHER" BROOMVA_WORKSPACE="$IDENT/link"
 reaches "$ID" "current directory: the skill gets that directory" "$ID"
 reaches refused "current directory with a trailing newline: refused, the sibling is not reached" "$TWIN"
-reaches "$ID" "configured: the skill gets the configured directory" "$OTHER" HOME="$ID_HOME"
-reaches refused "configured with a space the config reader drops: refused, the shorter sibling is not reached" "$OTHER" HOME="$SPACE_HOME"
+reaches "$OTHER" "configured: not read; the skill gets the current directory" "$OTHER" HOME="$ID_HOME"
+reaches "$OTHER" "configured with a space the config reader drops: not read; the shorter sibling is not reached" "$OTHER" HOME="$SPACE_HOME"
 
 # A .git file git does not accept is not a repository: doctor stops, as it does with none.
 mkdir -p "$TMP/bogus" && : >"$TMP/bogus/.git"
