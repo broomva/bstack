@@ -2,7 +2,10 @@
 # rules-registry.sh — find the `correct` skill and run a command on the workspace.
 #
 # Usage: rules-registry.sh [init|status|check]
-# The workspace is $BROOMVA_WORKSPACE, else the current directory.
+# The workspace is found as `bstack doctor` finds it (scripts/lib/resolve-workspace.sh:
+# $BROOMVA_WORKSPACE, else the current directory when it holds .control/policy.yaml, else the
+# configured workspace, else the current directory), so `bstack rules` and doctor's §34 report
+# on the same workspace.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
 # registry and replays it. status compares the registry with the pack without
 # starting hooks. check replays the registry as it is. The skill owns registry
@@ -22,7 +25,18 @@ unset CDPATH
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BSTACK_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
-WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+if [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
+    # shellcheck source=scripts/lib/resolve-workspace.sh
+    . "$SCRIPT_DIR/lib/resolve-workspace.sh"
+    WORKSPACE="$(resolve_workspace)"
+    # The resolver's last resort is the current directory itself. Run from inside a
+    # repository (a subdirectory), the repository is the workspace, as the skill finds it.
+    if [ -z "${BROOMVA_WORKSPACE:-}" ] && [ "$WORKSPACE" = "$PWD" ]; then
+        WORKSPACE="$(git -C "$PWD" rev-parse --show-toplevel 2>/dev/null || printf '%s\n' "$PWD")"
+    fi
+else
+    WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+fi
 PACK="$BSTACK_REPO/references/rules-pack.yaml"
 INSTALL_HINT="npx skills add broomva/skills --skill correct -g"
 

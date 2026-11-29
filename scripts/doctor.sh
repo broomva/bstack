@@ -2248,7 +2248,7 @@ if [ "$QUIET" = "0" ]; then
         0) echo "  [ok] rule registry holds all of bstack's pack" ;;
         3) echo "  [warn] rule registry lacks part of bstack's pack" ;;
         2) echo "  [warn] rule registry could not be read" ;;
-        127) echo "  [info] correct skill with status support is unavailable" ;;
+        127) echo "  [info] rule registry status exited 127 (no usable correct skill with status, or no python3, was found); its output follows" ;;
         *) echo "  [warn] rule registry status exited $_rules_status" ;;
     esac
     if [ -n "$_rules_report" ]; then

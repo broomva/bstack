@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=120
+EXPECTED_ASSERTIONS=124
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -68,7 +68,9 @@ if [ ! -f "$CORRECT" ] || ! grep -qF -- '--pack' "$CORRECT" || ! grep -qF -- 'co
 fi
 echo "  using $CORRECT"
 
-TMP="$(mktemp -d)"
+# Named by its physical path: a TMPDIR spelled with `..` or a link would make the paths the
+# test compares differ from the ones the scripts print.
+TMP="$(cd "$(mktemp -d)" && pwd -P)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 # The rule runner makes its scratch directories under TMPDIR. Kept inside this test's own
 # directory, they go with it even when a run is stopped half way.
@@ -694,7 +696,28 @@ is "status rejects a skill without status, exits 127 and shows the install hint"
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
 run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" doctor
-is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cF '[info] correct skill with status support is unavailable' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
+is "doctor exits 0 and reports the unavailable skill with its install hint" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry status exited 127' "$OUT")" = 1 -a "$(grep -cF 'npx skills add broomva/skills --skill correct -g' "$OUT")" = 1
+
+# The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\n' >"$TMP/flags-correct.py"
+run_in "$BARE" env BSTACK_CORRECT="$TMP/flags-correct.py" bash "$SCRIPT" status
+is "the skill is started with -B" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
+
+# With no BROOMVA_WORKSPACE, bstack rules finds the workspace as doctor does: from another
+# checkout, the configured workspace, not the checkout it is run from.
+OTHER="$(new_ws other)" || exit 1
+CONFIG_HOME="$(new_home confighome)" || exit 1
+env HOME="$CONFIG_HOME" bash "$REPO/bin/bstack-config" set workspace "$WS" >/dev/null 2>&1 || exit 1
+other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
+RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
+is "bstack rules from another checkout reports the configured workspace" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
+RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "bstack rules init from another checkout writes nothing there" test "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+# From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
+mkdir -p "$WS/src"
+RC=0; ( cd "$WS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
+rmdir "$WS/src"
+is "bstack rules from a subdirectory reports the repository's registry" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
 
 is "the machine's own settings file was not touched" test "$(real_settings_sum)" = "$REAL_SETTINGS_BEFORE"
 

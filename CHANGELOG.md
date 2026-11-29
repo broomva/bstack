@@ -42,10 +42,11 @@ hooks.
   bootstrap shows it at once.
 - **Upgrading a workspace bootstrapped before 0.55.0.** The rule runner reads the policy
   file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.55.0 has
-  none. bstack does not edit the policy file, and this note prescribes no edit: what belongs
+  none unless its owner has added one. bstack does not edit the policy file, and this note prescribes no edit: what belongs
   in the list is the policy's own gates that carry a `pattern:`, and only its owner knows
   them. Until the policy file declares the list, the replay says it cannot read the hard
-  gates and exits 1, and bootstrap points here.
+  gates and exits 1, and bootstrap points here. A policy whose owner has already declared a
+  valid `gates.hard` list replays without this step.
 - **`correct` joins the required roster** (`references/companion-skills.yaml`), both plugin
   marketplaces (`./governance/correct`), and the install check in `SKILL.md`.
 - **fix: the control gate is registered for `MultiEdit`.** The hook has handled the
@@ -81,8 +82,7 @@ hooks.
     `pattern: <regex>`, under any key, and does not read a line that begins `- pattern:`.
     It takes the rest of the line as the pattern, a trailing `# comment` included.
     The registry accounts only for patterns under `gates.hard` (BRO-4169).
-  - A workspace whose path has a space in it, or a relative `BROOMVA_WORKSPACE`, gets hook
-    commands that cannot run; the replay reports the gate's rows as not registered
+  - A workspace whose path has a space in it gets hook commands that cannot run; the replay reports the gate's rows as not registered
     (BRO-4184; it predates this version, and nothing reported it before).
   - A replay runs the workspace's hooks, and the skill's starter hook leaves
     `scripts/__pycache__` in the workspace (BRO-4185).
@@ -93,18 +93,23 @@ hooks.
     copy installed another way (a plugin marketplace cache) is named with `BSTACK_CORRECT`.
   - `tests/rules-pack.test.sh` runs against one pinned commit of the skill
     (`.github/workflows/ci.yml`), not against whatever copy a user has installed.
-- **What an earlier draft of this change had and this one does not.** A `bstack rules`
-  command (`init`, `verify`, `check`, `status`), a doctor section that reported on or
-  replayed the registry, a script that added `gates.hard` to an older policy file, and a
-  time limit on the replay. Four review rounds found defects in each, mostly where they
-  re-derived something the skill already decides, and a continuation review asked for them
-  to be cut. What they were for is tracked in BRO-4192.
+- **What an earlier draft of this change had and this one does not.** A `verify` command,
+  a doctor section that replayed the registry, a script that added `gates.hard` to an
+  older policy file, and a time limit on the replay. Review rounds found defects in each,
+  mostly where they re-derived something the skill already decides, and they were cut.
+  `bstack rules [init|status|check]` and doctor's read-only §34 came back in this version
+  as thin callers of the skill's own commands (BRO-4192).
+- **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default),
+  `init` or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
+  current directory holding `.control/policy.yaml`, else the configured workspace, else the
+  current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
+  pack without starting a hook, and never changes doctor's exit status.
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
   directories, with git reading no outside configuration and every `BSTACK_*` variable of
   the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The
   rules must quote the gate's nine patterns character for character. A fresh bootstrap
-  replays with exit 0; a second one changes nothing in a tree that already holds the
-  starter hook's `scripts/__pycache__`. Removing any one of the nine patterns makes exactly
+  replays with exit 0; a second one writes no registry file and leaves the registry as it
+  was (its replay can recreate the starter hook's `scripts/__pycache__`). Removing any one of the nine patterns makes exactly
   one row of the registry fail, the one that replays it, and each rule must quote exactly
   the patterns its row replays. An allow-all gate fails all five
   of the pack's hook rows. Also covered: a policy file from before 0.55.0, before and after
