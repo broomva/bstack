@@ -117,7 +117,7 @@ jobs:
         # runner and has no skip path. The commit is pinned so a change in broomva/skills
         # cannot turn this repository red; move the pin on purpose.
         env:
-          CORRECT_SKILL_SHA: d9db60fb6d5dd4273425537b5de88318d1b040fe
+          CORRECT_SKILL_SHA: 28f398ab854552124180f1e4695c8bfaab3fe16d
         run: |
           set -euo pipefail
           git init -q "$RUNNER_TEMP/skills"
