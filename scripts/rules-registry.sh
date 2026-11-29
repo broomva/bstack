@@ -60,7 +60,6 @@ select_workspace() {
         ""|*$'\n'*) refuse "$how ($meant) is not a directory that can be named exactly." ;;
     esac
 }
-select_workspace
 PACK="$BSTACK_REPO/references/rules-pack.yaml"
 INSTALL_HINT="npx skills add broomva/skills --skill correct -g"
 
@@ -74,6 +73,8 @@ if [ "$mode" = init ] && [ -z "${BROOMVA_WORKSPACE:-}" ]; then
     echo "rules-registry: init writes only into the workspace BROOMVA_WORKSPACE names (bootstrap names it). Nothing was run." >&2
     exit 2
 fi
+
+select_workspace
 
 supports_mode() {
     grep -qF -- '--pack' "$1" 2>/dev/null &&
@@ -138,11 +139,19 @@ if [ "$mode" != check ]; then
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
+# has_registry: a registry file is in either governance folder (names from the path registry).
+has_registry() {
+    local dir
+    for dir in $(. "$SCRIPT_DIR/lib/broomva-paths.sh" && printf '%s %s' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR"); do
+        [ -f "$WORKSPACE/$dir/rules.yaml" ] && return 0
+    done
+    return 1
+}
 rc=0
 python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
 case "$rc" in
     0|3) ;;  # the skill's own report says what happened
-    2) [ "$mode" = init ] || echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2 ;;
+    2) [ "$mode" = init ] || has_registry || echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2 ;;
     *) echo "rules-registry: the correct skill exited $rc." >&2 ;;
 esac
 exit "$rc"

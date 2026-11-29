@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=156
+EXPECTED_ASSERTIONS=158
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -850,6 +850,14 @@ env HOME="$TILDE_HOME" bash "$REPO/bin/bstack-config" set workspace '~/tgt' >/de
 RC=0; ( cd "$TMP/tilde-cwd" && env -u BROOMVA_WORKSPACE HOME="$TILDE_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "a configured workspace beginning with ~ is not read; the current directory is" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $TMP/tilde-cwd/" "$OUT")" = 1
 
+# A bad argument is named as one, before the workspace is looked at.
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$TMP/no-such-dir" bash "$SCRIPT" bogus ) >"$OUT" 2>&1 || RC=$?
+is "a bad argument is reported as one, whatever the workspace" test "$RC" -eq 2 -a "$(grep -cF 'expected [init|status|check]' "$OUT")" = 1
+# An exit 2 with a registry in place is the skill's own report; the bootstrap hint is not added.
+printf '# --pack; correct.py status\nimport sys\nsys.stderr.write("bad registry\\n")\nraise SystemExit(2)\n' >"$TMP/exit2.py"
+run_in "$OBSERVED" env BSTACK_CORRECT="$TMP/exit2.py" bash "$CLI" rules
+is "an exit 2 beside a registry gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -c 'bad registry' "$OUT")" = 1 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
+
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules
@@ -869,8 +877,10 @@ NAMED="$TMP/named
 mkdir -p "$NAMED"
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$NAMED" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "a named workspace holding a newline is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
+mkdir -p "$OTHER/~/target"
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
-is "a named workspace beginning with ~ is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
+rm -rf "${OTHER:?}/~"
+is "a named workspace beginning with ~ is refused and nothing runs, even where ./~ exists" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0 -a "$(grep -c 'begins with ~' "$OUT")" = 1
 # Doctor reads a named workspace as given too: with a sibling that differs only by the
 # trailing newline, it does not report on the sibling.
 mkdir -p "$TMP/reader/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/reader" init -q && : >"$TMP/reader/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
