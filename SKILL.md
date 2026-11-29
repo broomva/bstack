@@ -330,11 +330,8 @@ advisory and is hidden by `--quiet`.
 ### `rules` — inspect or replay the rule registry
 
 Run `bstack rules` or `bstack rules status` to read the registry and see which parts of
-bstack's pack are missing or differ. This starts no hooks. Run `bstack rules init` to set
-up a registry with the pack and replay it, or `bstack rules check` to replay an existing
-registry. `init` writes into the workspace `BROOMVA_WORKSPACE` names, or, run from the
-top level of a git repository that is the workspace found, into that repository; from
-anywhere else it refuses and writes nothing. The CLI passes through the `correct` skill's exit status.
+bstack's pack are missing or differ. This starts no hooks. Run `bstack rules check` to replay the registry. The registry is
+written by `bstack bootstrap`; `bstack rules init` is refused and points there. The CLI passes through the `correct` skill's exit status.
 
 ### `repair` — apply targeted fixes
 

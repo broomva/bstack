@@ -23,8 +23,8 @@ Validation:
   doctor [--quiet|--strict]       Lint primitive-contract compliance.
   doctor --baseline-roots [--force]  Record legacy machine folders.
   doctor --baseline-entries [--force]  Acknowledge scheduled jobs and hooks.
-  rules [init|status|check]       Inspect the rule registry (default: status),
-                                  initialize it, or replay its rules.
+  rules [status|check]            Inspect the rule registry (default: status), or
+                                  replay its rules. bootstrap writes the registry.
   validate                        Validate skill frontmatter health.
   verify <contract> <record.json>  Check a versioned verification record.
                                   Contracts: review-result, claim-review,
@@ -386,6 +386,10 @@ case "$cmd" in
     doctor)                 exec bash "$SCRIPTS_DIR/doctor.sh" "$@" ;;
     rules)
         if [ "$#" -eq 0 ]; then set -- status; fi
+        if [ "$1" = init ]; then
+            echo "bstack rules: the registry is written by bstack bootstrap (phase 3.7); run bstack bootstrap <workspace>. Nothing was run." >&2
+            exit 2
+        fi
         exec bash "$SCRIPTS_DIR/rules-registry.sh" "$@" ;;
     validate)               exec bash "$SCRIPTS_DIR/validate.sh" "$@" ;;
     repair)                 exec bash "$SCRIPTS_DIR/repair.sh" "$@" ;;

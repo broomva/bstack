@@ -35,8 +35,8 @@ hooks.
   stops both. Without a copy of the skill that has `init --pack` it prints the install
   command and writes no registry. `BSTACK_SKIP_RULES=1` skips the phase.
 - **`bstack rules`** runs the skill's `status` by default and reports which parts of bstack's
-  pack are missing or differ. `bstack rules init` sets up a registry with the pack and replays
-  it. `bstack rules check` replays the existing registry. The CLI passes through the skill's
+  pack are missing or differ. `bstack rules check` replays the existing registry. The registry
+  is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
 - **`bstack doctor`** reports the registry's status as an advisory check. It warns when the
   registry lacks part of bstack's pack or could not be read. The check starts no hooks and
@@ -104,21 +104,18 @@ hooks.
   a doctor section that replayed the registry, a script that added `gates.hard` to an
   older policy file, and a time limit on the replay. Review rounds found defects in each,
   mostly where they re-derived something the skill already decides, and they were cut.
-  `bstack rules [init|status|check]` and doctor's read-only §34 came back in this version
+  `bstack rules [status|check]` and doctor's read-only §34 came back in this version
   as thin callers of the skill's own commands (BRO-4192).
-- **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default),
-  `init` or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
+- **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default)
+  or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
   current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
-  pack without starting a hook, and never changes doctor's exit status. `bstack rules init`
-  writes into the workspace `BROOMVA_WORKSPACE` names, passed to the skill as given
-  (bootstrap names it); a name that begins with `~` or holds a newline is refused, as is a
-  `BSTACK_CORRECT` that holds a newline, and the caller's `GIT_DIR`/`GIT_WORK_TREE` are
-  cleared for the wrapper and the skill. Doctor reads a named workspace as given too. Otherwise it runs only from the top level of a git repository (a linked worktree's
-  top level included), and only when the workspace found as above is that repository; from
-  a subdirectory, a child folder, another checkout, or a repository top level where the
-  configured workspace was found instead, it refuses before the skill starts, writes
-  nothing, and says how to name the target. The copy of the skill it finds runs as the user's own code, with the
+  pack without starting a hook, and never changes doctor's exit status. Writing a registry
+  is bootstrap's: `scripts/rules-registry.sh init` writes only into the workspace
+  `BROOMVA_WORKSPACE` names, passed to the skill as given, and refuses without one. A
+  named workspace that begins with `~` or holds a newline is refused, as is a
+  `BSTACK_CORRECT` holding a newline, and the caller's `GIT_DIR`/`GIT_WORK_TREE` are
+  cleared for the wrapper and the skill. Doctor reads a named workspace as given too. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
   not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
   where doctor looks, as on 0.54.0 (BRO-4267).
@@ -135,9 +132,8 @@ hooks.
   from the pack; a skill that is missing, too old, crashes, or is still running when its
   first line must already be on the terminal, or ends with 127 itself; a skill path that
   begins with a dash; `bstack rules` and doctor from another checkout with a configured
-  workspace; `bstack rules init` refusing from another checkout, a subdirectory, a child
-  workspace and a repository whose name ends in a newline, and writing where
-  `BROOMVA_WORKSPACE` names or from the repository's top level; a named workspace or
+  workspace; `bstack rules init` refused, and the wrapper's `init` refusing without a
+  named workspace and writing where `BROOMVA_WORKSPACE` names; a named workspace or
   skill path holding a newline or beginning with `~`; a stray `GIT_DIR`; an ignored file
   whose name holds a newline; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.

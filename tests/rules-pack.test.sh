@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=153
+EXPECTED_ASSERTIONS=147
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -668,12 +668,12 @@ for mode in init status check; do
     run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$SCRIPT" "$mode"
     is "wrapper passes exact $mode arguments" cmp -s "$OUT" "$TMP/$mode.args"
 done
-run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules init
-is "bstack rules init delegates and forwards exit 77" test "$RC" -eq 77 -a "$(cmp -s "$OUT" "$TMP/init.args"; echo $?)" = 0
+run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules status
+is "bstack rules status delegates and forwards exit 3" test "$RC" -eq 3 -a "$(cmp -s "$OUT" "$TMP/status.args"; echo $?)" = 0
 run_in "$BARE" env BSTACK_CORRECT="$TMP/registry-args.py" bash "$CLI" rules check
 is "bstack rules check delegates and forwards exit 1" test "$RC" -eq 1 -a "$(cmp -s "$OUT" "$TMP/check.args"; echo $?)" = 0
 run_in "$BARE" bash "$CLI" --help
-is "usage lists bstack rules" has "$OUT" 'rules [init|status|check]'
+is "usage lists bstack rules" has "$OUT" 'rules [status|check]'
 
 run_in "$WS" bash "$SCRIPT" status
 is "status after fresh bootstrap exits 0" test "$RC" -eq 0
@@ -781,7 +781,7 @@ is "status with no python3 exits 127 and says python3 is missing" test "$RC" -eq
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor with no python3 exits 0, reports the 127 line and the missing python3" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry status exited 127; its output follows' "$OUT")" = 1 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
 
-# With no BROOMVA_WORKSPACE, bstack rules finds the workspace as doctor does: from another
+# With no BROOMVA_WORKSPACE, bstack rules reads the workspace doctor reads: from another
 # checkout, the configured workspace, not the checkout it is run from.
 OTHER="$(new_ws other)" || exit 1
 CONFIG_HOME="$(new_home confighome)" || exit 1
@@ -791,46 +791,32 @@ RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRE
 is "bstack rules from another checkout reports the configured workspace" test "$RC" -eq 0 -a "$(grep -c '^correct status:' "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 1
+
+# Writing a registry is bootstrap's: the CLI has no init, and the wrapper's init writes only
+# into the workspace BROOMVA_WORKSPACE names.
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "bstack rules init from another checkout writes nothing there" test "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
-# rules init writes only where it was told to: a configured workspace is a default for
-# reading, not leave to write into it from another checkout.
+is "bstack rules init is refused, pointing at bootstrap, and nothing is written" test "$RC" -eq 2 -a "$(grep -c 'bstack bootstrap' "$OUT")" -ge 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
+is "the wrapper's init without a named workspace refuses and writes nothing" test "$RC" -eq 2 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 FRESH="$(new_ws cfg-init)" || exit 1
-FRESH_HOME="$(new_home cfg-init-home)" || exit 1
-env HOME="$FRESH_HOME" bash "$REPO/bin/bstack-config" set workspace "$FRESH" >/dev/null 2>&1 || exit 1
-RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from another checkout refuses, says how to name this one, and writes into neither" test "$RC" -eq 2 -a ! -e "$FRESH/$BROOMVA_REPO_LEGACY_DIR" -a "$(grep -c 'Nothing was written' "$OUT")" = 1 -a "$(grep -cF 'To set up this repository: BROOMVA_WORKSPACE="$PWD" bstack rules init' "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
-# A plain folder that the caller's GIT_DIR / GIT_WORK_TREE dress up as a repository is not one.
-mkdir -p "$TMP/plain-dir"
-RC=0; ( cd "$TMP/plain-dir" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" GIT_DIR="$OTHER/.git" GIT_WORK_TREE="$TMP/plain-dir" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "the caller's GIT_DIR and GIT_WORK_TREE do not make a plain folder a repository to write into" test "$RC" -eq 2 -a "$(grep -c '^bstack rules init: writes only' "$OUT")" = 1 -a ! -e "$TMP/plain-dir/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$OTHER/$BROOMVA_REPO_LEGACY_DIR"
-# Inside the configured workspace, from a subdirectory or a child folder with its own policy
-# file, rules init refuses too: it runs only from the top level.
-mkdir -p "$FRESH/src" "$FRESH/child/$BROOMVA_REPO_DIR"
-printf 'version: 1\ngates:\n  hard: []\n' >"$FRESH/child/$BROOMVA_REPO_DIR/policy.yaml"
-RC=0; ( cd "$FRESH/src" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a subdirectory of the configured workspace refuses and writes nothing" test "$RC" -eq 2 -a ! -e "$FRESH/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$FRESH/src/$BROOMVA_REPO_LEGACY_DIR"
-RC=0; ( cd "$FRESH/child" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a child workspace inside the configured workspace refuses and writes nothing" test "$RC" -eq 2 -a ! -e "$FRESH/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$FRESH/child/$BROOMVA_REPO_LEGACY_DIR"
-rm -rf "${FRESH:?}/src" "${FRESH:?}/child"
-RC=0; ( cd "$OTHER" && env HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "named in BROOMVA_WORKSPACE, the workspace gets the registry and the caller nothing" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 
 # A workspace named in BROOMVA_WORKSPACE reaches the skill as given; a name that cannot mean
 # one place (a newline, a leading ~) is refused before anything runs.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("root=" + repr(sys.argv[sys.argv.index("--root") + 1]))\n' >"$TMP/root-correct.py"
 mkdir -p "$TMP/named dir"
-RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$TMP/named dir" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$TMP/named dir" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "a named workspace reaches the skill as given" test "$RC" -eq 0 -a "$(grep -cxF "root='$TMP/named dir'" "$OUT")" = 1
 NAMED="$TMP/named
 "
 mkdir -p "$NAMED"
-RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$NAMED" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$NAMED" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "a named workspace holding a newline is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
-RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "a named workspace beginning with ~ is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
 # Doctor reads a named workspace as given too: with a sibling that differs only by the
-# trailing newline, both readers report on the named one.
+# trailing newline, it does not report on the sibling.
 mkdir -p "$TMP/reader" && git -C "$TMP/reader" init -q
 READER="$TMP/reader
 "
@@ -845,42 +831,19 @@ printf 'print("unchecked sibling")\n' >"$TMP/nl-skill.py"
 RC=0; ( cd "$BARE" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/nl-skill.py
 " BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "a skill path holding a newline is refused and no other file runs" test "$RC" -eq 2 -a "$(grep -c 'unchecked sibling\|named skill' "$OUT")" = 0
-# At a real top level, the caller's GIT_DIR does not stop the skill from accepting it.
+# The caller's GIT_DIR / GIT_WORK_TREE reach neither the wrapper nor the skill: they neither
+# dress a plain folder up as a repository nor turn a real one away.
+mkdir -p "$TMP/plain-dir"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$TMP/plain-dir" GIT_DIR="$OTHER/.git" GIT_WORK_TREE="$TMP/plain-dir" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
+is "a plain folder named with a borrowed GIT_DIR gets no registry" test "$RC" -ne 0 -a ! -e "$TMP/plain-dir/$BROOMVA_REPO_LEGACY_DIR"
 GITENVWS="$(new_ws gitenv-top)" || exit 1
-RC=0; ( cd "$GITENVWS" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" GIT_DIR="$TMP/no-such-git-dir" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "a stray GIT_DIR does not turn away a real top level" test -f "$GITENVWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
-
-
-# A child folder holding a policy file in the new governance folder: rules init from it
-# refuses and never writes into the repository around it.
-mkdir -p "$OTHER/child/$BROOMVA_REPO_DIR"
-printf 'version: 1\ngates:\n  hard: []\n' >"$OTHER/child/$BROOMVA_REPO_DIR/policy.yaml"
-other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)"
-RC=0; ( cd "$OTHER/child" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a child workspace refuses and writes nothing into the repository around it" test "$RC" -eq 2 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)" = "$other_before"
-rm -rf "${OTHER:?}/child"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$GITENVWS" GIT_DIR="$TMP/no-such-git-dir" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
+is "a stray GIT_DIR does not turn a named repository away" test -f "$GITENVWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
 
 # A .git file git does not accept is not a repository: doctor stops, as it does with none.
 mkdir -p "$TMP/bogus" && : >"$TMP/bogus/.git"
 RC=0; ( cd "$TMP/bogus" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor refuses a folder whose .git file is not a repository" test "$RC" -eq 3 -a "$(grep -c 'workspace not found' "$OUT")" = 1
-
-# From a subdirectory, rules init refuses; from the repository's top level it writes there.
-TOPWS="$(new_ws top-init)" || exit 1
-mkdir -p "$TOPWS/src"
-RC=0; ( cd "$TOPWS/src" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a subdirectory refuses and writes nothing" test "$RC" -eq 2 -a ! -e "$TOPWS/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$TOPWS/src/$BROOMVA_REPO_LEGACY_DIR"
-rmdir "$TOPWS/src"
-RC=0; ( cd "$TOPWS" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from the repository's top level writes the registry there" test -f "$TOPWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
-# Run from a repository whose name ends in a newline, the name loses it on the way through
-# the shell and names a sibling; rules init refuses rather than write there.
-mkdir -p "$TMP/nl" && git -C "$TMP/nl" init -q ledger && git -C "$TMP/nl" init -q "ledger
-"
-RC=0; ( cd "$TMP/nl/ledger
-" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "rules init from a repository whose name ends in a newline refuses and writes into neither" test "$RC" -eq 2 -a ! -e "$TMP/nl/ledger/$BROOMVA_REPO_LEGACY_DIR" -a ! -e "$TMP/nl/ledger
-/$BROOMVA_REPO_LEGACY_DIR"
 
 is "the machine's own settings file was not touched" test "$(real_settings_sum)" = "$REAL_SETTINGS_BEFORE"
 

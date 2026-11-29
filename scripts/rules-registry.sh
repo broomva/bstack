@@ -6,10 +6,8 @@
 # $BROOMVA_WORKSPACE, else the current directory when it holds a policy file, else the
 # configured workspace, else the current directory), so `bstack rules` and doctor's §34
 # report on the same workspace.
-# init writes. Unless $BROOMVA_WORKSPACE names the workspace (bootstrap names it), init
-# runs only from the top level of a git repository, and only when that top level is the
-# workspace found (it then gets that checked path); otherwise it refuses before the skill starts and writes nothing. A configured
-# workspace is a default for reading, not leave to write into it from another checkout.
+# init writes, and only into the workspace $BROOMVA_WORKSPACE names: bootstrap (phase 3.7)
+# names it, and `bstack rules` has no init.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
 # registry and replays it. status compares the registry with the pack without
 # starting hooks. check replays the registry as it is. The skill owns registry
@@ -67,30 +65,8 @@ if [ "$#" -gt 1 ] || [[ "$mode" != init && "$mode" != status && "$mode" != check
 fi
 
 if [ "$mode" = init ] && [ -z "${BROOMVA_WORKSPACE:-}" ]; then
-    # The caller's own repository and the caller's own directory. A name holding a newline cannot cross a command substitution
-    # intact, so it is not compared.
-    top="$(command git -C "$PWD" rev-parse --show-toplevel 2>/dev/null && printf .)" || top=""
-    top="${top%.}"; top="${top%$'\n'}"
-    cwd="$(pwd -P && printf .)" || cwd=""
-    cwd="${cwd%.}"; cwd="${cwd%$'\n'}"
-    here=""
-    case "$top$cwd" in
-        *$'\n'*) ;;
-        *) [ -n "$top" ] && here="$(cd -P -- "$top" 2>/dev/null && pwd -P)" || here="" ;;
-    esac
-    there="$(cd -P -- "$WORKSPACE" 2>/dev/null && pwd -P)" || there=""
-    if [ -z "$here" ] || [ "$here" != "$cwd" ] || [ "$here" != "$there" ]; then
-        echo "bstack rules init: writes only into the git repository it is run in, from that repository's top level, or into the workspace BROOMVA_WORKSPACE names. Nothing was written." >&2
-        if [ -n "$here" ] && [ "$here" = "$cwd" ]; then
-            echo "  This is the top level of $here, but the workspace found is $WORKSPACE (this repository holds no policy file, so the configured workspace was taken)." >&2
-            echo "  To set up this repository: BROOMVA_WORKSPACE=\"\$PWD\" bstack rules init" >&2
-        else
-            echo "  The repository here is ${top:-none}; the workspace found is $WORKSPACE." >&2
-            echo "  Run it from the top level of the repository to set up, or name it: BROOMVA_WORKSPACE=<path> bstack rules init" >&2
-        fi
-        exit 2
-    fi
-    WORKSPACE="$here"
+    echo "rules-registry: init writes only into the workspace BROOMVA_WORKSPACE names (bootstrap names it). Nothing was run." >&2
+    exit 2
 fi
 
 supports_mode() {
