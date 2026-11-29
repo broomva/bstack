@@ -125,7 +125,8 @@ else
     # Degraded install (no resolver lib) — still never default to ~/broomva.
     WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
 fi
-if [ ! -d "$WORKSPACE/.git" ] && [ ! -d "$WORKSPACE/.control" ]; then
+# A linked worktree has a .git file, not a folder.
+if [ ! -e "$WORKSPACE/.git" ] && [ ! -d "$WORKSPACE/.control" ]; then
     echo "[bstack doctor] workspace not found at $WORKSPACE" >&2
     echo "                set BROOMVA_WORKSPACE, or run from inside a bstack workspace" >&2
     exit 3

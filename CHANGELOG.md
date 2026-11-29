@@ -112,7 +112,7 @@ hooks.
   is now the top level of the git repository holding the current directory, then the current
   directory. Doctor, `bstack status` and `bstack rules` run from a subdirectory of a workspace,
   with nothing configured, report on the workspace; doctor used to stop with "workspace not
-  found" there.
+  found" there. Doctor also accepts a linked worktree, whose `.git` is a file.
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
   directories, with git reading no outside configuration and every `BSTACK_*` variable of
   the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The
@@ -125,8 +125,9 @@ hooks.
   it declares its hard gates; a policy in each governance folder; a registry that differs
   from the pack; a skill that is missing, too old, crashes, or is still running when its
   first line must already be on the terminal, or ends with 127 itself; a skill path that
-  begins with a dash; `bstack rules` and doctor from a subdirectory and from another
-  checkout with a configured workspace; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
+  begins with a dash; `bstack rules` and doctor from a subdirectory, from a linked worktree
+  and from another checkout with a configured workspace, and `bstack rules init` writing its
+  registry into a configured workspace that has none; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
 
 ## 0.54.0 — 2026-11-29
