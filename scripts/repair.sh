@@ -29,7 +29,10 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-WORKSPACE_DIR="${BROOMVA_WORKSPACE:-$PWD}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)"
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 2
+WORKSPACE_DIR="$(broomva_workspace_for -- "${BROOMVA_WORKSPACE:-.}" && printf '.')" || { echo "bstack repair: workspace refused ($WORKSPACE_DIR)" >&2; exit 2; }
+WORKSPACE_DIR=${WORKSPACE_DIR%$'\n.'}
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 TEMPLATES_DIR="$SKILL_ROOT/assets/templates"
@@ -497,7 +500,7 @@ PYEOF
 # workspaces bootstrapped before these scripts shipped. Idempotent — never
 # overwrites a workspace's existing hook script.
 deploy_workspace_hooks() {
-    local hooks=(control-gate-hook.sh skill-freshness-hook.sh conversation-bridge-hook.sh)
+    local hooks=(control-gate-hook.sh skill-freshness-hook.sh broomva_paths.py conversation-bridge-hook.sh)
     local n=0
     for hook in "${hooks[@]}"; do
         local src="$SKILL_ROOT/scripts/$hook"

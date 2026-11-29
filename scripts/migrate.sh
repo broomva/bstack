@@ -24,7 +24,10 @@
 #   3  user declined (interactive)
 set -euo pipefail
 
-WORKSPACE_DIR="${BROOMVA_WORKSPACE:-$PWD}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)"
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 2
+WORKSPACE_DIR="$(broomva_workspace_for -- "${BROOMVA_WORKSPACE:-.}" && printf '.')" || { echo "bstack migrate: workspace refused ($WORKSPACE_DIR)" >&2; exit 2; }
+WORKSPACE_DIR=${WORKSPACE_DIR%$'\n.'}
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILL_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 POLICY="$WORKSPACE_DIR/.control/policy.yaml"

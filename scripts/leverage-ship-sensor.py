@@ -42,11 +42,13 @@ import argparse
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 # Defaults mirror leverage-sensor.py's PRODUCT_EDIT_RE / META_EDIT_RE so the two
 # sensors classify the same universe of paths. Overridable via setpoints.ship_signal.
@@ -66,22 +68,6 @@ FAIL_SIGNALS = {"FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED",
                 "STARTUP_FAILURE", "ERROR", "STALE"}
 # Not-yet-complete → NOT green (a PR merged before its gate finished).
 PENDING_SIGNALS = {"PENDING", "EXPECTED", "IN_PROGRESS", "QUEUED", "WAITING"}
-
-
-def resolve_workspace(arg=None):
-    if arg:
-        return os.path.abspath(arg)
-    env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-    if env:
-        return os.path.abspath(env)
-    try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
-        if top:
-            return top
-    except Exception:
-        pass
-    return os.getcwd()
 
 
 def _import_yaml():
@@ -302,11 +288,30 @@ def main():
                     help="skip recompute if ship-state younger than N sec (SessionStart wire)")
     args = ap.parse_args()
 
-    workspace = resolve_workspace(args.workspace)
+    hook = args.throttle and not args.json
+    # Load the sibling by path so the SessionStart hook can keep Python isolated (-I).
+    try:
+        paths = runpy.run_path(str(Path(__file__).resolve().with_name("broomva_paths.py")))
+    except FileNotFoundError as error:
+        if hook:
+            print(error, file=sys.stderr)
+            return
+        raise
+    root, reason = paths["workspace_for"](args.workspace)
+    if root is None and (reason == "home-explicit" or not (args.fixture or args.no_store)):
+        if args.json:
+            print(json.dumps({"workspace": None, "reason": reason}))
+        elif hook:
+            return
+        else:
+            print(f"ship sensor: workspace refused ({reason})", file=sys.stderr)
+        sys.exit(1)
 
-    if args.throttle and not args.fixture:
+    control_dir = root / paths["REPO_LEGACY_DIR"] if root is not None else None
+    state_file = control_dir / "leverage-ship-state.json" if control_dir is not None else None
+    if args.throttle and not args.fixture and state_file is not None:
         try:
-            st = json.load(open(os.path.join(workspace, ".control", "leverage-ship-state.json")))
+            st = json.load(open(state_file))
             if time.time() - datetime.fromisoformat(st["measured_at"]).timestamp() < args.throttle:
                 return
         except Exception:
@@ -315,8 +320,7 @@ def main():
         cfg = json.loads(args.config_json)
         window = args.window if args.window is not None else 7
     else:
-        setpoints_path = os.path.join(workspace, ".control", "leverage-setpoints.yaml")
-        setpoints = load_setpoints(setpoints_path)
+        setpoints = load_setpoints(control_dir / "leverage-setpoints.yaml") if control_dir is not None else {}
         cfg = setpoints.get("ship_signal", {}) or {}
         window = args.window if args.window is not None else setpoints.get("window_days", 7)
 
@@ -339,13 +343,11 @@ def main():
         "raw": result["raw"],
     }
 
-    if not args.no_store and not args.fixture:
-        state_file = os.path.join(workspace, ".control", "leverage-ship-state.json")
-        d = os.path.dirname(state_file)
-        os.makedirs(d, exist_ok=True)
+    if not args.no_store and not args.fixture and state_file is not None:
+        state_file.parent.mkdir(parents=True, exist_ok=True)
         # atomic swap — the background SessionStart writer must never expose a truncated
         # file to the main sensor's Stop-time read (merge_ship_shadow json.load).
-        fd, tmp = tempfile.mkstemp(dir=d, prefix=".ship-", suffix=".tmp")
+        fd, tmp = tempfile.mkstemp(dir=state_file.parent, prefix=".ship-", suffix=".tmp")
         try:
             with os.fdopen(fd, "w") as f:
                 json.dump(record, f, indent=2)

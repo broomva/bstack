@@ -206,6 +206,19 @@ if [ "$DRY_RUN" = "1" ]; then
     exit 0
 fi
 
+# Onboarding can create a new directory. Check again after creating it, before
+# persisting the selection or changing any workspace content.
+source "$BSTACK_REPO/scripts/lib/broomva-paths.sh" || exit 2
+if ! resolved="$(broomva_workspace_for -- "$WORKSPACE" && printf '.')"; then
+    if [ "$resolved" != none ] || [ -e "$WORKSPACE" ] || [ -L "$WORKSPACE" ] ||
+       ! mkdir -p -- "$WORKSPACE" ||
+       ! resolved="$(broomva_workspace_for -- "$WORKSPACE" && printf '.')"; then
+        echo "bstack onboard: workspace refused ($resolved)" >&2
+        exit 2
+    fi
+fi
+WORKSPACE=${resolved%$'\n.'}
+
 # ─── Persist choices to ~/.bstack/config.yaml ─────────────────────────────
 if [ -x "$BSTACK_CONFIG_BIN" ]; then
     "$BSTACK_CONFIG_BIN" set workspace "$WORKSPACE"
@@ -231,7 +244,6 @@ BOOTSTRAP_DETAIL=""
 if [ -x "$BOOTSTRAP_SCRIPT" ] || [ -f "$BOOTSTRAP_SCRIPT" ]; then
     echo ""
     echo "[onboard] running bootstrap.sh against $WORKSPACE"
-    mkdir -p "$WORKSPACE"
     # Disable set -e for the bootstrap subprocess; capture status explicitly.
     set +e
     BSTACK_PROFILE="$PROFILE" \

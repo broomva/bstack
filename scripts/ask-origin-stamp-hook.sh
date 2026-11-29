@@ -46,11 +46,13 @@ esac
 
 command -v python3 >/dev/null 2>&1 || exit 0
 
-SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
 LEDGER_PY="${CLAUDE_PLUGIN_ROOT:-$SELF_DIR/..}/scripts/ask_ledger.py"
 [ -f "$LEDGER_PY" ] || exit 0
 
-REPO_ROOT="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")}"
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 0
+REPO_ROOT="$(broomva_workspace_for -- "${CLAUDE_PROJECT_DIR:-}" && printf '.')" || exit 0
+REPO_ROOT=${REPO_ROOT%$'\n.'}
 
 # python3 -I, never bare python3 (BRO-2652): this hook runs with the session's
 # cwd, i.e. whatever repository the session is in, so a json.py committed

@@ -28,10 +28,11 @@
 #                                   so wrapping it would add a git spawn to EVERY edit.
 set -euo pipefail
 
-WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
+source "$SELF_DIR/../scripts/lib/broomva-paths.sh" || exit 0
 
 # Not a bstack-governed workspace — no-op (exit 0, no output). The wrapped hooks are
 # SessionStart/Stop only, so "no opinion" is the correct neutral result.
-[ -d "$WORKSPACE/.control" ] || exit 0
+broomva_workspace_for --governed >/dev/null || exit 0
 
 exec "$@"

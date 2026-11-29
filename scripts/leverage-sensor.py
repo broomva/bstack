@@ -31,32 +31,17 @@ import json
 import math
 import os
 import re
-import subprocess
+import runpy
 import sys
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 HOME = os.path.expanduser("~")
 _START = time.monotonic()
 # The Stop hook kills this process at 25s. The context ledger must finish, and the
 # record be stored, inside that, so its budget is what is left of this deadline.
 LEDGER_DEADLINE_S = 20.0
-
-
-def resolve_workspace(arg=None):
-    if arg:
-        return os.path.abspath(arg)
-    env = os.environ.get("BSTACK_WORKSPACE") or os.environ.get("BROOMVA_WORKSPACE")
-    if env:
-        return os.path.abspath(env)
-    try:
-        top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, timeout=5).stdout.strip()
-        if top:
-            return top
-    except Exception:
-        pass
-    return os.getcwd()
 
 
 def transcript_glob(workspace, arg=None):
@@ -570,7 +555,7 @@ def context_ledger_block(files, kg_read_re, subagent_files=(), budget_s=None, st
                 "status_reason": _clip(f"{type(e).__name__}: {e}", MAX_WARNING_CHARS)}
 
 
-def merge_ship_shadow(metrics, raw, workspace, max_age_sec=172800):
+def merge_ship_shadow(metrics, raw, control_dir, max_age_sec=172800):
     """BRO-1707 SHADOW: merge the exogenous ship-signal (leverage-ship-sensor.py →
     .control/leverage-ship-state.json) as metric `m6s_meta_work_ship_ratio` if the
     state file is fresh (<48h). metric_id() splits on the first "_" → "m6s", which has
@@ -578,8 +563,7 @@ def merge_ship_shadow(metrics, raw, workspace, max_age_sec=172800):
     or reach the SessionStart nudge. It is present only for calibration until BRO-1709
     promotes it. Any error (missing/stale/malformed) leaves the sensor untouched."""
     try:
-        ship_state = os.path.join(workspace, ".control", "leverage-ship-state.json")
-        with open(ship_state) as f:
+        with open(control_dir / "leverage-ship-state.json") as f:
             sd = json.load(f)
         age = time.time() - datetime.fromisoformat(sd["measured_at"]).timestamp()
         r = sd.get("m6s_meta_work_ship_ratio")
@@ -1172,11 +1156,33 @@ def main():
                     help="skip recompute if state.json younger than N sec (Stop-hook throttle)")
     args = ap.parse_args()
 
-    workspace = resolve_workspace(args.workspace)
+    hook = (args.brief or args.throttle) and not (args.json or args.closure)
+    # Load the sibling by path so the Stop hook can keep Python isolated (-I).
+    try:
+        paths = runpy.run_path(str(Path(__file__).resolve().with_name("broomva_paths.py")))
+    except FileNotFoundError as error:
+        if hook:
+            print(error, file=sys.stderr)
+            return
+        raise
+    root, reason = paths["workspace_for"](args.workspace)
+    if root is None:
+        if args.closure:
+            print(json.dumps({"closed": False, "sensor_live": False, "blindness": reason, "reason": reason}))
+        elif args.json:
+            print(json.dumps({"workspace": None, "reason": reason}))
+        elif hook:
+            return
+        else:
+            print(f"leverage sensor: workspace refused ({reason})", file=sys.stderr)
+        sys.exit(1)
+
+    workspace = str(root)
+    control_dir = root / paths["REPO_LEGACY_DIR"]
     glob_pat = transcript_glob(workspace, args.transcripts)
-    setpoints_path = os.path.join(workspace, ".control", "leverage-setpoints.yaml")
-    state_file = os.path.join(workspace, ".control", "leverage-state.json")
-    store_file = os.path.join(workspace, ".control", "leverage-metrics.jsonl")
+    setpoints_path = control_dir / "leverage-setpoints.yaml"
+    state_file = control_dir / "leverage-state.json"
+    store_file = control_dir / "leverage-metrics.jsonl"
 
     if args.throttle:
         try:
@@ -1282,7 +1288,7 @@ def main():
     # blind transcript read says nothing about it.
     if not sensor_is_live(raw):
         metrics = dict.fromkeys(metrics)
-    merge_ship_shadow(metrics, raw, workspace)
+    merge_ship_shadow(metrics, raw, control_dir)
     results, worst = evaluate(metrics, setpoints)
     policy_warnings = setpoints.get("_warnings") or []
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.53.0 — 2026-11-29
+
+### fix(paths): exclude home directories from workspace discovery (BRO-4253)
+
+- The path registry resolves the workspace for the leverage sensors, the plugin
+  hook guard, the SessionStart wakeup and the L3 audit hook. It refuses the
+  environment and account homes by filesystem identity, including symlinks,
+  case aliases and dotfiles repositories.
+- Governed directories outside git still work. A session elsewhere skips the
+  workspace hooks. The sensors report refused workspaces in JSON, and the ship
+  sensor can still run fixtures and read-only measurements without a workspace.
+- Route the bridge, promotion audit, budget trend, and other workspace writers
+  through the registry. Reject symlinked control directories, check both homes in
+  every root resolver, and align governed discovery across Python, Bash, and Rust.
+
 ## 0.52.5 — 2026-11-29
 
 ### fix(doctor) validate primitive names and IDs in the Short-name index (BRO-4254)

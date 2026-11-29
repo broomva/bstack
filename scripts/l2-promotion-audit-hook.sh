@@ -25,10 +25,6 @@
 
 set -uo pipefail
 
-WORKSPACE="${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")}"
-LOG_DIR="$WORKSPACE/.control/audit"
-LOG_FILE="$LOG_DIR/l2-promotions.jsonl"
-
 SLUG=""
 TYPE=""
 SCORE=""
@@ -48,6 +44,13 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 3
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 3
+WORKSPACE="$(broomva_workspace_for && printf '.')" || exit 0
+WORKSPACE=${WORKSPACE%$'\n.'}
+LOG_DIR="$WORKSPACE/$BROOMVA_REPO_LEGACY_DIR/audit"
+LOG_FILE="$LOG_DIR/l2-promotions.jsonl"
 
 mkdir -p "$LOG_DIR" 2>/dev/null || { echo "l2-promotion-audit: cannot mkdir $LOG_DIR" >&2; exit 3; }
 
