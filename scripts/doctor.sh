@@ -124,7 +124,9 @@ if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
 elif [ -f "$_DOCTOR_LIB" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$_DOCTOR_LIB"
-    WORKSPACE="$(resolve_workspace)"
+    # Captured exactly: only the resolver's own line end is removed.
+    WORKSPACE="$(resolve_workspace; printf .)"
+    WORKSPACE="${WORKSPACE%.}"; WORKSPACE="${WORKSPACE%$'\n'}"
 else
     # Degraded install (no resolver lib) — still never default to ~/broomva.
     WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"

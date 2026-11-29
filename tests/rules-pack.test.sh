@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=147
+EXPECTED_ASSERTIONS=151
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -659,7 +659,7 @@ cat >"$TMP/registry-args.py" <<'PY'
 # correct.py init --pack; correct.py status
 import sys
 print("\n".join(sys.argv[1:]))
-raise SystemExit({"init": 77, "status": 3, "check": 1}[sys.argv[1]])
+raise SystemExit({"init": 1, "status": 3, "check": 1}[sys.argv[1]])
 PY
 printf 'init\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/init.args"
 printf 'status\n--root\n%s\n--pack\n%s\n' "$BARE" "$PACK" >"$TMP/status.args"
@@ -720,7 +720,7 @@ run_in "$OBSERVED" bash "$CLI" doctor --strict --quiet
 is "strict doctor has the same summary and exit status with and without the advisory" test -n "$strict_summary" -a "$strict_summary" = "$(grep -F '[bstack doctor]' "$OUT")" -a "$strict_rc" -eq "$RC"
 
 run_in "$BARE" bash "$SCRIPT" status
-is "status without a registry exits 2" test "$RC" -eq 2
+is "status without a registry exits 2 and points at bootstrap" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 1
 run_in "$BARE" bash "$CLI" rules
 is "bare bstack rules forwards exit 2" test "$RC" -eq 2
 run_in "$BARE" bash "$CLI" doctor
@@ -801,6 +801,26 @@ is "the wrapper's init without a named workspace refuses and writes nothing" tes
 FRESH="$(new_ws cfg-init)" || exit 1
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$SCRIPT" init ) >"$OUT" 2>&1 || RC=$?
 is "named in BROOMVA_WORKSPACE, the workspace gets the registry and the caller nothing" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+
+# The CLI refuses init whatever BROOMVA_WORKSPACE says.
+CLINAMED="$(new_ws cli-named)" || exit 1
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$CLINAMED" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "bstack rules init with a named workspace is refused and writes nothing" test "$RC" -eq 2 -a "$(grep -c 'bstack bootstrap' "$OUT")" -ge 1 -a ! -e "$CLINAMED/$BROOMVA_REPO_LEGACY_DIR"
+# Run from a repository whose name ends in a newline, with a sibling that has a registry, the
+# readers do not take the sibling for it: bstack rules refuses before replaying anything, and
+# doctor does not report the sibling's registry.
+git -C "$(dirname "$FRESH")" init -q "$(basename "$FRESH")
+"
+RC=0; ( cd "$FRESH
+" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules check ) >"$OUT" 2>&1 || RC=$?
+is "bstack rules check from a repository whose name ends in a newline refuses and replays nothing" test "$RC" -eq 2 -a "$(grep -c 'holds a newline' "$OUT")" = 1 -a "$(grep -c 'PASS=' "$OUT")" = 0
+RC=0; ( cd "$FRESH
+" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+is "doctor there does not report the sibling's registry" test "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 0
+# A skill that exits with a status it does not explain is named on stderr.
+printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"
+run_in "$BARE" env BSTACK_CORRECT="$TMP/silent77.py" bash "$CLI" rules
+is "a silent skill exit is reported with its status" test "$RC" -eq 77 -a "$(grep -cF 'the correct skill exited 77' "$OUT")" = 1
 
 # A workspace named in BROOMVA_WORKSPACE reaches the skill as given; a name that cannot mean
 # one place (a newline, a leading ~) is refused before anything runs.

@@ -51,10 +51,18 @@ if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
 elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$SCRIPT_DIR/lib/resolve-workspace.sh"
-    WORKSPACE="$(resolve_workspace)"
+    # Captured exactly: only the resolver's own line end is removed, so a name ending in a
+    # newline is not turned into its sibling's.
+    WORKSPACE="$(resolve_workspace; printf .)"
+    WORKSPACE="${WORKSPACE%.}"; WORKSPACE="${WORKSPACE%$'\n'}"
 else
     WORKSPACE="$PWD"
 fi
+case "$WORKSPACE" in
+    *$'\n'*)
+        echo "bstack rules: the workspace found here holds a newline in its name; name it by an absolute path without one. Nothing was run." >&2
+        exit 2 ;;
+esac
 PACK="$BSTACK_REPO/references/rules-pack.yaml"
 INSTALL_HINT="npx skills add broomva/skills --skill correct -g"
 
@@ -132,4 +140,11 @@ if [ "$mode" != check ]; then
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
-exec python3 -I -B -u -- "$correct" "${args[@]}"
+rc=0
+python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
+case "$rc" in
+    0|1|3) ;;  # the skill's own report says what happened
+    2) [ "$mode" = init ] || echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2 ;;
+    *) echo "rules-registry: the correct skill exited $rc." >&2 ;;
+esac
+exit "$rc"

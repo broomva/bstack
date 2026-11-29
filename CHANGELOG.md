@@ -110,12 +110,16 @@ hooks.
   or `check` on the workspace, found as doctor finds it (`$BROOMVA_WORKSPACE`, else a
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
   current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
-  pack without starting a hook, and never changes doctor's exit status. Writing a registry
-  is bootstrap's: `scripts/rules-registry.sh init` writes only into the workspace
-  `BROOMVA_WORKSPACE` names, passed to the skill as given, and refuses without one. A
-  named workspace that begins with `~` or holds a newline is refused, as is a
-  `BSTACK_CORRECT` holding a newline, and the caller's `GIT_DIR`/`GIT_WORK_TREE` are
-  cleared for the wrapper and the skill. Doctor reads a named workspace as given too. The copy of the skill it finds runs as the user's own code, with the
+  pack without starting a hook, and never changes doctor's exit status. Of the `bstack`
+  commands only bootstrap writes a registry. Its script, `scripts/rules-registry.sh init`,
+  writes only into the workspace `BROOMVA_WORKSPACE` names, passed to the skill as given,
+  and refuses without one. A named workspace that begins with `~` or holds a newline is
+  refused, as is a `BSTACK_CORRECT` holding a newline, and so is a workspace found by the
+  resolver whose name holds a newline (the resolver's output is captured exactly, in the
+  script and in doctor, so such a name is not turned into its sibling's); the caller's
+  `GIT_DIR`/`GIT_WORK_TREE` are cleared for the script and the skill. Doctor reads a named
+  workspace as given. A skill exit status the skill does not explain (other than 0 to 3)
+  is named on stderr; a missing registry points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
   not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
   where doctor looks, as on 0.54.0 (BRO-4267).
