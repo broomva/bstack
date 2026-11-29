@@ -23,11 +23,12 @@ hooks.
 - **Bootstrap phase 3.7** runs `scripts/rules-registry.sh`, which finds the skill and runs
   its `correct.py init --pack references/rules-pack.yaml`, and reports the skill's exit
   status. A workspace with no registry gets one (the skill's starter rule plus the pack)
-  and it is replayed. In a workspace that has one, the phase writes no registry, policy or
-  hook file; the workspace is replayed (the replay runs its hooks, and the starter hook can
-  leave `scripts/__pycache__`) and told which rows of the pack it lacks or holds differently.
+  and it is replayed. In a workspace that has one, neither bstack nor the skill writes a
+  registry, policy or hook file; the workspace is replayed and told which rows of the pack it lacks or holds differently.
   Bootstrap's earlier phases work there as before: a custom `.githooks/pre-commit` is moved
-  to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry.
+  to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry. A
+  replay runs the workspace's own hooks, which are the workspace's code and write what they
+  write (the starter hook leaves `scripts/__pycache__`).
   A failure in the phase never aborts bootstrap. Bootstrap needs `python3` before it reaches
   the phase, as it did before this version. The phase's output goes to the terminal as it happens. It waits for the
   skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
@@ -108,8 +109,10 @@ hooks.
   current directory holding `.control/policy.yaml`, else the configured workspace, else the
   current directory). Doctor §34 runs `status`: it reads the registry and compares bstack's
   pack without starting a hook, and never changes doctor's exit status. `bstack rules init`
-  writes into the workspace `BROOMVA_WORKSPACE` names, used byte for byte (bootstrap names
-  it). Otherwise it runs only from the top level of a git repository (a linked worktree's
+  writes into the workspace `BROOMVA_WORKSPACE` names, passed to the skill as given
+  (bootstrap names it); a name that begins with `~` or holds a newline is refused, as is a
+  `BSTACK_CORRECT` that holds a newline, and the caller's `GIT_DIR`/`GIT_WORK_TREE` are
+  cleared for the wrapper and the skill. Otherwise it runs only from the top level of a git repository (a linked worktree's
   top level included), and only when the workspace found as above is that repository; from
   a subdirectory, a child folder, another checkout, or a repository top level where the
   configured workspace was found instead, it refuses before the skill starts, writes
@@ -132,7 +135,9 @@ hooks.
   begins with a dash; `bstack rules` and doctor from another checkout with a configured
   workspace; `bstack rules init` refusing from another checkout, a subdirectory, a child
   workspace and a repository whose name ends in a newline, and writing where
-  `BROOMVA_WORKSPACE` names or from the repository's top level; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
+  `BROOMVA_WORKSPACE` names or from the repository's top level; a named workspace or
+  skill path holding a newline or beginning with `~`; a stray `GIT_DIR`; an ignored file
+  whose name holds a newline; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
 
 ## 0.54.0 — 2026-11-29

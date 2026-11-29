@@ -28,11 +28,27 @@ set -uo pipefail
 # With CDPATH set, `cd` prints the directory it chose, and the two lines below would take
 # that for part of the path.
 unset CDPATH
+# The caller's GIT_DIR / GIT_WORK_TREE (set inside git hooks and rebase --exec) would make git
+# here, and in the skill, describe another repository than the one named or stood in.
+unset GIT_DIR GIT_WORK_TREE
+
+# A name passed on to the skill must mean one place. A newline cannot cross a command
+# substitution intact (the skill's own git reads drop it), and the skill expands a leading ~.
+case "${BROOMVA_WORKSPACE:-}" in
+    *$'\n'*|'~'*)
+        echo "bstack rules: BROOMVA_WORKSPACE must not begin with ~ or hold a newline; name the workspace by its absolute path. Nothing was run." >&2
+        exit 2 ;;
+esac
+case "${BSTACK_CORRECT:-}" in
+    *$'\n'*)
+        echo "bstack rules: BSTACK_CORRECT must not hold a newline. Nothing was run." >&2
+        exit 2 ;;
+esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BSTACK_REPO="$(cd "$SCRIPT_DIR/.." && pwd)"
 if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
-    # Named: used as given, byte for byte (a command substitution would drop a trailing newline).
+    # Named: used as given, never through a command substitution.
     WORKSPACE="$BROOMVA_WORKSPACE"
 elif [ -f "$SCRIPT_DIR/lib/resolve-workspace.sh" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
@@ -51,10 +67,9 @@ if [ "$#" -gt 1 ] || [[ "$mode" != init && "$mode" != status && "$mode" != check
 fi
 
 if [ "$mode" = init ] && [ -z "${BROOMVA_WORKSPACE:-}" ]; then
-    # The caller's own repository, without the caller's GIT_DIR / GIT_WORK_TREE, and the
-    # caller's own directory. A name holding a newline cannot cross a command substitution
+    # The caller's own repository and the caller's own directory. A name holding a newline cannot cross a command substitution
     # intact, so it is not compared.
-    top="$(command env -u GIT_DIR -u GIT_WORK_TREE git -C "$PWD" rev-parse --show-toplevel 2>/dev/null && printf .)" || top=""
+    top="$(command git -C "$PWD" rev-parse --show-toplevel 2>/dev/null && printf .)" || top=""
     top="${top%.}"; top="${top%$'\n'}"
     cwd="$(pwd -P && printf .)" || cwd=""
     cwd="${cwd%.}"; cwd="${cwd%$'\n'}"
@@ -83,14 +98,15 @@ supports_mode() {
         { [ "$mode" != status ] || grep -qF -- 'correct.py status' "$1" 2>/dev/null; }
 }
 
-# Print the path of the first usable correct.py.
+# Set correct to the first usable correct.py (in this shell: the path checked is the path run).
+correct=""
 find_skill() {
     local candidate
     if [ -n "${BSTACK_CORRECT:-}" ]; then
         # A named copy is the only one considered: never a reason to fall back to another.
         candidate="$BSTACK_CORRECT"
         [ -f "$candidate" ] && [ -r "$candidate" ] && supports_mode "$candidate" || return 1
-        printf '%s\n' "$candidate"
+        correct="$candidate"
         return 0
     fi
     # No HOME (a bare service environment) means no installed skill to find.
@@ -99,14 +115,14 @@ find_skill() {
     for candidate in "$HOME/.claude/skills/correct/scripts/correct.py" \
                      "$HOME/.agents/skills/correct/scripts/correct.py"; do
         if [ -f "$candidate" ] && [ -r "$candidate" ] && supports_mode "$candidate"; then
-            printf '%s\n' "$candidate"
+            correct="$candidate"
             return 0
         fi
     done
     return 1
 }
 
-if ! correct="$(find_skill)"; then
+if ! find_skill; then
     if [ "$mode" = init ]; then
         if [ -n "${BSTACK_CORRECT:-}" ]; then
             echo "BSTACK_CORRECT names $BSTACK_CORRECT, which is not a readable copy of the correct skill with \`init --pack\`."

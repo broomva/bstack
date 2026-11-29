@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=146
+EXPECTED_ASSERTIONS=151
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -307,11 +307,20 @@ for top, dirs, files in os.walk(root):
 print("\n".join(sorted(lines)))
 PY
 }
+# An ignored file whose name holds a newline: the manifest must see it, and a change to it.
+odd="$WS/ignored
+name"
+printf 'ignored?name\n' >>"$WS/.git/info/exclude"
+printf old >"$odd"
 ws_before="$(manifest "$WS")" || exit 1
 is "bootstrap exits 0 again" boot "$WS"
 is "git sees no change in the tree" test -z "$(git -C "$WS" status --porcelain)"
 ws_after="$(manifest "$WS")" || ws_after="manifest failed"
 is "no file changed or appeared, files git ignores included" test -n "$ws_before" -a "$ws_after" = "$ws_before"
+printf new >"$odd"
+ws_changed="$(manifest "$WS")" || ws_changed="manifest failed"
+rm -f "$odd"
+is "the manifest sees a change to an ignored file whose name holds a newline" test "$ws_changed" != "manifest failed" -a "$ws_changed" != "$ws_before"
 is "it says the registry is kept" has "$WS.log" "already has a registry"
 is "and still replays it" has "$WS.log" "rule registry: replayed, and no row failed."
 is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 7 row(s) are in this registry"
@@ -801,14 +810,31 @@ rm -rf "${FRESH:?}/src" "${FRESH:?}/child"
 RC=0; ( cd "$OTHER" && env HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$FRESH" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "named in BROOMVA_WORKSPACE, the workspace gets the registry and the caller nothing" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 
-# A workspace named in BROOMVA_WORKSPACE reaches the skill byte for byte, a trailing
-# newline included.
+# A workspace named in BROOMVA_WORKSPACE reaches the skill as given; a name that cannot mean
+# one place (a newline, a leading ~) is refused before anything runs.
 printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("root=" + repr(sys.argv[sys.argv.index("--root") + 1]))\n' >"$TMP/root-correct.py"
+mkdir -p "$TMP/named dir"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$TMP/named dir" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "a named workspace reaches the skill as given" test "$RC" -eq 0 -a "$(grep -cxF "root='$TMP/named dir'" "$OUT")" = 1
 NAMED="$TMP/named
 "
 mkdir -p "$NAMED"
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE="$NAMED" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "a named workspace reaches the skill unchanged" test "$RC" -eq 0 -a "$(grep -cxF "root='$TMP/named\\n'" "$OUT")" = 1
+is "a named workspace holding a newline is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "a named workspace beginning with ~ is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
+# A skill path holding a newline is refused: the file checked must be the file run.
+printf '# --pack; correct.py status\nprint("named skill")\n' >"$TMP/nl-skill.py
+"
+printf 'print("unchecked sibling")\n' >"$TMP/nl-skill.py"
+RC=0; ( cd "$BARE" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/nl-skill.py
+" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
+is "a skill path holding a newline is refused and no other file runs" test "$RC" -eq 2 -a "$(grep -c 'unchecked sibling\|named skill' "$OUT")" = 0
+# At a real top level, the caller's GIT_DIR does not stop the skill from accepting it.
+GITENVWS="$(new_ws gitenv-top)" || exit 1
+RC=0; ( cd "$GITENVWS" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" GIT_DIR="$TMP/no-such-git-dir" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "a stray GIT_DIR does not turn away a real top level" test -f "$GITENVWS/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+
 
 # A child folder holding a policy file in the new governance folder: rules init from it
 # refuses and never writes into the repository around it.
