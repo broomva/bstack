@@ -41,9 +41,10 @@ hooks.
   is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
 - **`bstack doctor`** says, as an advisory line, whether the workspace has a rule registry,
-  and gives the command that compares it with bstack's pack (`BROOMVA_WORKSPACE=<path>
-  bstack rules status`), or `bstack bootstrap <path>` when none is there; when a governance
-  folder cannot be searched it says absence is unknown. It starts no skill
+  (a file, or a link to one), that something else is at its name, that none is there, or,
+  when a governance folder or a link to one cannot be searched, that this is unknown. It
+  names `bstack rules status` and `bstack bootstrap` for that workspace and prints no path
+  for a shell. It starts no skill
   and no hook, is hidden by `--quiet`, and changes neither the totals nor the exit status.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook

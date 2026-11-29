@@ -2244,8 +2244,9 @@ esac
 section "34. Rule registry (advisory)"
 if [ "$QUIET" = "0" ]; then
     # Something at a registry's name counts, as `bstack rules` counts it: a file, or a folder
-    # or link the skill will say is wrong.
-    # A folder that cannot be searched is not proof that no registry is there.
+    # or link the skill will say is wrong. A governance folder (or a link to one) that cannot
+    # be searched is not proof that no registry is there. No command with a path is printed:
+    # a path copied into a shell is where earlier versions of this line went wrong.
     _rules_found=""
     _rules_unsure=""
     _rules_dirs="$(. "$BSTACK_REPO/scripts/lib/broomva-paths.sh" && printf '%s\n%s\n' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR")"
@@ -2255,24 +2256,20 @@ if [ "$QUIET" = "0" ]; then
             _rules_found="$_rules_dir/rules.yaml"
             break
         fi
-        if [ -d "$WORKSPACE/$_rules_dir" ] && ! [ -x "$WORKSPACE/$_rules_dir" ]; then
+        if { [ -d "$WORKSPACE/$_rules_dir" ] || [ -L "$WORKSPACE/$_rules_dir" ]; } && ! [ -x "$WORKSPACE/$_rules_dir" ]; then
             _rules_unsure="$_rules_dir"
         fi
     done <<EOF_RULES_DIRS
 $_rules_dirs
 EOF_RULES_DIRS
-    _rules_abs="$(cd -P -- "$WORKSPACE" 2>/dev/null && pwd -P)" || _rules_abs="$WORKSPACE"
-    # Quoted for a shell, so the printed command names this directory when it is run.
-    _rules_q="$(printf '%q' "$_rules_abs")"
-    _rules_cmd="BROOMVA_WORKSPACE=$_rules_q bstack rules status"
     if [ -n "$_rules_found" ] && [ -f "$WORKSPACE/$_rules_found" ]; then
-        echo "  [info] rule registry present at $_rules_found; \`$_rules_cmd\` compares it with bstack's pack"
+        echo "  [info] rule registry present at $_rules_found in the workspace audited above; \`bstack rules status\` there compares it with bstack's pack"
     elif [ -n "$_rules_found" ]; then
-        echo "  [info] $_rules_found in $_rules_abs is not a file; \`$_rules_cmd\` says what is wrong"
+        echo "  [info] $_rules_found in the workspace audited above is not a file; \`bstack rules status\` there says what is wrong"
     elif [ -n "$_rules_unsure" ]; then
-        echo "  [info] $_rules_unsure in $_rules_abs could not be searched, so whether a rule registry is there is unknown; \`$_rules_cmd\` says more"
+        echo "  [info] $_rules_unsure in the workspace audited above could not be searched, so whether a rule registry is there is unknown"
     else
-        echo "  [info] no rule registry in $_rules_abs; \`bstack bootstrap $_rules_q\` writes one"
+        echo "  [info] no rule registry in the workspace audited above; \`bstack bootstrap\` on it writes one"
     fi
 fi
 

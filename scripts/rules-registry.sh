@@ -151,7 +151,7 @@ has_registry() {
     local dir
     for dir in $(. "$SCRIPT_DIR/lib/broomva-paths.sh" && printf '%s %s' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR"); do
         { [ -e "$WORKSPACE/$dir/rules.yaml" ] || [ -L "$WORKSPACE/$dir/rules.yaml" ]; } && return 0
-        { [ -d "$WORKSPACE/$dir" ] && ! [ -x "$WORKSPACE/$dir" ]; } && return 0
+        { { [ -d "$WORKSPACE/$dir" ] || [ -L "$WORKSPACE/$dir" ]; } && ! [ -x "$WORKSPACE/$dir" ]; } && return 0
     done
     return 1
 }
