@@ -384,6 +384,31 @@ class ShellMatchesPython(Tmp):
             self.assertEqual(sh("broomva_machine_root; broomva_workspace_root", env).stdout.split(),
                              [str(bp.machine_root()), str(bp.workspace_root())])
 
+    def test_legacy_writer_paths_switch_to_the_registered_destination(self) -> None:
+        machine_home = self.tmp / "machine home"
+        env = {"HOME": str(self.tmp), "BROOMVA_HOME": str(machine_home)}
+        entries = (
+            ("rhr", ".cache/broomva/rhr", "cache/rhr"),
+            ("ci_runner", ".config/broomva/ci-runner", "config/ci-runner"),
+            ("worktree_reaper", ".config/broomva/worktree-reaper", "state/worktree-reaper"),
+            ("ask_decisions_state", ".local/state/broomva/ask-decisions", "state/ask-decisions"),
+            ("ask_decisions_install", ".local/share/broomva/ask-decisions", "releases/ask-decisions"),
+            ("ask_preflight_install", ".local/share/broomva/ask-preflight", "releases/ask-preflight"),
+            ("workspace_hooks_install", ".local/share/broomva/workspace-hooks", "releases/workspace-hooks"),
+        )
+        with mock.patch.dict(os.environ, env):
+            for name, legacy, destination in entries:
+                with self.subTest(name=name):
+                    old, new = self.tmp / legacy, machine_home / destination
+                    old.mkdir(parents=True)
+                    for expected in (old, new):
+                        if expected == new:
+                            new.mkdir(parents=True)
+                        self.assertEqual(bp.machine_path(name), expected)
+                        result = sh(f"broomva_machine_path {name}", env)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, f"{expected}\n")
+
     def test_tree_paths_and_repo_roots(self) -> None:
         repo = make_repo(self.tmp / "r")
         (repo / ".control" / "asks").mkdir(parents=True)

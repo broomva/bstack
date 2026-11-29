@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca"
+BROOMVA_REGISTRY_SHA256="ae9eb1092772165a4e226a9fc1f5183b6cad0755c386c2ebc65d2971a3950647"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -102,6 +102,13 @@ _broomva_machine_entry() {
         'sessions') printf '%s\n' 'sessions -' ;;
         'daemon_log') printf '%s\n' 'daemon.log -' ;;
         'last_update_check') printf '%s\n' 'last-update-check -' ;;
+        'rhr') printf '%s\n' 'cache/rhr ~/.cache/broomva/rhr' ;;
+        'ci_runner') printf '%s\n' 'config/ci-runner ~/.config/broomva/ci-runner' ;;
+        'worktree_reaper') printf '%s\n' 'state/worktree-reaper ~/.config/broomva/worktree-reaper' ;;
+        'ask_decisions_state') printf '%s\n' 'state/ask-decisions ~/.local/state/broomva/ask-decisions' ;;
+        'ask_decisions_install') printf '%s\n' 'releases/ask-decisions ~/.local/share/broomva/ask-decisions' ;;
+        'ask_preflight_install') printf '%s\n' 'releases/ask-preflight ~/.local/share/broomva/ask-preflight' ;;
+        'workspace_hooks_install') printf '%s\n' 'releases/workspace-hooks ~/.local/share/broomva/workspace-hooks' ;;
         *) return 2 ;;
     esac
 }

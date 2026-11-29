@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-REGISTRY_SHA256 = "81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca"
+REGISTRY_SHA256 = "ae9eb1092772165a4e226a9fc1f5183b6cad0755c386c2ebc65d2971a3950647"
 
 REPO_DIR = ".broomva"
 REPO_LEGACY_DIR = ".control"
@@ -140,6 +140,13 @@ MACHINE: Dict[str, Tuple[str, Optional[str]]] = {
     'sessions': ('sessions', None),
     'daemon_log': ('daemon.log', None),
     'last_update_check': ('last-update-check', None),
+    'rhr': ('cache/rhr', '~/.cache/broomva/rhr'),
+    'ci_runner': ('config/ci-runner', '~/.config/broomva/ci-runner'),
+    'worktree_reaper': ('state/worktree-reaper', '~/.config/broomva/worktree-reaper'),
+    'ask_decisions_state': ('state/ask-decisions', '~/.local/state/broomva/ask-decisions'),
+    'ask_decisions_install': ('releases/ask-decisions', '~/.local/share/broomva/ask-decisions'),
+    'ask_preflight_install': ('releases/ask-preflight', '~/.local/share/broomva/ask-preflight'),
+    'workspace_hooks_install': ('releases/workspace-hooks', '~/.local/share/broomva/workspace-hooks'),
 }
 
 # Owner-written governance under both spellings: the literal list gates hold. An
