@@ -117,7 +117,11 @@ fi
 # FAIL LOUD (exit non-zero) rather than default — "nothing to audit" is a hard
 # error, distinct from the soft gaps the run otherwise exits 0 on.
 _DOCTOR_LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/resolve-workspace.sh"
-if [ -f "$_DOCTOR_LIB" ]; then
+if [ -n "${BROOMVA_WORKSPACE:-}" ]; then
+    # Named: used as given, never through a command substitution (which drops a trailing
+    # newline and would name a sibling); `bstack rules` reads the same name.
+    WORKSPACE="$BROOMVA_WORKSPACE"
+elif [ -f "$_DOCTOR_LIB" ]; then
     # shellcheck source=scripts/lib/resolve-workspace.sh
     . "$_DOCTOR_LIB"
     WORKSPACE="$(resolve_workspace)"

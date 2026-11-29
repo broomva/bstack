@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=151
+EXPECTED_ASSERTIONS=153
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -297,7 +297,9 @@ manifest() {
     python3 -I - "$1" <<'PY'
 import hashlib, os, sys
 root, lines = sys.argv[1], []
-for top, dirs, files in os.walk(root):
+def fail(err):  # a folder that cannot be listed stops the manifest
+    raise err
+for top, dirs, files in os.walk(root, onerror=fail):
     rel = os.path.relpath(top, root)
     dirs[:] = [d for d in dirs if not (rel == "." and d == ".git") and not (rel == "scripts" and d == "__pycache__")]
     for name in files:
@@ -321,6 +323,10 @@ printf new >"$odd"
 ws_changed="$(manifest "$WS")" || ws_changed="manifest failed"
 rm -f "$odd"
 is "the manifest sees a change to an ignored file whose name holds a newline" test "$ws_changed" != "manifest failed" -a "$ws_changed" != "$ws_before"
+mkdir -p "$TMP/locked-tree/locked" && : >"$TMP/locked-tree/locked/file" && chmod 000 "$TMP/locked-tree/locked"
+locked_rc=0; manifest "$TMP/locked-tree" >/dev/null 2>&1 || locked_rc=$?
+chmod 700 "$TMP/locked-tree/locked"
+is "the manifest stops on a folder it cannot list" test "$locked_rc" -ne 0
 is "it says the registry is kept" has "$WS.log" "already has a registry"
 is "and still replays it" has "$WS.log" "rule registry: replayed, and no row failed."
 is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 7 row(s) are in this registry"
@@ -823,6 +829,15 @@ RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.
 is "a named workspace holding a newline is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-correct.py" BROOMVA_WORKSPACE='~/target' bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
 is "a named workspace beginning with ~ is refused and nothing runs" test "$RC" -eq 2 -a "$(grep -c '^root=' "$OUT")" = 0
+# Doctor reads a named workspace as given too: with a sibling that differs only by the
+# trailing newline, both readers report on the named one.
+mkdir -p "$TMP/reader" && git -C "$TMP/reader" init -q
+READER="$TMP/reader
+"
+git -C "$TMP" init -q "reader
+"
+RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$READER" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+is "doctor does not read the sibling of a named workspace" test "$(grep -c "registry at $TMP/reader/" "$OUT")" = 0
 # A skill path holding a newline is refused: the file checked must be the file run.
 printf '# --pack; correct.py status\nprint("named skill")\n' >"$TMP/nl-skill.py
 "

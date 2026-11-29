@@ -87,6 +87,8 @@ hooks.
     `pattern: <regex>`, under any key, and does not read a line that begins `- pattern:`.
     It takes the rest of the line as the pattern, a trailing `# comment` included.
     The registry accounts only for patterns under `gates.hard` (BRO-4169).
+  - A workspace whose name ends in a space gets no registry: the skill drops trailing
+    whitespace from git's top level and refuses it (BRO-4268); bootstrap says so and goes on.
   - A workspace whose path has a space in it gets hook commands that cannot run; the replay reports the gate's rows as not registered
     (BRO-4184; it predates this version, and nothing reported it before).
   - A replay runs the workspace's hooks, and the skill's starter hook leaves
@@ -112,7 +114,7 @@ hooks.
   writes into the workspace `BROOMVA_WORKSPACE` names, passed to the skill as given
   (bootstrap names it); a name that begins with `~` or holds a newline is refused, as is a
   `BSTACK_CORRECT` that holds a newline, and the caller's `GIT_DIR`/`GIT_WORK_TREE` are
-  cleared for the wrapper and the skill. Otherwise it runs only from the top level of a git repository (a linked worktree's
+  cleared for the wrapper and the skill. Doctor reads a named workspace as given too. Otherwise it runs only from the top level of a git repository (a linked worktree's
   top level included), and only when the workspace found as above is that repository; from
   a subdirectory, a child folder, another checkout, or a repository top level where the
   configured workspace was found instead, it refuses before the skill starts, writes
