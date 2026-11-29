@@ -22,6 +22,10 @@ SHIP = SCRIPTS / "leverage-ship-sensor.py"
 WAKEUP = SCRIPTS / "knowledge-wakeup-hook.sh"
 L3 = SCRIPTS / "l3-stability-pretool-hook.sh"
 GUARD = REPO / "hooks" / "bstack-hook-guard.sh"
+L2 = SCRIPTS / "l2-promotion-audit-hook.sh"
+BUDGET = SCRIPTS / "compute-budget-status.sh"
+BRIDGE = SCRIPTS / "conversation-bridge-hook.sh"
+STAMP = SCRIPTS / "ask-origin-stamp-hook.sh"
 L3_EDIT = '{"tool_name":"Edit","tool_input":{"file_path":"AGENTS.md"}}'
 
 
@@ -35,8 +39,9 @@ class WorkspaceFor(unittest.TestCase):
         self.cwd = self.make_dir("cwd")
         self.env = dict(os.environ, HOME=str(self.home), GIT_CONFIG_NOSYSTEM="1",
                         GIT_CONFIG_GLOBAL=os.devnull, GIT_CEILING_DIRECTORIES=str(self.tmp),
-                        CLAUDE_TRANSCRIPTS=str(self.tmp / "*.jsonl"))
-        for key in (*PATHS["WORKSPACE_ENV"], "GIT_DIR", "GIT_WORK_TREE", "CDPATH"):
+                        BSTACK_BRIDGE_COOLDOWN="0", CLAUDE_TRANSCRIPTS=str(self.tmp / "*.jsonl"))
+        for key in (*PATHS["WORKSPACE_ENV"], "GIT_DIR", "GIT_WORK_TREE", "CDPATH", "CLAUDE_PROJECT_DIR",
+                    "CLAUDE_PLUGIN_ROOT", "BROOMVA_HOME"):
             self.env.pop(key, None)
 
         # Change the password lookup inside each isolated interpreter, including
@@ -45,9 +50,16 @@ class WorkspaceFor(unittest.TestCase):
         launcher.write_text(
             "import os, pwd, runpy, sys\n"
             "from types import SimpleNamespace\n"
-            "pwd.getpwuid = lambda uid: SimpleNamespace(pw_dir=os.environ['WORKSPACE_TEST_ACCOUNT'])\n"
-            "sys.argv = [arg for arg in sys.argv[1:] if arg not in ('-I', '-B')]\n"
-            "runpy.run_path(sys.argv[0], run_name='__main__')\n"
+            "pwd.getpwuid = lambda uid: SimpleNamespace(pw_dir=os.environ['WORKSPACE_TEST_ACCOUNT'], pw_name='fixture')\n"
+            "sys.argv = sys.argv[1:]\n"
+            "while sys.argv[0] in ('-I', '-B'): sys.argv.pop(0)\n"
+            "if sys.argv[0] == '-':\n"
+            "    exec(compile(sys.stdin.read(), '<stdin>', 'exec'), {'__name__': '__main__'})\n"
+            "elif sys.argv[0] == '-c':\n"
+            "    code = sys.argv.pop(1)\n"
+            "    exec(compile(code, '<string>', 'exec'), {'__name__': '__main__'})\n"
+            "else:\n"
+            "    runpy.run_path(sys.argv[0], run_name='__main__')\n"
         )
         bin_dir = self.make_dir("bin")
         self.python = bin_dir / "python3"
@@ -144,6 +156,233 @@ class WorkspaceFor(unittest.TestCase):
              mock.patch("os.path.samefile", side_effect=filesystem_samefile):
             self.assertEqual(realpath(alias), str(alias))
             self.assertEqual(PATHS["workspace_for"](alias), (None, "home-explicit"))
+
+    def test_l2_audit_refuses_home_and_records_in_governed_workspace(self):
+        args = ("bash", L2, "--slug=example", "--type=concept", "--score=7")
+        self.silent(self.invoke(*args, cwd=self.home))
+        self.assertFalse((self.home / CONTROL).exists())
+        workspace = self.make_dir("promotion-audit", governed=True)
+        result = self.invoke(*args, cwd=workspace)
+        self.assertEqual(result.returncode, 0, result)
+        log = workspace / CONTROL / "audit" / "l2-promotions.jsonl"
+        self.assertEqual(json.loads(log.read_text())["slug"], "example")
+
+    def test_budget_trend_refuses_home_but_read_only_status_works(self):
+        refusal = self.invoke("bash", BUDGET, "--trend", cwd=self.home)
+        self.assertEqual(refusal.returncode, 2, refusal)
+        self.assertIn("home-implicit", refusal.stderr)
+        self.assertFalse((self.home / CONTROL).exists())
+        readonly = self.invoke("bash", BUDGET, "--json", cwd=self.home)
+        self.assertIn(readonly.returncode, (0, 1), readonly)
+        self.assertNotIn("trend", json.loads(readonly.stdout))
+        workspace = self.make_dir("budget-trend", governed=True)
+        result = self.invoke("bash", BUDGET, "--trend", "--workspace=" + str(workspace), cwd=self.home)
+        self.assertIn(result.returncode, (0, 1), result)
+        self.assertIn("trend", json.loads(result.stdout))
+        self.assertTrue((workspace / CONTROL / "audit" / "composite-omega-history.jsonl").is_file())
+
+    def test_bridge_refuses_both_homes_and_prefers_project_directory(self):
+        args = ("bash", BRIDGE)
+        payload = '{"session_id":"bridge-round-two"}'
+        self.silent(self.invoke(*args, cwd=self.home, input=payload))
+        configured = self.make_dir("configured")
+        alias = self.tmp / "project-link"
+        alias.symlink_to(self.account, target_is_directory=True)
+        self.silent(self.invoke(*args, input=payload, CLAUDE_PROJECT_DIR=alias, BROOMVA_WORKSPACE=configured))
+        for root in (self.home, self.account, configured):
+            self.assertFalse((root / "docs").exists())
+        project = self.make_dir("project")
+        self.silent(self.invoke(*args, cwd=self.home, input=payload, CLAUDE_PROJECT_DIR=project,
+                                BROOMVA_WORKSPACE=configured))
+        log = project / "docs" / "conversations" / "Conversations.md"
+        self.assertIn("session bridge-round-two", log.read_text())
+        self.assertFalse((configured / "docs").exists())
+
+    def test_bridge_deployed_by_bootstrap_can_write(self):
+        workspace = self.make_dir("bootstrapped")
+        result = self.invoke("bash", SCRIPTS / "bootstrap.sh", workspace,
+                             BSTACK_SKIP_SKILLS=1, BSTACK_SKIP_RCS=1)
+        self.assertEqual(result.returncode, 0, result)
+        bridge = workspace / "scripts" / BRIDGE.name
+        self.silent(self.invoke("bash", bridge, cwd=workspace, input='{"session_id":"deployed-bridge"}'))
+        log = workspace / "docs" / "conversations" / "Conversations.md"
+        self.assertIn("session deployed-bridge", log.read_text())
+
+    def test_onboard_refuses_a_home_before_editing_its_existing_primer(self):
+        primer = self.home / "AGENTS.md"
+        original = "## Dogfood Plan (Stack: TBD)\n"
+        primer.write_text(original)
+        result = self.invoke("bash", SCRIPTS / "onboard.sh", "--workspace=" + str(self.home),
+                             "--skip-prompts", cwd=self.home, BSTACK_SKIP_SKILLS=1, BSTACK_SKIP_RCS=1,
+                             BSTACK_STATE_DIR=self.home / ".bstack",
+                             BROOMVA_STATE_DIR=self.home / ".config" / "bstack")
+        self.assertEqual(result.returncode, 2, result)
+        self.assertIn("bstack onboard: workspace refused (home-explicit)", result.stderr)
+        self.assertEqual(primer.read_text(), original)
+        self.assertEqual(set(self.home.iterdir()), {primer})
+
+    def test_postinstall_precommit_reindexes_only_a_valid_workspace(self):
+        workspace = self.make_dir("postinstalled")
+        self.make_dir(f"{self.home.name}/.claude")
+        self.init_git(workspace)
+        result = self.invoke("bash", SCRIPTS / "postinstall.sh", workspace, cwd=workspace)
+        self.assertEqual(result.returncode, 0, result)
+        self.init_git(self.home)
+        (self.home / CONTROL).mkdir()
+        (self.home / "scripts").mkdir()
+        shutil.copy(workspace / "scripts" / "broomva_paths.py", self.home / "scripts")
+        hook = workspace / ".githooks" / "pre-commit"
+        for root in (workspace, self.home):
+            with self.subTest(root=root):
+                for name in ("AGENTS.md", "CLAUDE.md", "METALAYER.md"):
+                    (root / name).touch()
+                (root / CONTROL / "policy.yaml").touch()
+                (root / "scripts" / "conversation-history.py").write_text(
+                    "from pathlib import Path\nPath('docs/conversations/Conversations.md').touch()\n"
+                )
+                docs = root / "docs" / "conversations"
+                docs.mkdir(parents=True)
+                (docs / "receipt.md").touch()
+                result = self.invoke("git", "add", "docs/conversations/receipt.md", cwd=root)
+                self.assertEqual(result.returncode, 0, result)
+                result = self.invoke("bash", hook, cwd=root)
+                self.assertEqual(result.returncode, 0, result)
+                self.assertEqual((docs / "Conversations.md").exists(), root == workspace)
+
+    def test_workspace_setup_commands_refuse_home(self):
+        commands = (
+            ("bstack bootstrap", ("bash", SCRIPTS / "bootstrap.sh")),
+            ("bstack repair", ("bash", SCRIPTS / "repair.sh", "--apply-all")),
+            ("bstack migrate", ("bash", SCRIPTS / "migrate.sh", "--apply-all")),
+            ("install-l3-stability", ("bash", SCRIPTS / "install-l3-stability.sh")),
+            ("install-rcs-stability", ("bash", SCRIPTS / "install-rcs-stability.sh")),
+            ("bstack postinstall", ("bash", SCRIPTS / "postinstall.sh")),
+            ("bstack revamp", ("bash", SCRIPTS / "revamp.sh")),
+            ("arcan-skills-sync", ("bash", SCRIPTS / "arcan-skills-sync.sh")),
+            ("verification_contracts.py: error",
+             (self.python, "-I", SCRIPTS / "verification_contracts.py", "install")),
+            ("bstack cross-review: error",
+             (self.python, "-I", SCRIPTS / "cross-review.py", "1", "--repo", "fixture/repo", "--no-codex")),
+        )
+        self.init_git(self.home)
+        before = set(self.home.iterdir())
+        for label, command in commands:
+            with self.subTest(command=command):
+                result = self.invoke(*command, cwd=self.home, BSTACK_SKIP_SKILLS=1, BSTACK_SKIP_RCS=1)
+                self.assertNotEqual(result.returncode, 0, result)
+                self.assertIn(f"{label}: workspace refused (home-", result.stderr)
+                self.assertEqual(set(self.home.iterdir()), before)
+
+    def test_ask_stamp_refuses_home(self):
+        scripts = self.make_dir("stamp-plugin/scripts")
+        (scripts / "ask_ledger.py").write_text(
+            "import sys\nfrom pathlib import Path\n"
+            "with Path(sys.argv[2]).open('a') as out: out.write('# stamped\\n')\n"
+        )
+        workspace = self.make_dir("stamp-workspace", governed=True)
+
+        def stamp(root):
+            asks = root / CONTROL / "asks"
+            asks.mkdir(parents=True, exist_ok=True)
+            ask = asks / "example.yaml"
+            ask.write_text("arc: example\n")
+            result = self.invoke("bash", STAMP, cwd=root, PASEO_AGENT_ID="fixture",
+                                 CLAUDE_PLUGIN_ROOT=scripts.parent,
+                                 input=json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(ask)}}))
+            self.silent(result)
+            return ask.read_text()
+
+        self.assertEqual(stamp(self.home), "arc: example\n")
+        self.assertEqual(stamp(workspace), "arc: example\n# stamped\n")
+
+    def test_symlinked_control_directories_cannot_route_writers_into_home(self):
+        control_home = self.make_dir(f"{self.home.name}/{CONTROL}")
+        for marker, target in ((CONTROL, self.home), (CONTROL, control_home), (MACHINE, control_home)):
+            with self.subTest(marker=marker, target=target):
+                workspace = self.make_dir(f"linked-{marker}-{target.name}")
+                (workspace / marker).symlink_to(target, target_is_directory=True)
+                if marker == MACHINE:
+                    (workspace / CONTROL).mkdir()
+                self.refused(self.sensor(SENSOR, "--json", cwd=workspace), "none")
+                self.init_git(workspace)
+                self.refused(self.sensor(SENSOR, "--json", cwd=workspace), "none")
+                self.refused(self.sensor(SHIP, "--json", "--workspace", workspace), "none")
+                self.assert_no_state(workspace)
+        self.assert_no_state(self.home)
+        self.assertEqual(set(control_home.iterdir()), set())
+        self.assertEqual(set(self.home.iterdir()), {control_home})
+
+    def test_guard_rejects_an_ungoverned_git_repo(self):
+        root = self.make_dir("guard-git")
+        self.init_git(root)
+        command = ("bash", GUARD, "touch", "guard-ran")
+        self.silent(self.invoke(*command, cwd=root))
+        self.assertEqual({p.name for p in root.iterdir()}, {".git"})
+        (root / CONTROL).mkdir()
+        self.silent(self.invoke(*command, cwd=root))
+        self.assertTrue((root / "guard-ran").is_file())
+
+    def test_guard_resolves_relative_script_with_cdpath_set(self):
+        install = self.make_dir("relative-install", governed=True)
+        (install / "hooks").mkdir()
+        shutil.copy(GUARD, install / "hooks")
+        self.copy_registry(install / "scripts")
+        decoy = self.make_dir("decoy/hooks")
+        result = self.invoke("bash", "hooks/" + GUARD.name, "printf", "ran", cwd=install, CDPATH=decoy.parent)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "ran", ""), result)
+
+    def test_l3_rejects_an_ungoverned_git_repo(self):
+        root = self.make_dir("l3-git")
+        self.init_git(root)
+        self.silent(self.invoke("bash", L3, cwd=root, input=L3_EDIT))
+        self.assertEqual({p.name for p in root.iterdir()}, {".git"})
+
+    def copy_registry(self, scripts):
+        shutil.copytree(SCRIPTS / "lib", scripts / "lib")
+        shutil.copy(SCRIPTS / "broomva_paths.py", scripts)
+
+    def wakeup_with_probe(self):
+        scripts = self.make_dir("wakeup-install/scripts")
+        self.copy_registry(scripts)
+        shutil.copy(WAKEUP, scripts)
+        (scripts / SENSOR.name).write_text(
+            "import json, sys\nfrom pathlib import Path\n"
+            "Path('wakeup-ran').touch()\nprint(json.dumps(sys.argv[2]))\n"
+        )
+        return scripts / WAKEUP.name
+
+    def test_wakeup_rejects_an_ungoverned_git_repo(self):
+        hook = self.wakeup_with_probe()
+        root = self.make_dir("wakeup-git")
+        self.init_git(root)
+        self.silent(self.invoke("bash", hook, cwd=root))
+        self.assertEqual({p.name for p in root.iterdir()}, {".git"})
+        (root / CONTROL).mkdir()
+        result = self.invoke("bash", hook, cwd=root)
+        self.assertEqual(json.loads(result.stdout), str(root))
+        self.assertTrue((root / "wakeup-ran").is_file())
+
+    def test_wakeup_preserves_final_newline_in_workspace(self):
+        hook = self.wakeup_with_probe()
+        workspace = self.make_dir("wakeup-newline\n", governed=True)
+        result = self.invoke("bash", hook, BROOMVA_WORKSPACE=workspace)
+        self.assertEqual(result.returncode, 0, result)
+        self.assertEqual(json.loads(result.stdout), str(workspace))
+
+    def test_shell_wrapper_handles_basename_and_hyphen_path(self):
+        lib = SCRIPTS / "lib"
+        fixture = self.make_dir("cwd/-workspace", governed=True)
+
+        def resolve(script, *argv):
+            return self.invoke("bash", "-c", script, "bash", *argv, cwd=lib, CDPATH=self.home)
+
+        from_basename = resolve(
+            'source broomva-paths.sh; cd -- "$1"; broomva_workspace_for "$2"', self.cwd, fixture.name)
+        from_absolute = resolve(
+            'source "$1"; cd -- "$2"; broomva_workspace_for --governed "$3"',
+            lib / "broomva-paths.sh", self.cwd, fixture.name)
+        for result in (from_basename, from_absolute):
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, f"{fixture}\n", ""), result)
 
     def test_dotfiles_git_top_level(self):
         (self.home / CONTROL).mkdir()

@@ -18,7 +18,8 @@
 # The generated workspace_for reader is for workspace writers. It selects an
 # explicit path, a configured workspace alias, the git top level, or a working
 # directory with the legacy repo-root directory. It refuses both $HOME and the
-# account home by directory identity.
+# account home by directory identity. Existing control directories must be
+# real, searchable directories contained in the selected workspace.
 # This discovery contract is independent of the configured workspace.* default.
 #
 # During the migration a reader takes the new location when it exists and the

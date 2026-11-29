@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="ca2dcb13c9994497c5ad821d62bee6ff4f9c970b5f6107237d934a859c06ec8a"
+BROOMVA_REGISTRY_SHA256="81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -106,18 +106,31 @@ _broomva_machine_entry() {
     esac
 }
 
+_broomva_account_home() {
+    local h u
+    u=$(command id -run 2>/dev/null) || return 2
+    # A letter or _ first: `0`, `1`, `-` would expand bash's directory stack or OLDPWD.
+    case "$u" in [A-Za-z_]*) ;; *) return 2 ;; esac
+    case "$u" in *[!A-Za-z0-9._@-]*) return 2 ;; esac
+    eval "h=~$u"  # u is a plain account name (no shell syntax), checked above
+    _broomva_normpath "$h"
+}
+
 # $HOME when set and non-empty, else the account's home (as the Python reader does);
 # relative is refused (2); trailing slashes dropped.
 _broomva_home() {
-    local h=${HOME:-} u
-    if [ -z "$h" ]; then
-        u=$(command id -un 2>/dev/null) || return 2
-        # A letter or _ first: `0`, `1`, `-` would expand bash's directory stack or OLDPWD.
-        case "$u" in [A-Za-z_]*) ;; *) return 2 ;; esac
-        case "$u" in *[!A-Za-z0-9._@-]*) return 2 ;; esac
-        eval "h=~$u"  # u is a plain account name (no shell syntax), checked above
+    if [ -n "${HOME:-}" ]; then _broomva_normpath "$HOME"; else _broomva_account_home; fi
+}
+
+_broomva_is_home() {
+    local h
+    if h=$(_broomva_normpath "${HOME:-}" && printf '.'); then
+        h=${h%$'\n.'}
+        if [ "$1" = "$h" ] || [ "$1" -ef "$h" ]; then return 0; fi
     fi
-    _broomva_normpath "$h"  # 2 when relative
+    h=$(_broomva_account_home && printf '.') || return 1
+    h=${h%$'\n.'}
+    [ "$1" = "$h" ] || [ "$1" -ef "$h" ]
 }
 
 # A leading ~ or ~/ is the home; a trailing slash is dropped. (~user is left as it
@@ -125,8 +138,8 @@ _broomva_home() {
 _broomva_expand() {
     local h v=$1
     case "$v" in
-        \~) v=$(_broomva_home) || return 1 ;;
-        \~/*) h=$(_broomva_home) || return 1; v="$h/${v#\~/}" ;;
+        \~) v=$(_broomva_home && printf '.') || return 1; v=${v%$'\n.'} ;;
+        \~/*) h=$(_broomva_home && printf '.') || return 1; v="${h%$'\n.'}/${v#\~/}" ;;
     esac
     # Trailing slashes and `/.` drop, as Python's normpath drops them.
     while [ "${#v}" -gt 1 ]; do
@@ -179,7 +192,8 @@ _broomva_git() {
 # An env root must be absolute (or ~/), as broomva_home.py requires: 2 otherwise.
 _broomva_absolute() {
     local v
-    v=$(_broomva_expand "$1") || return 2
+    v=$(_broomva_expand "$1" && printf '.') || return 2
+    v=${v%$'\n.'}
     _broomva_normpath "$v"  # 2 when relative; `..` collapses as in Python
 }
 
@@ -191,43 +205,46 @@ broomva_machine_root() {
 }
 
 broomva_workspace_root() {
-    local ws home
-    if [ -n "${BROOMVA_WORKSPACE:-}" ]; then ws=$(_broomva_absolute "$BROOMVA_WORKSPACE") || return 2
-    elif [ -n "${MAESTRO_WORKSPACE:-}" ]; then ws=$(_broomva_absolute "$MAESTRO_WORKSPACE") || return 2
-    elif [ -n "${BSTACK_WORKSPACE:-}" ]; then ws=$(_broomva_absolute "$BSTACK_WORKSPACE") || return 2
-    else home=$(_broomva_home) || return 2; ws="$home/broomva"; fi
-    home=$(_broomva_home) || return 2
-    # Never $HOME, by spelling (it may not exist yet) or by identity: workspace.*
-    # would land in the machine root.
-    if [ "$ws" = "$home" ] || [ "$ws" -ef "$home" ]; then return 2; fi
+    local ws default=\~/broomva
+    ws=$(_broomva_absolute "${BROOMVA_WORKSPACE:-${MAESTRO_WORKSPACE:-${BSTACK_WORKSPACE:-$default}}}" && printf '.') || return 2
+    ws=${ws%$'\n.'}
+    _broomva_home >/dev/null || return 2  # invalid HOME is a usage error
+    if _broomva_is_home "$ws"; then return 2; fi
     printf '%s\n' "$ws"
 }
 
-# broomva_workspace_for [--governed] [PATH] -> the writer's workspace (0) or a
-# refusal reason (1). Use the same resolver as the Python writers.
+# Anchor a relative source path before the caller can change directory.
+_broomva_paths_dir="$(CDPATH='' cd -P -- "$(_broomva_dirname "${BASH_SOURCE[0]}")" && pwd -P && printf '.')" || return 3
+_broomva_paths_dir=${_broomva_paths_dir%$'\n.'}
+
+# broomva_workspace_for [--governed] [--] [PATH] -> the writer's workspace (0)
+# or a refusal reason (1). Use the same resolver as the Python writers.
 broomva_workspace_for() {
-    local reader=${BASH_SOURCE[0]%/*}/../broomva_paths.py
-    command python3 -I "$reader" workspace-for "$@"
+    local reader=$_broomva_paths_dir/../broomva_paths.py opt=
+    if [ "${1:-}" = --governed ]; then opt=$1; shift; fi
+    if [ "${1:-}" = -- ]; then shift; fi
+    command python3 -I "$reader" workspace-for ${opt:+ "$opt"} -- "$@"
 }
 
 # broomva_repo_root [TARGET] -> the git top level of TARGET (else of
 # $CLAUDE_PROJECT_DIR; an empty TARGET is none); returns 1 outside a repo, and
-# when $HOME is that top level. Never the cwd.
+# when either home is that top level. Never the cwd.
 broomva_repo_root() {
-    local t=${1:-} top home rc
+    local t=${1:-} top rc
     [ -n "$t" ] || t=${CLAUDE_PROJECT_DIR:-}
     [ -n "$t" ] || return 1
     # Start from the nearest real folder: one about to be created does not exist yet,
     # and a symlinked one would take git out of the repo.
     if [ -L "$t" ] || [ ! -d "$t" ]; then t=$(_broomva_dirname "$t"); fi
     while { [ -L "$t" ] || [ ! -d "$t" ]; } && [ "$t" != "/" ] && [ "$t" != "." ]; do t=$(_broomva_dirname "$t"); done
-    top=$(_broomva_git -C "$t" rev-parse --show-toplevel 2>/dev/null); rc=$?
+    top=$(_broomva_git -C "$t" rev-parse --show-toplevel 2>/dev/null && printf '.'); rc=$?
+    top=${top%.}
+    top=${top%$'\n'}
     [ "$rc" -eq 127 ] && return 3  # git (or env) could not run: never read as "not a repo"
     [ "$rc" -eq 0 ] || return 1
     [ -n "$top" ] || return 1
-    home=$(_broomva_home) || return 2  # a bad HOME is a usage error, never "no repo"
-    # -ef: the same folder, whatever its case or links.
-    if [ "$top" -ef "$home" ]; then return 1; fi
+    _broomva_home >/dev/null || return 2  # an invalid HOME is distinct from an absent repo
+    if _broomva_is_home "$top"; then return 1; fi
     printf '%s\n' "$top"
 }
 

@@ -45,7 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const REGISTRY_SHA256: &str = "ca2dcb13c9994497c5ad821d62bee6ff4f9c970b5f6107237d934a859c06ec8a";
+pub const REGISTRY_SHA256: &str = "81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca";
 
 pub const REPO_DIR: &str = ".broomva";
 pub const REPO_LEGACY_DIR: &str = ".control";
@@ -451,7 +451,7 @@ fn expand(value: &str) -> Result<String> {
         return home();
     }
     if let Some(rest) = value.strip_prefix("~/") {
-        return Ok(join(&home()?, rest));
+        return Ok(join(&home()?, rest.trim_start_matches('/')));
     }
     if value.starts_with('~') {
         return Err(Error::Invalid(format!("~user paths are not supported: {value:?}")));
@@ -496,9 +496,10 @@ fn workspace_root_str() -> Result<String> {
         Some(r) => r,
         None => expand(WORKSPACE_DEFAULT)?,
     };
-    if same(&root, &home()?) {
+    let _ = home()?; // A malformed HOME is a usage error even with an explicit root.
+    if is_home(&root)? {
         return Err(Error::Invalid(format!(
-            "the workspace root cannot be $HOME: {root} (workspace.* would land in the machine root)"
+            "the workspace root cannot be a home directory: {root} (workspace.* would land in the machine root)"
         )));
     }
     Ok(root)
@@ -534,13 +535,34 @@ fn account_home() -> Result<Option<String>> {
     Ok(record.split(':').nth(field).filter(|s| !s.is_empty()).map(str::to_owned))
 }
 
-/// Find a physical workspace for a writer. Mirrors workspace_for in the Python reader.
-pub fn workspace_for(arg: Option<&Path>) -> Result<WorkspaceResolution> {
-    use WorkspaceResolution::{HomeExplicit, HomeImplicit, Workspace};
+/// Match the environment home and the password-database home by identity.
+fn is_home(path: &str) -> Result<bool> {
+    let env_home = env_str("HOME")?;
+    if env_home.as_deref().is_some_and(|h| h.starts_with('/') && same(path, h)) {
+        return Ok(true);
+    }
+    Ok(account_home()?.is_some_and(|h| h.starts_with('/') && same(path, &h)))
+}
 
-    let home = env_str("HOME")?.filter(|s| !s.is_empty());
-    let account = account_home()?;
-    let is_home = |path: &str| [&home, &account].into_iter().flatten().any(|h| samefile(path, h));
+fn workspace_candidate(root: String, governed: bool) -> Result<WorkspaceResolution> {
+    use WorkspaceResolution::{None, Workspace};
+
+    if !isdir(&root) || contained(&root).is_err() || (governed && !isdir(&join(&root, REPO_LEGACY_DIR))) {
+        return Ok(None);
+    }
+    for folder in [REPO_DIR, REPO_LEGACY_DIR] {
+        let control = join(&root, folder);
+        if isdir(&control) && (parent(&realpath(&control)?) != root || is_home(&control)?) {
+            return Ok(None);
+        }
+    }
+    Ok(Workspace(PathBuf::from(root)))
+}
+
+/// Find a physical workspace for a writer. Mirrors workspace_for in the Python reader.
+pub fn workspace_for(arg: Option<&Path>, governed: bool) -> Result<WorkspaceResolution> {
+    use WorkspaceResolution::{HomeExplicit, HomeImplicit};
+
     let mut explicit = arg.filter(|p| !p.as_os_str().is_empty()).map(path_str).transpose()?;
     if explicit.is_none() {
         for key in WORKSPACE_ENV {
@@ -551,22 +573,21 @@ pub fn workspace_for(arg: Option<&Path>) -> Result<WorkspaceResolution> {
         }
     }
     if let Some(path) = explicit {
-        let root = realpath(&path)?;
-        if is_home(&root) {
+        let root = realpath(&expand(&path)?)?;
+        if is_home(&root)? {
             return Ok(HomeExplicit);
         }
-        return Ok(if isdir(&root) { Workspace(PathBuf::from(root)) } else { WorkspaceResolution::None });
+        return workspace_candidate(root, governed);
     }
 
     let cwd = path_str(&std::env::current_dir().map_err(|e| io_err("cwd", e))?)?;
-    if is_home(&cwd) {
+    if is_home(&cwd)? {
         return Ok(HomeImplicit);
     }
     match git_toplevel(&cwd) {
-        Ok(Some(top)) if is_home(&top) => Ok(HomeImplicit),
-        Ok(Some(top)) if isdir(&top) => Ok(Workspace(PathBuf::from(top))),
-        Ok(None) | Err(Error::TreeRead(_)) if isdir(&join(&cwd, REPO_LEGACY_DIR)) => Ok(Workspace(PathBuf::from(cwd))),
-        Ok(_) | Err(Error::TreeRead(_)) => Ok(WorkspaceResolution::None),
+        Ok(Some(top)) if is_home(&top)? => Ok(HomeImplicit),
+        Ok(Some(top)) => workspace_candidate(top, governed),
+        Ok(None) | Err(Error::TreeRead(_)) => workspace_candidate(cwd, true),
         Err(e) => Err(e),
     }
 }
@@ -783,8 +804,9 @@ fn toplevel(target: &str) -> Result<Option<String>> {
         dir = parent(&dir);
     }
     let Some(top) = git_toplevel(&dir)? else { return Ok(None) };
-    if samefile(&top, &home()?) {
-        return Ok(None); // a git repo at $HOME would make the repo and machine scopes coincide
+    let _ = home()?; // Keep an invalid HOME distinct from an absent repo.
+    if is_home(&top)? {
+        return Ok(None); // a git repo at either home would overlap personal state
     }
     Ok(Some(top))
 }

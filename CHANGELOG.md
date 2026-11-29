@@ -11,6 +11,9 @@
 - Governed directories outside git still work. A session elsewhere skips the
   workspace hooks. The sensors report refused workspaces in JSON, and the ship
   sensor can still run fixtures and read-only measurements without a workspace.
+- Route the bridge, promotion audit, budget trend, and other workspace writers
+  through the registry. Reject symlinked control directories, check both homes in
+  every root resolver, and align governed discovery across Python, Bash, and Rust.
 
 ## 0.52.5 — 2026-11-29
 

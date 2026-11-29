@@ -46,7 +46,7 @@ fn call(op: &str, raw: &[String]) -> bp::Result<Answer> {
         "state_dir" => Answer::Path(bp::state_dir(path(0))?),
         "machine_root" => Answer::Path(bp::machine_root()?),
         "workspace_root" => Answer::Path(bp::workspace_root()?),
-        "workspace_for" => match bp::workspace_for(opt_path(0))? {
+        "workspace_for" => match bp::workspace_for(opt_path(0), arg(1) == "True")? {
             bp::WorkspaceResolution::Workspace(path) => Answer::Path(path),
             bp::WorkspaceResolution::None => Answer::Str("none".into()),
             bp::WorkspaceResolution::HomeImplicit => Answer::Str("home-implicit".into()),

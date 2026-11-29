@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import runpy
 import shutil
 import sys
 from pathlib import Path
@@ -244,14 +245,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("contract", choices=(*CONTRACTS, "install", "doctor"))
     ap.add_argument("record", nargs="?", help="JSON path, or - for stdin")
-    ap.add_argument("--workspace", type=Path, default=Path.cwd())
+    ap.add_argument("--workspace", type=Path)
     args = ap.parse_args()
     try:
         if args.contract == "install":
-            print(json.dumps(install(args.workspace)))
+            paths = runpy.run_path(str(ROOT / "scripts" / "broomva_paths.py"))
+            workspace, reason = paths["workspace_for"](args.workspace or Path("."))
+            if workspace is None:
+                ap.error(f"workspace refused ({reason})")
+            print(json.dumps(install(workspace)))
             return 0
         if args.contract == "doctor":
-            print(json.dumps(doctor(args.workspace)))
+            print(json.dumps(doctor(args.workspace or Path.cwd())))
             return 0
         if args.record is None:
             ap.error("a record path or - is required")

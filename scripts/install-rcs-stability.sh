@@ -18,13 +18,13 @@
 
 set -uo pipefail
 
-WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+WORKSPACE_ARG="${BROOMVA_WORKSPACE:-.}"
 FORCE=0
 DRY_RUN=0
 
 for arg in "$@"; do
     case "$arg" in
-        --workspace=*) WORKSPACE="${arg#*=}" ;;
+        --workspace=*) WORKSPACE_ARG="${arg#*=}" ;;
         --force)       FORCE=1 ;;
         --dry-run)     DRY_RUN=1 ;;
         --help|-h)
@@ -38,7 +38,10 @@ for arg in "$@"; do
     esac
 done
 
-BSTACK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BSTACK_REPO="$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd -P)"
+source "$BSTACK_REPO/scripts/lib/broomva-paths.sh" || exit 2
+WORKSPACE="$(broomva_workspace_for -- "$WORKSPACE_ARG" && printf '.')" || { echo "install-rcs-stability: workspace refused ($WORKSPACE)" >&2; exit 2; }
+WORKSPACE=${WORKSPACE%$'\n.'}
 
 # BRO-1929: skip the loop-sensor (leverage-sensor) Stop hook when the
 # bstack@skills-dir plugin is enabled host-scope — hand-wiring alongside it races
@@ -63,11 +66,10 @@ if [ ! -f "$INSTALL_L3" ]; then
     echo "install-rcs-stability: install-l3-stability.sh not found — cannot wire L3" >&2
     exit 2
 fi
-L3_FLAGS="--workspace=$WORKSPACE"
-[ "$FORCE" = "1" ] && L3_FLAGS="$L3_FLAGS --force"
-[ "$DRY_RUN" = "1" ] && L3_FLAGS="$L3_FLAGS --dry-run"
-# shellcheck disable=SC2086
-bash "$INSTALL_L3" $L3_FLAGS
+L3_FLAGS=("--workspace=$WORKSPACE")
+[ "$FORCE" = "1" ] && L3_FLAGS+=(--force)
+[ "$DRY_RUN" = "1" ] && L3_FLAGS+=(--dry-run)
+bash "$INSTALL_L3" "${L3_FLAGS[@]}"
 
 echo ""
 echo "─── L0 + L1 audit hooks ───"

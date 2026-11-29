@@ -12,12 +12,16 @@
 set -e
 
 # ── Resolve target workspace ──────────────────────────────────────────────────
-TARGET="${1:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$HOME/broomva")}"
-
-if [ ! -d "$TARGET" ]; then
-  echo "[error] Target directory not found: $TARGET"
-  exit 1
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 1
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 1
+if ! TARGET="$(broomva_workspace_for -- "${1:-}" && printf '.')"; then
+    if [ "$TARGET" != none ] || [ -n "${1:-}" ] ||
+       ! TARGET="$(broomva_workspace_for -- \~/broomva && printf '.')"; then
+        echo "bstack postinstall: workspace refused ($TARGET)" >&2
+        exit 1
+    fi
 fi
+TARGET=${TARGET%$'\n.'}
 
 echo "========================================="
 echo "  bstack postinstall — wiring control harness"
@@ -136,9 +140,11 @@ echo "  [ok] No secrets staged"
 
 # Conversation bridge auto-index
 if git diff --cached --name-only | grep -q '^docs/conversations/' 2>/dev/null; then
-  if [ -f "$REPO/scripts/conversation-history.py" ] && command -v python3 >/dev/null 2>&1; then
+  if [ -f "$REPO/scripts/conversation-history.py" ] && command -v python3 >/dev/null 2>&1 &&
+     workspace="$(python3 -I "$REPO/scripts/broomva_paths.py" workspace-for -- "$REPO" && printf '.')"; then
+    workspace=${workspace%$'\n.'}
     echo "  [info] Regenerating conversation index..."
-    (cd "$REPO" && python3 -I scripts/conversation-history.py 2>/dev/null) || true
+    (cd "$workspace" && python3 -I scripts/conversation-history.py 2>/dev/null) || true
     git add docs/conversations/Conversations.md 2>/dev/null || true
   fi
 fi
@@ -249,10 +255,11 @@ fi
 # which entry point last touched it. Two writers of one file is the same
 # two-sources-that-disagree failure this repo refuses everywhere else; the fix
 # is to have one writer, not two that are kept in sync by hand.
+mkdir -p "$TARGET/scripts"
+[ -f "$TARGET/scripts/broomva_paths.py" ] || cp "$SELF_DIR/broomva_paths.py" "$TARGET/scripts/"
 if [ ! -f "$TARGET/scripts/conversation-bridge-hook.sh" ]; then
-  _canonical="$(cd "$(dirname "$0")" && pwd)/conversation-bridge-hook.sh"
+  _canonical="$SELF_DIR/conversation-bridge-hook.sh"
   if [ -f "$_canonical" ]; then
-    mkdir -p "$TARGET/scripts"
     cp "$_canonical" "$TARGET/scripts/conversation-bridge-hook.sh"
     chmod +x "$TARGET/scripts/conversation-bridge-hook.sh"
     echo "  [create] scripts/conversation-bridge-hook.sh (copied from bstack)"

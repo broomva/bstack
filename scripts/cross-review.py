@@ -41,6 +41,7 @@ import base64
 import importlib.util
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -468,14 +469,16 @@ def main() -> int:
     parser.add_argument("--quiet", action="store_true", help="Suppress progress logs")
     args = parser.parse_args()
 
-    bundle = build_bundle(args.repo, args.pr, quiet=args.quiet)
+    if args.out:
+        out_path = Path(args.out)
+    else:
+        paths = runpy.run_path(str(Path(__file__).resolve().with_name("broomva_paths.py")))
+        workspace, reason = paths["workspace_for"](Path("."))
+        if workspace is None:
+            parser.error(f"workspace refused ({reason}); use --out to specify a review artifact path")
+        out_path = workspace / ".bstack-cross-review" / f"{args.pr}.json"
 
-    out_path = (
-        Path(args.out)
-        if args.out
-        else Path.cwd() / ".bstack-cross-review" / f"{args.pr}.json"
-    )
-    out_path.parent.mkdir(parents=True, exist_ok=True)
+    bundle = build_bundle(args.repo, args.pr, quiet=args.quiet)
 
     if args.dry_run:
         plan = {
@@ -493,6 +496,7 @@ def main() -> int:
         print()
         return 0
 
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     if args.no_codex:
         out_path.write_text(json.dumps(bundle, indent=2))
         log(f"bundle written to {out_path}", quiet=args.quiet)

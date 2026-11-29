@@ -37,19 +37,19 @@
 # Exit codes:
 #   0 — all layers stable
 #   1 — at least one layer flagged unstable (observed metric violated budget)
-#   2 — parameters config not found
+#   2 — parameters config not found or trend workspace refused
 #   3 — python3 / tomllib unavailable
 
 set -uo pipefail
 
-WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+WORKSPACE_ARG=""
 FORMAT="json"
 TREND=0
-BSTACK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BSTACK_REPO="$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd -P)"
 
 for arg in "$@"; do
     case "$arg" in
-        --workspace=*) WORKSPACE="${arg#*=}" ;;
+        --workspace=*) WORKSPACE_ARG="${arg#*=}" ;;
         --human)       FORMAT="human" ;;
         --json)        FORMAT="json" ;;
         --trend)       TREND=1 ;;
@@ -59,6 +59,14 @@ for arg in "$@"; do
             ;;
     esac
 done
+
+# Only trend mode writes workspace state.
+WORKSPACE="${WORKSPACE_ARG:-${BROOMVA_WORKSPACE:-$PWD}}"
+if [ "$TREND" = 1 ]; then
+    source "$BSTACK_REPO/scripts/lib/broomva-paths.sh" || exit 3
+    WORKSPACE="$(broomva_workspace_for -- "$WORKSPACE_ARG" && printf '.')" || { echo "compute-budget-status: cannot store trend ($WORKSPACE)" >&2; exit 2; }
+    WORKSPACE=${WORKSPACE%$'\n.'}
+fi
 
 # Locate parameters config
 CONFIG=""

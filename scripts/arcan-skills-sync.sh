@@ -10,11 +10,15 @@
 
 set -e
 
-ARCAN_DIR="${1:-.arcan}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)"
+source "$SELF_DIR/lib/broomva-paths.sh"
+PROJECT="$(broomva_workspace_for -- . && printf '.')" || { echo "arcan-skills-sync: workspace refused ($PROJECT)" >&2; exit 2; }
+PROJECT=${PROJECT%$'\n.'}
+ARCAN_DIR="${1:-$PROJECT/.arcan}"
 ARCAN_SKILLS="${ARCAN_DIR}/skills"
 
 # Source directories (project-local first, then global)
-PROJECT_AGENTS="$(pwd)/.agents/skills"
+PROJECT_AGENTS="$PROJECT/.agents/skills"
 GLOBAL_AGENTS="${HOME}/.agents/skills"
 
 mkdir -p "$ARCAN_SKILLS"
