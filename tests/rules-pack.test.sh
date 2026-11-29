@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=162
+EXPECTED_ASSERTIONS=163
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -872,7 +872,11 @@ is "a bad argument is reported as one, whatever the workspace" test "$RC" -eq 2 
 # An exit 2 with a registry in place is the skill's own report; the bootstrap hint is not added.
 printf '# --pack; correct.py status\nimport sys\nsys.stderr.write("bad registry\\n")\nraise SystemExit(2)\n' >"$TMP/exit2.py"
 run_in "$OBSERVED" env BSTACK_CORRECT="$TMP/exit2.py" bash "$CLI" rules
-is "an exit 2 beside a registry gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -c 'bad registry' "$OUT")" = 1 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
+is "an exit 2 beside a registry is named, without the bootstrap hint" test "$RC" -eq 2 -a "$(grep -c 'bad registry' "$OUT")" = 1 -a "$(grep -cF 'the correct skill exited 2.' "$OUT")" = 1 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
+# A folder at the registry's name is not a missing registry: no bootstrap hint.
+mkdir -p "$TMP/dir-registry/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && git -C "$TMP/dir-registry" init -q
+RC=0; ( cd "$TMP/dir-registry" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
+is "a folder at the registry's name gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
 
 # A skill that exits with a status it does not explain is named on stderr.
 printf '# --pack; correct.py status\nraise SystemExit(77)\n' >"$TMP/silent77.py"

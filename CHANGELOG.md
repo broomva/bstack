@@ -120,11 +120,12 @@ hooks.
   writes only into the workspace `BROOMVA_WORKSPACE` names and refuses without one. A
   `BSTACK_CORRECT` holding a newline is refused; the caller's `GIT_DIR`/`GIT_WORK_TREE`
   are cleared for the script and the skill; doctor reads a named workspace as given and
-  captures its resolver's answer exactly. A skill exit status the skill does not explain
-  (other than 0 to 3) is named on stderr; a missing registry points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
+  captures its resolver's answer exactly. Any skill exit status other than 0 and 3 is named
+  on stderr, and an exit 2 with nothing at the registry's name points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
   user's environment; the text check that picks it tells an old copy from a new one and is
-  not a trust check. Run from a subdirectory or a linked worktree, `bstack rules` looks
-  where doctor looks, as on 0.54.0 (BRO-4267).
+  not a trust check. From a subdirectory, `bstack rules` reads that subdirectory, while
+  doctor audits the workspace its resolver finds; discovery from subdirectories, linked
+  worktrees and `.broomva/`-only workspaces is BRO-4267.
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
   directories, with git reading no outside configuration and every `BSTACK_*` variable of
   the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The

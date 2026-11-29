@@ -144,11 +144,12 @@ if [ "$mode" != check ]; then
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
-# has_registry: a registry file is in either governance folder (names from the path registry).
+# has_registry: something is at a registry's name in either governance folder (a file, a folder
+# or a link; the skill says what is wrong with it). Names from the path registry.
 has_registry() {
     local dir
     for dir in $(. "$SCRIPT_DIR/lib/broomva-paths.sh" && printf '%s %s' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR"); do
-        [ -f "$WORKSPACE/$dir/rules.yaml" ] && return 0
+        { [ -e "$WORKSPACE/$dir/rules.yaml" ] || [ -L "$WORKSPACE/$dir/rules.yaml" ]; } && return 0
     done
     return 1
 }
@@ -156,7 +157,10 @@ rc=0
 python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
 case "$rc" in
     0|3) ;;  # the skill's own report says what happened
-    2) [ "$mode" = init ] || has_registry || echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2 ;;
-    *) echo "rules-registry: the correct skill exited $rc." >&2 ;;
+    *)
+        echo "rules-registry: the correct skill exited $rc." >&2
+        if [ "$rc" = 2 ] && [ "$mode" != init ] && ! has_registry; then
+            echo "bstack rules: a registry is written by bstack bootstrap <workspace>." >&2
+        fi ;;
 esac
 exit "$rc"
