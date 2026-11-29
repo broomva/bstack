@@ -2262,7 +2262,7 @@ EOF_RULES_DIRS
     if [ -n "$_rules_found" ]; then
         echo "  [info] rule registry present at $_rules_found; \`bstack rules status\`, run in $WORKSPACE, compares it with bstack's pack"
     else
-        echo "  [info] no rule registry; \`bstack bootstrap\` writes one"
+        echo "  [info] no rule registry in $WORKSPACE; \`bstack bootstrap\` with that path writes one"
     fi
 fi
 

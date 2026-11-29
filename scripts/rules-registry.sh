@@ -53,6 +53,8 @@ select_workspace() {
     fi
     case "$meant" in
         *$'\n'*|'~'*) refuse "$how holds a newline or begins with ~; name the workspace by its absolute path." ;;
+        /*) ;;
+        *) meant="./$meant" ;;  # a relative name is a directory here: `cd -` would mean OLDPWD
     esac
     WORKSPACE="$(cd -P -- "$meant" 2>/dev/null && pwd -P && printf .)" || WORKSPACE=""
     WORKSPACE="${WORKSPACE%.}"; WORKSPACE="${WORKSPACE%$'\n'}"
@@ -88,6 +90,9 @@ find_skill() {
     if [ -n "${BSTACK_CORRECT:-}" ]; then
         # A named copy is the only one considered: never a reason to fall back to another.
         candidate="$BSTACK_CORRECT"
+        # A relative name is read as a file under the current directory: a lone `-` is stdin
+        # to grep and to python.
+        case "$candidate" in /*) ;; *) candidate="./$candidate" ;; esac
         [ -f "$candidate" ] && [ -r "$candidate" ] && supports_mode "$candidate" || return 1
         correct="$candidate"
         return 0

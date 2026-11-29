@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=158
+EXPECTED_ASSERTIONS=161
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -725,7 +725,7 @@ is "status without a registry exits 2 and points at bootstrap" test "$RC" -eq 2 
 run_in "$BARE" bash "$CLI" rules
 is "bare bstack rules forwards exit 2" test "$RC" -eq 2
 run_in "$BARE" bash "$CLI" doctor
-is "doctor exits 0 and says there is no registry, pointing at bootstrap" test "$RC" -eq 0 -a "$(grep -cF '[info] no rule registry; `bstack bootstrap` writes one' "$OUT")" = 1
+is "doctor exits 0 and says there is no registry, pointing at bootstrap" test "$RC" -eq 0 -a "$(grep -cF "[info] no rule registry in $BARE; \`bstack bootstrap\` with that path writes one" "$OUT")" = 1
 
 # same_summary <workspace> [VAR=value ...]: doctor's summary line is the one --quiet prints,
 # so §34 changed no total.
@@ -849,6 +849,18 @@ mkdir -p "$TMP/tilde-cwd/~/tgt"
 env HOME="$TILDE_HOME" bash "$REPO/bin/bstack-config" set workspace '~/tgt' >/dev/null 2>&1 || exit 1
 RC=0; ( cd "$TMP/tilde-cwd" && env -u BROOMVA_WORKSPACE HOME="$TILDE_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "a configured workspace beginning with ~ is not read; the current directory is" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $TMP/tilde-cwd/" "$OUT")" = 1
+
+# A skill file or a workspace folder named `-` is read as that file or folder, not as stdin or
+# the previous directory; and the public command works under a caller's CDPATH.
+mkdir -p "$TMP/dashname/-"
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("root=" + repr(sys.argv[sys.argv.index("--root") + 1]))\n' >"$TMP/root-dash.py"
+mkdir -p "$TMP/dashskill" && printf '# --pack; correct.py status\nprint("named skill ran")\n' >"$TMP/dashskill/-"
+RC=0; ( cd "$TMP/dashskill" && env HOME="$HOME_PLAIN" BSTACK_CORRECT=- BROOMVA_WORKSPACE="$BARE" bash "$CLI" rules status ) <<<'# --pack' >"$OUT" 2>&1 || RC=$?
+is "a skill file named - is run, not stdin" test "$RC" -eq 0 -a "$(grep -cx 'named skill ran' "$OUT")" = 1
+RC=0; ( cd "$TMP/dashname" && env OLDPWD="$OTHER" HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-dash.py" BROOMVA_WORKSPACE=- bash "$CLI" rules status ) >"$OUT" 2>&1 || RC=$?
+is "a workspace folder named - is that folder, not the previous directory" test "$RC" -eq 0 -a "$(grep -cxF "root='$TMP/dashname/-'" "$OUT")" = 1
+RC=0; ( cd "$REPO" && env CDPATH=. HOME="$HOME_PLAIN" BSTACK_CORRECT="$TMP/root-dash.py" BROOMVA_WORKSPACE="$BARE" bash bin/bstack rules status ) >"$OUT" 2>&1 || RC=$?
+is "bstack rules runs under a caller's CDPATH" test "$RC" -eq 0 -a "$(grep -cxF "root='$BARE'" "$OUT")" = 1
 
 # A bad argument is named as one, before the workspace is looked at.
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$TMP/no-such-dir" bash "$SCRIPT" bogus ) >"$OUT" 2>&1 || RC=$?

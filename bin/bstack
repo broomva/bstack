@@ -10,6 +10,9 @@
 #   bstack --help | -h | help
 #   bstack --version | -V | version
 set -euo pipefail
+# With CDPATH set, `cd` prints the directory it chose and the install directory below would
+# be read as two paths.
+unset CDPATH
 
 BSTACK_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPTS_DIR="$BSTACK_DIR/scripts"

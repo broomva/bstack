@@ -94,7 +94,7 @@ hooks.
     (BRO-4184; it predates this version, and nothing reported it before).
   - A replay runs the workspace's hooks, and the skill's starter hook leaves
     `scripts/__pycache__` in the workspace (BRO-4185).
-  - `scripts/rules-registry.sh` is safe under a caller's `CDPATH`. `scripts/bootstrap.sh` and
+  - `bin/bstack` and `scripts/rules-registry.sh` are safe under a caller's `CDPATH`. `scripts/bootstrap.sh` and
     other bstack scripts, called by a relative path with `CDPATH` set, are not (BRO-4204; it
     predates this version).
   - The skill is looked for in `~/.claude/skills/correct` and `~/.agents/skills/correct`. A
