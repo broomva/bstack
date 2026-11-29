@@ -187,7 +187,7 @@ ms = sorted({b.get("matcher","") for b in d.get("hooks", {}).get("PreToolUse", [
 print(" ".join(ms))
 PYX
 }
-# 8. preferred path preserves all 4 matchers (MultiEdit since 0.53.0: the hook handled the
+# 8. preferred path preserves all 4 matchers (MultiEdit since 0.54.0: the hook handled the
 #    tool and no block sent it there; references/rules-pack.yaml proves each one)
 if [ "$(control_gate_matchers "$S5")" = "Bash Edit MultiEdit Write" ]; then
     assert_pass "bootstrap(preferred): control-gate wired under all 4 matchers (Bash/Edit/MultiEdit/Write)"

@@ -36,7 +36,7 @@ skills:
     category: safety
     primitive: P16
     required: true
-    introduced_in: 0.53.0
+    introduced_in: 0.54.0
     description: "Corrections become checks. Keeps the rule registry and replays it: bootstrap calls it to prove the hooks bstack installs (references/rules-pack.yaml)"
 
   - name: dogfood

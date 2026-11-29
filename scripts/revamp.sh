@@ -8,8 +8,16 @@
 
 set -e
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-TARGET="${1:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$HOME/broomva")}"
+SCRIPT_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 1
+source "$SCRIPT_DIR/lib/broomva-paths.sh" || exit 1
+if ! TARGET="$(broomva_workspace_for -- "${1:-}" && printf '.')"; then
+    if [ "$TARGET" != none ] || [ -n "${1:-}" ] ||
+       ! TARGET="$(broomva_workspace_for -- \~/broomva && printf '.')"; then
+        echo "bstack revamp: workspace refused ($TARGET)" >&2
+        exit 1
+    fi
+fi
+TARGET=${TARGET%$'\n.'}
 
 echo "========================================="
 echo "  bstack revamp — full reconfiguration"

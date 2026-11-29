@@ -37,6 +37,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, Metadata};
 use std::io::{self, Read};
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -365,7 +366,7 @@ fn expand(value: &str) -> Result<String> {
         return home();
     }
     if let Some(rest) = value.strip_prefix("~/") {
-        return Ok(join(&home()?, rest));
+        return Ok(join(&home()?, rest.trim_start_matches('/')));
     }
     if value.starts_with('~') {
         return Err(Error::Invalid(format!("~user paths are not supported: {value:?}")));
@@ -410,12 +411,100 @@ fn workspace_root_str() -> Result<String> {
         Some(r) => r,
         None => expand(WORKSPACE_DEFAULT)?,
     };
-    if same(&root, &home()?) {
+    let _ = home()?; // A malformed HOME is a usage error even with an explicit root.
+    if is_home(&root)? {
         return Err(Error::Invalid(format!(
-            "the workspace root cannot be $HOME: {root} (workspace.* would land in the machine root)"
+            "the workspace root cannot be a home directory: {root} (workspace.* would land in the machine root)"
         )));
     }
     Ok(root)
+}
+
+/// Writer discovery result. Each refusal is also a reason in the Python and shell readers.
+#[derive(Debug, PartialEq, Eq)]
+pub enum WorkspaceResolution {
+    Workspace(PathBuf),
+    None,
+    HomeImplicit,
+    HomeExplicit,
+}
+
+fn account_home() -> Result<Option<String>> {
+    let id = "/usr/bin/id";
+    let uid = Command::new(id).arg("-ru").output().map_err(|e| io_err(id, e))?;
+    if !uid.status.success() {
+        return Err(Error::Invalid("id could not resolve the real account ID".into()));
+    }
+    let uid = utf8(std::ffi::OsString::from_vec(uid.stdout), "account ID")?;
+    let (program, query, field) = if cfg!(target_os = "macos") {
+        (id, "-P", 8) // BSD master.passwd format
+    } else {
+        ("/usr/bin/getent", "passwd", 5)
+    };
+    let out =
+        Command::new(program).args([query, uid.trim_end_matches('\n')]).output().map_err(|e| io_err(program, e))?;
+    if !out.status.success() {
+        return Ok(None);
+    }
+    let record = utf8(std::ffi::OsString::from_vec(out.stdout), "password record")?;
+    Ok(record.split(':').nth(field).filter(|s| !s.is_empty()).map(str::to_owned))
+}
+
+/// Match the environment home and the password-database home by identity.
+fn is_home(path: &str) -> Result<bool> {
+    let env_home = env_str("HOME")?;
+    if env_home.as_deref().is_some_and(|h| h.starts_with('/') && same(path, h)) {
+        return Ok(true);
+    }
+    Ok(account_home()?.is_some_and(|h| h.starts_with('/') && same(path, &h)))
+}
+
+fn workspace_candidate(root: String, governed: bool) -> Result<WorkspaceResolution> {
+    use WorkspaceResolution::{None, Workspace};
+
+    if !isdir(&root) || contained(&root).is_err() || (governed && !isdir(&join(&root, REPO_LEGACY_DIR))) {
+        return Ok(None);
+    }
+    for folder in [REPO_DIR, REPO_LEGACY_DIR] {
+        let control = join(&root, folder);
+        if isdir(&control) && (parent(&realpath(&control)?) != root || is_home(&control)?) {
+            return Ok(None);
+        }
+    }
+    Ok(Workspace(PathBuf::from(root)))
+}
+
+/// Find a physical workspace for a writer. Mirrors workspace_for in the Python reader.
+pub fn workspace_for(arg: Option<&Path>, governed: bool) -> Result<WorkspaceResolution> {
+    use WorkspaceResolution::{HomeExplicit, HomeImplicit};
+
+    let mut explicit = arg.filter(|p| !p.as_os_str().is_empty()).map(path_str).transpose()?;
+    if explicit.is_none() {
+        for key in WORKSPACE_ENV {
+            explicit = env_str(key)?.filter(|s| !s.is_empty());
+            if explicit.is_some() {
+                break;
+            }
+        }
+    }
+    if let Some(path) = explicit {
+        let root = realpath(&expand(&path)?)?;
+        if is_home(&root)? {
+            return Ok(HomeExplicit);
+        }
+        return workspace_candidate(root, governed);
+    }
+
+    let cwd = path_str(&std::env::current_dir().map_err(|e| io_err("cwd", e))?)?;
+    if is_home(&cwd)? {
+        return Ok(HomeImplicit);
+    }
+    match git_toplevel(&cwd) {
+        Ok(Some(top)) if is_home(&top)? => Ok(HomeImplicit),
+        Ok(Some(top)) => workspace_candidate(top, governed),
+        Ok(None) | Err(Error::TreeRead(_)) => workspace_candidate(cwd, true),
+        Err(e) => Err(e),
+    }
 }
 
 // --- git ---
@@ -629,7 +718,16 @@ fn toplevel(target: &str) -> Result<Option<String>> {
     while (islink(&dir) || !isdir(&dir)) && dir != parent(&dir) {
         dir = parent(&dir);
     }
-    let out = match git(&["-C", &dir, "rev-parse", "--show-toplevel"]) {
+    let Some(top) = git_toplevel(&dir)? else { return Ok(None) };
+    let _ = home()?; // Keep an invalid HOME distinct from an absent repo.
+    if is_home(&top)? {
+        return Ok(None); // a git repo at either home would overlap personal state
+    }
+    Ok(Some(top))
+}
+
+fn git_toplevel(dir: &str) -> Result<Option<String>> {
+    let out = match git(&["-C", dir, "rev-parse", "--show-toplevel"]) {
         Ok(o) => o,
         Err(GitError::Run(m)) => return Err(Error::TreeRead(format!("git could not run: {m}"))),
         Err(GitError::Invalid) => {
@@ -641,11 +739,7 @@ fn toplevel(target: &str) -> Result<Option<String>> {
     if out.code != Some(0) || printed.is_empty() {
         return Ok(None);
     }
-    let top = pl(printed);
-    if samefile(&top, &home()?) {
-        return Ok(None); // a git repo at $HOME would make the repo and machine scopes coincide
-    }
-    Ok(Some(top))
+    Ok(Some(pl(printed)))
 }
 
 /// The repo a tool operates on: the git top level of `target`, else of

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.53.0 — 2026-11-28
+## 0.54.0 — 2026-11-29
 
 ### feat(bootstrap): bootstrap ends with a rule registry that replays the control gate it wired (BRO-4147)
 
@@ -40,8 +40,8 @@ hooks.
   `main` and `master`. A workspace that gets its registry from this phase has that hook
   from then on. The skill says so when the hook is written, before the replay, and
   bootstrap shows it at once.
-- **Upgrading a workspace bootstrapped before 0.53.0.** The rule runner reads the policy
-  file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.53.0 has
+- **Upgrading a workspace bootstrapped before 0.54.0.** The rule runner reads the policy
+  file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.54.0 has
   none. bstack does not edit the policy file, and this note prescribes no edit: what belongs
   in the list is the policy's own gates that carry a `pattern:`, and only its owner knows
   them. Until the policy file declares the list, the replay says it cannot read the hard
@@ -107,12 +107,27 @@ hooks.
   starter hook's `scripts/__pycache__`. Removing any one of the nine patterns makes exactly
   one row of the registry fail, the one that replays it, and each rule must quote exactly
   the patterns its row replays. An allow-all gate fails all five
-  of the pack's hook rows. Also covered: a policy file from before 0.53.0, before and after
+  of the pack's hook rows. Also covered: a policy file from before 0.54.0, before and after
   it declares its hard gates; a policy in each governance folder; a registry that differs
   from the pack; a skill that is missing, too old, crashes, or is still running when its
   first line must already be on the terminal, or ends with 127 itself; no `python3`; no
   `HOME`; `CDPATH` set. The number of assertions is asserted.
   `tests/plugin-preference.test.sh` now expects the gate under four matchers.
+
+## 0.53.0 — 2026-11-29
+
+### fix(paths): exclude home directories from workspace discovery (BRO-4253)
+
+- The path registry resolves the workspace for the leverage sensors, the plugin
+  hook guard, the SessionStart wakeup and the L3 audit hook. It refuses the
+  environment and account homes by filesystem identity, including symlinks,
+  case aliases and dotfiles repositories.
+- Governed directories outside git still work. A session elsewhere skips the
+  workspace hooks. The sensors report refused workspaces in JSON, and the ship
+  sensor can still run fixtures and read-only measurements without a workspace.
+- Route the bridge, promotion audit, budget trend, and other workspace writers
+  through the registry. Reject symlinked control directories, check both homes in
+  every root resolver, and align governed discovery across Python, Bash, and Rust.
 
 ## 0.52.5 — 2026-11-29
 

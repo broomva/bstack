@@ -16,6 +16,7 @@ import inspect
 import re
 import hashlib
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -1259,6 +1260,109 @@ class Round6(Tmp):
                 bp.repo_root(repo)
 
 
+class WorkspaceDiscovery(Tmp):
+    def test_workspace_for_governed_and_ungoverned_replay(self) -> None:
+        repo = make_repo(self.tmp / "repo ")
+        home = make_repo(self.tmp / "home")
+        nested = home / "dotfiles"
+        nested.mkdir()
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        governed = self.tmp / "governed"
+        (governed / bp.REPO_LEGACY_DIR).mkdir(parents=True)
+        (governed / "link").symlink_to(nested)
+        env = {**dict.fromkeys(bp.WORKSPACE_ENV, ""), "HOME": str(home),
+               "GIT_CEILING_DIRECTORIES": str(self.tmp)}
+        here = Path.cwd()
+        self.addCleanup(os.chdir, here)
+        with mock.patch.dict(os.environ, env):
+            os.chdir(repo)
+            self.assertEqual(bp.workspace_for(), (repo, None))
+            self.assertEqual(bp.workspace_for(governed=True), (None, "none"))
+            self.assertEqual(bp.workspace_for(plain), (plain, None))
+            self.assertEqual(bp.workspace_for(plain, governed=True), (None, "none"))
+            self.assertEqual(bp.workspace_for(governed, governed=True), (governed, None))
+            os.chdir(plain)
+            self.assertEqual(bp.workspace_for(), (None, "none"))
+            os.chdir(governed)
+            self.assertEqual(bp.workspace_for(), (governed, None))
+            self.assertEqual(bp.workspace_for(governed=True), (governed, None))
+            self.assertEqual(bp.workspace_for("link/.."), (None, "home-explicit"))
+            self.assertEqual(bp.workspace_for(pwd.getpwuid(os.getuid()).pw_dir), (None, "home-explicit"))
+            os.chdir(home)
+            self.assertEqual(bp.workspace_for(governed=True), (None, "home-implicit"))
+            os.chdir(nested)
+            self.assertEqual(bp.workspace_for(), (None, "home-implicit"))
+
+    def test_workspace_for_rejects_symlinked_controls_in_all_readers(self) -> None:
+        home = self.tmp / "home"
+        legacy = home / bp.REPO_LEGACY_DIR
+        legacy.mkdir(parents=True)
+        env = {"HOME": str(home)}
+        for folder in (bp.REPO_DIR, bp.REPO_LEGACY_DIR):
+            for target in (home, legacy, self.tmp):
+                with self.subTest(folder=folder, target=target), mock.patch.dict(os.environ, env):
+                    root = self.tmp / f"{folder}-{target.name}"
+                    root.mkdir()
+                    (root / folder).symlink_to(target)
+                    if folder == bp.REPO_DIR:
+                        (root / bp.REPO_LEGACY_DIR).mkdir()
+                    for governed in (False, True):
+                        self.assertEqual(bp.workspace_for(root, governed=governed), (None, "none"))
+                        flag = "--governed" if governed else ""
+                        shell = sh(f'broomva_workspace_for {flag} -- "{root}"', env)
+                        self.assertEqual((shell.returncode, shell.stdout), (1, "none\n"))
+
+    def test_workspace_for_requires_real_control_even_when_symlink_stays_inside(self) -> None:
+        root = self.tmp / "workspace"
+        target = root / "ordinary-directory"
+        target.mkdir(parents=True)
+        (root / bp.REPO_LEGACY_DIR).symlink_to(target)
+        self.assertEqual(bp.workspace_for(root, governed=True), (None, "none"))
+
+    def test_workspace_for_expands_configured_tilde(self) -> None:
+        home = self.tmp / "home"
+        workspace = home / "workspace"
+        workspace.mkdir(parents=True)
+        for value, expected in (("~", (None, "home-explicit")), ("~/workspace", (workspace, None))):
+            env = {"HOME": str(home), "BROOMVA_WORKSPACE": value}
+            with self.subTest(value=value), mock.patch.dict(os.environ, env):
+                self.assertEqual(bp.workspace_for(), expected)
+                shell = sh("broomva_workspace_for", env)
+                path, reason = expected
+                self.assertEqual((shell.returncode, shell.stdout),
+                                 (0 if path else 1, f"{path if path else reason}\n"))
+                if path:
+                    self.assertEqual(bp.workspace_root(), path)
+
+    def test_account_home_is_not_a_configured_workspace_or_repo_root(self) -> None:
+        account = pwd.getpwuid(os.getuid()).pw_dir
+        other = make_repo(self.tmp / "other")
+        home = self.tmp / "environment-home"
+        home.mkdir()
+        env = {"HOME": str(home), "BROOMVA_WORKSPACE": account}
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaises(ValueError):
+                bp.workspace_root()
+        shell = sh("broomva_workspace_root", env)
+        self.assertEqual((shell.returncode, shell.stdout), (2, ""))
+
+        # Return the real account home from git without initializing or touching it.
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        stub = bin_dir / "git"
+        stub.write_text('#!/bin/sh\nprintf "%s\n" "$BSTACK_TEST_REPO_TOP"\n')
+        stub.chmod(0o755)
+        env.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", BSTACK_TEST_REPO_TOP=account)
+        with mock.patch.dict(os.environ, env):
+            self.assertIsNone(bp.repo_root(other))
+        shell = sh(f'broomva_repo_root "{other}"', env)
+        self.assertEqual((shell.returncode, shell.stdout), (1, ""))
+        env["BSTACK_TEST_REPO_TOP"] = str(other)
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(bp.repo_root(other), other)
+
+
 # ── The Rust reader (BRO-3265) ───────────────────────────────────────────────
 # scripts/lib/broomva_paths.rs is compiled with a small driver (one reader call per
 # process) and every public reader call the suite above makes is replayed through it,
@@ -1266,12 +1370,12 @@ class Round6(Tmp):
 # The two answers must be the same value, or the same error kind.
 
 # The public reader functions; a call made inside one of them is not replayed again.
-REPLAYED = ("repo_key", "state_dir", "machine_root", "workspace_root", "repo_root", "repo_rels", "moved",
+REPLAYED = ("repo_key", "state_dir", "machine_root", "workspace_root", "workspace_for", "repo_root", "repo_rels", "moved",
             "partially_moved", "repo_path", "workspace_path", "machine_path", "tree_path", "shadowed",
             "resolve", "all_names")
 PRISTINE_TABLES = (dict(bp.REPO), dict(bp.REPO_STATE), dict(bp.MACHINE))
 # Parameters the Rust API takes as a &Path (any bytes); every other one is a &str (UTF-8).
-PATH_PARAMETERS = {"root", "target"}
+PATH_PARAMETERS = {"arg", "root", "target"}
 NOT_UTF8 = "an argument that is not UTF-8 (refused: the Rust reader's stated difference)"
 NO_STR = "a string argument that is not UTF-8 (a &str cannot hold it)"
 
@@ -1368,7 +1472,12 @@ class Recorder:
                 except Exception as e:
                     self.compare(name, argv, env, cwd, error_kind(e), odd)
                     raise
-                self.compare(name, argv, env, cwd, spell(result), odd)
+                if name == "workspace_for":
+                    path, reason = result
+                    result_for_replay = path if path is not None else reason
+                else:
+                    result_for_replay = result
+                self.compare(name, argv, env, cwd, spell(result_for_replay), odd)
                 return result
             finally:
                 self.depth -= 1
@@ -1572,7 +1681,7 @@ class RustReaderMutants(unittest.TestCase):
         ("moved() skips the entry check", "        entry(p, owner)?;\n", "        let _ = (p, owner);\n"),
         ("tree root may be a symlink", '&& !meta.starts_with("040000 ")', "&& false"),
         ("tree entry may be a symlink", 'if !["040000", "100644", "100755"].contains(&mode) {', "if false {"),
-        ("a repo at $HOME is a root", "if samefile(&top, &home()?) {", "if false {"),
+        ("a repo at $HOME is a root", "if is_home(&top)? {", "if false {"),
         ("a dangling new entry falls back to legacy", "if !legacy || exists(&new)? || lstat(&new)?.is_some() {",
          "if !legacy || exists(&new)? {"),
         ("runtime state skips the root-folder check",

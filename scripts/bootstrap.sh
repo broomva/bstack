@@ -20,7 +20,10 @@ set -e
 
 AGENTS_DIR="${HOME}/.agents/skills"
 CLAUDE_DIR="${HOME}/.claude/skills"
-WORKSPACE_DIR="${BROOMVA_WORKSPACE:-$PWD}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)"
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 2
+WORKSPACE_DIR="$(broomva_workspace_for -- "${1:-${BROOMVA_WORKSPACE:-.}}" && printf '.')" || { echo "bstack bootstrap: workspace refused ($WORKSPACE_DIR)" >&2; exit 2; }
+WORKSPACE_DIR=${WORKSPACE_DIR%$'\n.'}
 
 mkdir -p "$AGENTS_DIR" "$CLAUDE_DIR"
 
@@ -317,7 +320,7 @@ fi
 echo ""
 echo "=== bstack workspace hook deploy ==="
 mkdir -p "$WORKSPACE_DIR/scripts"
-WORKSPACE_HOOKS=(control-gate-hook.sh skill-freshness-hook.sh conversation-bridge-hook.sh)
+WORKSPACE_HOOKS=(control-gate-hook.sh skill-freshness-hook.sh broomva_paths.py conversation-bridge-hook.sh)
 deployed_hooks=0
 for hook in "${WORKSPACE_HOOKS[@]}"; do
     src="$SKILL_ROOT/scripts/$hook"
@@ -401,7 +404,7 @@ else
        # bstack does not read or edit the policy file, and this phase prescribes no edit: an
        # instruction printed here cannot know which case it is in. The one known cause on an
        # upgrade is written up where it can be exact, and this line says where.
-       echo "  A workspace bootstrapped before bstack 0.53.0: see \"Upgrading a workspace\" in the 0.53.0 entry of"
+       echo "  A workspace bootstrapped before bstack 0.54.0: see \"Upgrading a workspace\" in the 0.54.0 entry of"
        echo "  $SKILL_ROOT/CHANGELOG.md." ;;
   esac
   # The note below is about a replay, so it follows only a status a replay ends with.
@@ -426,17 +429,17 @@ fi
 
 # --- Arcan skill sync ---
 # If .arcan/ exists (Arcan agent is initialized), sync skills into .arcan/skills/
-ARCAN_DIR="${PWD}/.arcan"
+ARCAN_DIR="$WORKSPACE_DIR/.arcan"
 if [ -d "$ARCAN_DIR" ]; then
   SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
   if [ -f "${SCRIPT_DIR}/arcan-skills-sync.sh" ]; then
     echo ""
-    bash "${SCRIPT_DIR}/arcan-skills-sync.sh" "$ARCAN_DIR"
+    (cd "$WORKSPACE_DIR" && bash "${SCRIPT_DIR}/arcan-skills-sync.sh" "$ARCAN_DIR")
   fi
 elif [ -d "${HOME}/.agents/skills/bstack/scripts" ]; then
   SYNC_SCRIPT="${HOME}/.agents/skills/bstack/scripts/arcan-skills-sync.sh"
   if [ -f "$SYNC_SCRIPT" ] && [ -d "$ARCAN_DIR" ]; then
     echo ""
-    bash "$SYNC_SCRIPT" "$ARCAN_DIR"
+    (cd "$WORKSPACE_DIR" && bash "$SYNC_SCRIPT" "$ARCAN_DIR")
   fi
 fi

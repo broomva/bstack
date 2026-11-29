@@ -20,13 +20,13 @@
 
 set -uo pipefail
 
-WORKSPACE="${BROOMVA_WORKSPACE:-$PWD}"
+WORKSPACE_ARG="${BROOMVA_WORKSPACE:-.}"
 FORCE=0
 DRY_RUN=0
 
 for arg in "$@"; do
     case "$arg" in
-        --workspace=*) WORKSPACE="${arg#*=}" ;;
+        --workspace=*) WORKSPACE_ARG="${arg#*=}" ;;
         --force)       FORCE=1 ;;
         --dry-run)     DRY_RUN=1 ;;
         --help|-h)
@@ -40,7 +40,10 @@ for arg in "$@"; do
     esac
 done
 
-BSTACK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+BSTACK_REPO="$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd -P)"
+source "$BSTACK_REPO/scripts/lib/broomva-paths.sh" || exit 2
+WORKSPACE="$(broomva_workspace_for -- "$WORKSPACE_ARG" && printf '.')" || { echo "install-l3-stability: workspace refused ($WORKSPACE)" >&2; exit 2; }
+WORKSPACE=${WORKSPACE%$'\n.'}
 
 # BRO-1929: skip the L3-G0 PreToolUse hook when the bstack@skills-dir plugin is
 # enabled host-scope (bootstrap/onboard/repair enable it before reaching here).
@@ -52,11 +55,6 @@ BSTACK_REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_PLUGIN_HOOKS=0
 if bstack_plugin_enabled; then
     SKIP_PLUGIN_HOOKS=1
-fi
-
-if [ ! -d "$WORKSPACE" ]; then
-    echo "install-l3-stability: workspace not found: $WORKSPACE" >&2
-    exit 2
 fi
 
 echo "install-l3-stability: target = $WORKSPACE"

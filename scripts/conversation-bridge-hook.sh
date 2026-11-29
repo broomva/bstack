@@ -21,7 +21,9 @@
 
 set -uo pipefail
 
-REPO_ROOT="${CLAUDE_PROJECT_DIR:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")}}"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
+REPO_ROOT="$(python3 -I "$SELF_DIR/broomva_paths.py" workspace-for -- "${CLAUDE_PROJECT_DIR:-}" && printf '.')" || exit 0
+REPO_ROOT=${REPO_ROOT%$'\n.'}
 COOLDOWN="${BSTACK_BRIDGE_COOLDOWN:-120}"
 
 # Read the payload BEFORE the cooldown, because the stamp is keyed on the event
@@ -71,7 +73,7 @@ done
 BRIDGE="$REPO_ROOT/scripts/conversation-history.py"
 if [ -f "$BRIDGE" ] && command -v python3 >/dev/null 2>&1; then
   (
-    cd "$REPO_ROOT" || exit 0
+    CDPATH='' cd -- "$REPO_ROOT" || exit 0
     # -I (BRO-2652): $BRIDGE's own directory is the workspace's scripts/, where a
     # NEW json.py matches no merge-gate rule even though editing the script would.
     # bookkeeping below stays unisolated: see tests/hook_python_sites.py.

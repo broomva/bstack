@@ -44,7 +44,7 @@ containment check: $BROOMVA_HOME is the user's own.
 
 A repo root is never searched for by name and never falls back to the cwd: it is
 the git top level of the path a tool operates on, or of $CLAUDE_PROJECT_DIR when
-the tool passes none (None or ""), and none at all when $HOME is that top level.
+the tool passes none (None or ""), and none at all when either home is that top level.
 git runs with GIT_DIR and GIT_WORK_TREE removed, so a caller inside a git hook
 or a rebase --exec still gets the target's repo.
 
@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-REGISTRY_SHA256 = "13283b88b8ead3a05ae11b8467405c2d428c9ba15cc7e3952773414ebd11ffb8"
+REGISTRY_SHA256 = "81caa56254b4b5d8da36480717d99628fa6f02631340bc6cc2489a84f50796ca"
 
 REPO_DIR = ".broomva"
 REPO_LEGACY_DIR = ".control"
@@ -291,12 +291,24 @@ def _norm(path: Path) -> Path:
 def _same(a: Path, b: Path) -> bool:
     """One folder: equal once normalized (so two paths that do not exist yet compare
     too), or the same file by identity (case, links)."""
-    if os.path.normpath(str(a)) == os.path.normpath(str(b)):
-        return True
+    return os.path.normpath(str(a)) == os.path.normpath(str(b)) or _samefile(a, b)
+
+
+def _samefile(a: Path, b: Path) -> bool:
     try:
         return os.path.samefile(a, b)
     except OSError:
         return False
+
+
+def _is_home(path: Path) -> bool:
+    """Match the environment home and the password-database home by identity."""
+    try:
+        account = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        account = None
+    return any(_same(path, Path(value)) for value in (os.environ.get("HOME"), account)
+               if value and Path(value).is_absolute())
 
 
 def _expand(value: str) -> Path:
@@ -305,7 +317,7 @@ def _expand(value: str) -> Path:
     if value == "~":
         return _home()
     if value.startswith("~/"):
-        return _home() / value[2:]
+        return _home() / value[2:].lstrip("/")
     if value.startswith("~"):
         raise ValueError(f"~user paths are not supported: {value!r}")
     return Path(value)
@@ -332,8 +344,9 @@ def workspace_root() -> Path:
             break
     if root is None:
         root = _expand(WORKSPACE_DEFAULT)
-    if _same(root, _home()):
-        raise ValueError(f"the workspace root cannot be $HOME: {root} (workspace.* would land in the machine root)")
+    _home()  # A malformed HOME is a usage error even with an explicit root.
+    if _is_home(root):
+        raise ValueError(f"the workspace root cannot be a home directory: {root} (workspace.* would land in the machine root)")
     return root
 
 
@@ -343,6 +356,52 @@ def _git(args: List[str]) -> subprocess.CompletedProcess:
     # UTF-8 whatever the locale, and no newline translation: a folder name may hold a `\r`.
     return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode("utf-8"),
                                        done.stderr.decode("utf-8"))
+
+
+def _git_toplevel(directory: Path) -> Optional[Path]:
+    out = _git(["-C", str(directory), "rev-parse", "--show-toplevel"])
+    printed = out.stdout.removesuffix("\n")  # a name may end in whitespace
+    return Path(printed) if out.returncode == 0 and printed else None
+
+
+def workspace_for(arg: Optional[os.PathLike] = None, *, governed: bool = False
+                  ) -> Tuple[Optional[Path], Optional[str]]:
+    """Resolve a workspace for a writer, or return none/home-implicit/home-explicit.
+
+    Paths are physical and relative paths start at the process's actual cwd.
+    Personal hooks can require the workspace's governance marker with governed=True.
+    """
+    explicit = arg or next((os.environ[key] for key in WORKSPACE_ENV if os.environ.get(key)), None)
+    if explicit:
+        root = Path(os.path.realpath(_expand(os.fspath(explicit))))
+        if _is_home(root):
+            return None, "home-explicit"
+    else:
+        cwd = Path.cwd()
+        if _is_home(cwd):
+            return None, "home-implicit"
+        try:
+            top = _git_toplevel(cwd)
+        except (OSError, subprocess.SubprocessError):
+            top = None
+        root = top if top is not None else cwd
+        if top is not None and _is_home(top):
+            return None, "home-implicit"
+        governed = governed or top is None
+
+    try:
+        if not root.is_dir():
+            return None, "none"
+        _contained(root)
+        for folder in (REPO_DIR, REPO_LEGACY_DIR):
+            control = root / folder
+            if control.is_dir() and (control.resolve().parent != root or _is_home(control)):
+                return None, "none"
+        if governed and not (root / REPO_LEGACY_DIR).is_dir():
+            return None, "none"
+    except OSError:
+        return None, "none"
+    return root, None
 
 
 def _exists(path: Path) -> bool:
@@ -413,20 +472,13 @@ def _toplevel(target: Path) -> Optional[Path]:
     while (os.path.islink(directory) or not os.path.isdir(directory)) and directory != directory.parent:
         directory = directory.parent
     try:
-        out = _git(["-C", str(directory), "rev-parse", "--show-toplevel"])
+        top = _git_toplevel(directory)
     except (OSError, subprocess.SubprocessError) as e:
         raise TreeReadError(f"git could not run: {e}") from e
-    printed = out.stdout[:-1] if out.stdout.endswith("\n") else out.stdout  # a name may end in a space
-    if out.returncode != 0 or not printed:
+    if top is None:
         return None
-    top = Path(printed)
-    try:
-        at_home = os.path.samefile(top, _home())  # the same folder, whatever its case or links
-    except OSError:
-        at_home = False
-    if at_home:
-        return None  # a git repo at $HOME would make the repo and machine scopes coincide
-    return top
+    _home()  # Keep an invalid HOME distinct from an absent repo.
+    return None if _is_home(top) else top
 
 
 def repo_root(target: Optional[os.PathLike] = None) -> Optional[Path]:
@@ -634,6 +686,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--root", required=True)
     p = sub.add_parser("root", help="print a scope's root: workspace or machine")
     p.add_argument("scope", choices=["workspace", "machine"])
+    p = sub.add_parser("workspace-for", help="print the workspace for a writer, or a refusal reason")
+    p.add_argument("--governed", action="store_true", help="require the workspace control directory")
+    p.add_argument("path", nargs="?")
     p = sub.add_parser("check", help="resolve every name; exit 0 when all resolve")
     p.add_argument("--root", required=True, help="a repo to resolve repo.* names in")
     sub.add_parser("hash", help="print the embedded registry sha256")
@@ -645,7 +700,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             if args.name.startswith("repo."):
                 root = repo_root(args.root) if args.root else repo_root()
                 if root is None:
-                    where = f"{args.root} is not inside a git repo, or its top level is $HOME" if args.root \
+                    where = f"{args.root} is not inside a git repo, or its top level is a home directory" if args.root \
                         else "no repo: pass --root, or set CLAUDE_PROJECT_DIR"
                     print(where, file=sys.stderr)
                     return EXIT_USAGE
@@ -674,6 +729,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_ABSENT if names else EXIT_OK
         elif args.cmd == "root":
             print(workspace_root() if args.scope == "workspace" else machine_root())
+        elif args.cmd == "workspace-for":
+            path, reason = workspace_for(args.path, governed=args.governed)
+            print(path if path is not None else reason)
+            return EXIT_OK if path is not None else EXIT_ABSENT
         elif args.cmd == "hash":
             print(REGISTRY_SHA256)
         elif args.cmd == "list":

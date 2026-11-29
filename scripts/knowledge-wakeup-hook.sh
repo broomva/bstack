@@ -13,9 +13,11 @@
 # leverage-sensor.py (the real sensor h) + doctor.sh §23 (the closure verdict).
 set -uo pipefail
 
-SELF_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 0
 SENSOR="$SELF_DIR/leverage-sensor.py"
-WORKSPACE="${BSTACK_WORKSPACE:-${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}}"
+WORKSPACE="$(broomva_workspace_for --governed && printf '.')" || exit 0
+WORKSPACE=${WORKSPACE%$'\n.'}  # preserve newlines in the directory name
 
 # python3 -I, never bare python3 (BRO-2652): no script dir, cwd, PYTHONPATH or user
 # site on sys.path, so a json.py beside the sensors or in the environment cannot
