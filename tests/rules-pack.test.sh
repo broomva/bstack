@@ -745,7 +745,7 @@ FRESH="$(new_ws cfg-init)" || exit 1
 FRESH_HOME="$(new_home cfg-init-home)" || exit 1
 env HOME="$FRESH_HOME" bash "$REPO/bin/bstack-config" set workspace "$FRESH" >/dev/null 2>&1 || exit 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$FRESH_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
-is "bstack rules init writes the registry into the configured workspace and nothing into the caller" test -f "$FRESH/.control/rules.yaml" -a "$(grep -c 'write  .control/rules.yaml' "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
+is "bstack rules init writes the registry into the configured workspace and nothing into the caller" test -f "$FRESH/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" -a "$(grep -cF "write  $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)" = "$other_before"
 
 # A linked worktree (its .git is a file): rules and doctor look for the same registry.
 # Checked out at the empty first commit, so the worktree has no governance folder either.
@@ -755,7 +755,7 @@ wt_rules="$(grep -o 'there is no registry at [^;]*' "$OUT")"
 RC=0; ( cd "$TMP/wt" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 wt_doctor="$(grep -o 'there is no registry at [^;]*' "$OUT")"
 git -C "$WS" worktree remove --force "$TMP/wt" >/dev/null 2>&1
-is "in a linked worktree, doctor reaches its rule registry section and names the registry bstack rules names" test "$RC" -eq 0 -a -n "$wt_rules" -a "$wt_rules" = "$wt_doctor" -a "$wt_rules" = "there is no registry at $TMP/wt/.control/rules.yaml"
+is "in a linked worktree, doctor reaches its rule registry section and names the registry bstack rules names" test "$RC" -eq 0 -a -n "$wt_rules" -a "$wt_rules" = "$wt_doctor" -a "$wt_rules" = "there is no registry at $TMP/wt/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
 
 # From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
 mkdir -p "$WS/src"
