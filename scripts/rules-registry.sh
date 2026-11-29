@@ -59,8 +59,8 @@ else
     WORKSPACE="$PWD"
 fi
 case "$WORKSPACE" in
-    *$'\n'*)
-        echo "bstack rules: the workspace found here holds a newline in its name; name it by an absolute path without one. Nothing was run." >&2
+    *$'\n'*|'~'*)
+        echo "bstack rules: the workspace found here holds a newline or begins with ~; name it by an absolute path. Nothing was run." >&2
         exit 2 ;;
 esac
 PACK="$BSTACK_REPO/references/rules-pack.yaml"

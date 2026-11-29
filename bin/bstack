@@ -386,10 +386,18 @@ case "$cmd" in
     doctor)                 exec bash "$SCRIPTS_DIR/doctor.sh" "$@" ;;
     rules)
         if [ "$#" -eq 0 ]; then set -- status; fi
-        if [ "$1" = init ]; then
-            echo "bstack rules: the registry is written by bstack bootstrap (phase 3.7); run bstack bootstrap <workspace>. Nothing was run." >&2
-            exit 2
-        fi
+        case "$#:$1" in
+            1:status|1:check) ;;
+            1:-h|1:--help|1:help)
+                echo "usage: bstack rules [status|check]   (the registry is written by bstack bootstrap)"
+                exit 0 ;;
+            *:init)
+                echo "bstack rules: the registry is written by bstack bootstrap (phase 3.7); run bstack bootstrap <workspace>. Nothing was run." >&2
+                exit 2 ;;
+            *)
+                echo "bstack rules: expected [status|check]" >&2
+                exit 2 ;;
+        esac
         exec bash "$SCRIPTS_DIR/rules-registry.sh" "$@" ;;
     validate)               exec bash "$SCRIPTS_DIR/validate.sh" "$@" ;;
     repair)                 exec bash "$SCRIPTS_DIR/repair.sh" "$@" ;;

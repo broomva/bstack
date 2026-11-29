@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=153
+EXPECTED_ASSERTIONS=156
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -817,6 +817,19 @@ is "bstack rules check from a repository whose name ends in a newline refuses an
 RC=0; ( cd "$FRESH
 " && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 is "doctor there does not report the sibling's registry" test "$(grep -cF "[ok] rule registry holds all of bstack's pack" "$OUT")" = 0
+# The CLI speaks only of status and check.
+run_in "$BARE" bash "$CLI" rules --help
+is "bstack rules --help names status and check, not init" test "$RC" -eq 0 -a "$(grep -c 'status|check' "$OUT")" = 1 -a "$(grep -c 'init|' "$OUT")" = 0
+run_in "$BARE" bash "$CLI" rules bogus
+is "bstack rules with an unknown argument says what it takes" test "$RC" -eq 2 -a "$(grep -cF 'expected [status|check]' "$OUT")" = 1
+# A configured workspace written with a leading ~ is refused, not expanded by the skill.
+TILDE_HOME="$(new_home tilde-home)" || exit 1
+mkdir -p "$TMP/tilde-cwd/~/tgt"
+# shellcheck disable=SC2088 # the literal ~ is the case under test
+env HOME="$TILDE_HOME" bash "$REPO/bin/bstack-config" set workspace '~/tgt' >/dev/null 2>&1 || exit 1
+RC=0; ( cd "$TMP/tilde-cwd" && env -u BROOMVA_WORKSPACE HOME="$TILDE_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
+is "a configured workspace beginning with ~ is refused" test "$RC" -eq 2 -a "$(grep -c 'begins with ~' "$OUT")" = 1
+
 # A skill whose status does not finish is stopped at doctor's limit; doctor reaches its summary.
 cat >"$TMP/slow-correct.py" <<PY
 # --pack; correct.py status
