@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=165
+EXPECTED_ASSERTIONS=166
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -893,6 +893,13 @@ locked_doctor="$(grep -cF 'could not be searched' "$OUT")"; locked_doctor_write=
 RC=0; ( cd "$TMP/locked-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 chmod 700 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
 is "an unsearchable governance folder: doctor says absence is unknown, and neither command promises a write" test "$locked_doctor" = 1 -a "$locked_doctor_write" = 0 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
+# An unsearchable new governance folder is looked at before the old one, by the skill and by
+# doctor: a registry in the old folder does not make doctor report one present.
+mkdir -p "$TMP/shadow-ws/$BROOMVA_REPO_DIR" "$TMP/shadow-ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/shadow-ws" init -q && printf 'version: 1\nrules: []\n' >"$TMP/shadow-ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && chmod 000 "$TMP/shadow-ws/$BROOMVA_REPO_DIR"
+RC=0; ( cd "$TMP/shadow-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
+chmod 700 "$TMP/shadow-ws/$BROOMVA_REPO_DIR"
+is "doctor stops at an unsearchable new governance folder, as the skill does" test "$(grep -cF 'could not be searched' "$OUT")" = 1 -a "$(grep -cF 'rule registry present' "$OUT")" = 0
+
 # The same through a link: a governance folder that is a link into a folder that cannot be
 # searched leaves absence unknown too.
 mkdir -p "$TMP/linked-locked/blocked/gov" && git -C "$TMP/linked-locked" init -q && ln -s blocked/gov "$TMP/linked-locked/$BROOMVA_REPO_DIR" && chmod 000 "$TMP/linked-locked/blocked"

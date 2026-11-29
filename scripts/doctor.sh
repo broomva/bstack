@@ -2257,7 +2257,9 @@ if [ "$QUIET" = "0" ]; then
             break
         fi
         if { [ -d "$WORKSPACE/$_rules_dir" ] || [ -L "$WORKSPACE/$_rules_dir" ]; } && ! [ -x "$WORKSPACE/$_rules_dir" ]; then
+            # The skill looks in the folders in this order and stops here too.
             _rules_unsure="$_rules_dir"
+            break
         fi
     done <<EOF_RULES_DIRS
 $_rules_dirs
