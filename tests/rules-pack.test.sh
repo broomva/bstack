@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=142
+EXPECTED_ASSERTIONS=143
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -699,6 +699,10 @@ is "doctor prints the skill's missing row line" has "$OUT" 'row(s) missing: no-c
 doctor_summary="$(grep -F '[bstack doctor]' "$OUT")"
 run_in "$OBSERVED" bash "$CLI" doctor --quiet
 is "quiet doctor omits the advisory and has the same summary" test "$RC" -eq 0 -a "$(grep -cEi 'rule registry|correct status|row\(s\) missing' "$OUT")" = 0 -a -n "$doctor_summary" -a "$(grep -F '[bstack doctor]' "$OUT")" = "$doctor_summary"
+run_in "$OBSERVED" bash "$CLI" doctor --strict
+strict_rc="$RC"; strict_summary="$(grep -F '[bstack doctor]' "$OUT")"
+run_in "$OBSERVED" bash "$CLI" doctor --strict --quiet
+is "strict doctor has the same summary and exit status with and without the advisory" test -n "$strict_summary" -a "$strict_summary" = "$(grep -F '[bstack doctor]' "$OUT")" -a "$strict_rc" -eq "$RC"
 
 run_in "$BARE" bash "$SCRIPT" status
 is "status without a registry exits 2" test "$RC" -eq 2

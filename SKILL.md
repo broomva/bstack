@@ -332,8 +332,9 @@ advisory and is hidden by `--quiet`.
 Run `bstack rules` or `bstack rules status` to read the registry and see which parts of
 bstack's pack are missing or differ. This starts no hooks. Run `bstack rules init` to set
 up a registry with the pack and replay it, or `bstack rules check` to replay an existing
-registry. `init` writes only into the top level of the git repository it is run in, or into
-the workspace `BROOMVA_WORKSPACE` names; anywhere else it refuses and writes nothing. The CLI passes through the `correct` skill's exit status.
+registry. `init` writes into the workspace `BROOMVA_WORKSPACE` names, or into the
+workspace found when that is the top level of the git repository you stand in; otherwise
+it refuses and writes nothing. The CLI passes through the `correct` skill's exit status.
 
 ### `repair` — apply targeted fixes
 

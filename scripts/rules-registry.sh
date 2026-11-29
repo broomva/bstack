@@ -8,7 +8,7 @@
 # report on the same workspace.
 # init writes. Unless $BROOMVA_WORKSPACE names the workspace (bootstrap names it), init
 # runs only when the workspace found is the top level of the git repository the caller
-# stands in; otherwise it refuses before the skill starts and writes nothing. A configured
+# stands in (it then gets that checked path); otherwise it refuses before the skill starts and writes nothing. A configured
 # workspace is a default for reading, not leave to write into it from another checkout.
 # init (the default, used by bootstrap phase 3.7) adds bstack's pack to a new
 # registry and replays it. status compares the registry with the pack without
@@ -67,6 +67,7 @@ if [ "$mode" = init ] && [ -z "${BROOMVA_WORKSPACE:-}" ]; then
         echo "  Run it from the top level of the repository to set up, or name it: BROOMVA_WORKSPACE=<path> bstack rules init" >&2
         exit 2
     fi
+    WORKSPACE="$here"
 fi
 
 supports_mode() {
