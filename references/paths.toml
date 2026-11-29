@@ -15,6 +15,12 @@
 #                BSTACK_WORKSPACE), default ~/broomva.
 #   machine.*    under $BROOMVA_HOME, default ~/.broomva.
 #
+# The generated workspace_for reader is for workspace writers. It selects an
+# explicit path, a configured workspace alias, the git top level, or a working
+# directory with the legacy repo-root directory. It refuses both $HOME and the
+# account home by directory identity.
+# This discovery contract is independent of the configured workspace.* default.
+#
 # During the migration a reader takes the new location when it exists and the
 # legacy one otherwise, on disk and inside a git tree (ADR, decision 2). An entry
 # with `legacy = false` was never under `.control/`.

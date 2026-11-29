@@ -1,6 +1,6 @@
 """Mutation proof for the context ledger: each rule it states is load-bearing.
 
-For each mutant: copy scripts/leverage-sensor.py and scripts/context_ledger.py into a
+For each mutant: copy the sensor, context ledger and generated path reader into a
 temp dir, remove exactly one rule, and run the one test named to kill it against the
 copy (CONTEXT_LEDGER_SCRIPTS). The test MUST fail by ASSERTION: a mutant that does not
 compile, or a test that errors, would also go red and prove nothing, so the mutant is
@@ -27,7 +27,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-FILES = ("leverage-sensor.py", "context_ledger.py")
+FILES = ("leverage-sensor.py", "context_ledger.py", "broomva_paths.py")
 
 # (label, file, anchor, replacement, killing test)
 L, S, D = "context_ledger.py", "leverage-sensor.py", "doctor.sh"

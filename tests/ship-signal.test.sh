@@ -44,16 +44,16 @@ F1=$(fx one <<'J'
 "files":[{"path":"apps/g/x.ts"}],"statusCheckRollup":[{"conclusion":"SUCCESS"}]}]
 J
 )
-python3 - "$SHIP" "$CFG" <<'PY'
-import json,subprocess,sys
-ship,cfg=sys.argv[1],sys.argv[2]
+BIG="$TMP/big.json"
+python3 - "$BIG" <<'PY'
+import json,sys
 # 40-file pure-product PR
 big=[{"number":3,"author":{"login":"broomva","is_bot":False},"mergedAt":"2026-07-05T00:00:00Z",
 "files":[{"path":f"apps/g/f{i}.ts"} for i in range(40)],"statusCheckRollup":[{"conclusion":"SUCCESS"}]}]
-open("/tmp/_big.json","w").write(json.dumps(big))
+open(sys.argv[1],"w").write(json.dumps(big))
 PY
 eq "1-file product PR product_ship" "$(rawget "$F1" "['product_ship']")" "1.0"
-eq "40-file product PR product_ship (same)" "$(rawget /tmp/_big.json "['product_ship']")" "1.0"
+eq "40-file product PR product_ship (same)" "$(rawget "$BIG" "['product_ship']")" "1.0"
 
 echo "== author allowlist + bot exclusion (h ⟂ U) =="
 F=$(fx teammate <<'J'

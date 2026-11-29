@@ -46,6 +46,12 @@ fn call(op: &str, raw: &[String]) -> bp::Result<Answer> {
         "state_dir" => Answer::Path(bp::state_dir(path(0))?),
         "machine_root" => Answer::Path(bp::machine_root()?),
         "workspace_root" => Answer::Path(bp::workspace_root()?),
+        "workspace_for" => match bp::workspace_for(opt_path(0))? {
+            bp::WorkspaceResolution::Workspace(path) => Answer::Path(path),
+            bp::WorkspaceResolution::None => Answer::Str("none".into()),
+            bp::WorkspaceResolution::HomeImplicit => Answer::Str("home-implicit".into()),
+            bp::WorkspaceResolution::HomeExplicit => Answer::Str("home-explicit".into()),
+        },
         "repo_root" => Answer::OptPath(bp::repo_root(opt_path(0))?),
         "repo_rels" => Answer::List(bp::repo_rels(arg(0))?),
         "moved" => Answer::Bool(bp::moved(path(0))?),

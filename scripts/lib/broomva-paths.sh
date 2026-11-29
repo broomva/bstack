@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="13283b88b8ead3a05ae11b8467405c2d428c9ba15cc7e3952773414ebd11ffb8"
+BROOMVA_REGISTRY_SHA256="ca2dcb13c9994497c5ad821d62bee6ff4f9c970b5f6107237d934a859c06ec8a"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -201,6 +201,13 @@ broomva_workspace_root() {
     # would land in the machine root.
     if [ "$ws" = "$home" ] || [ "$ws" -ef "$home" ]; then return 2; fi
     printf '%s\n' "$ws"
+}
+
+# broomva_workspace_for [--governed] [PATH] -> the writer's workspace (0) or a
+# refusal reason (1). Use the same resolver as the Python writers.
+broomva_workspace_for() {
+    local reader=${BASH_SOURCE[0]%/*}/../broomva_paths.py
+    command python3 -I "$reader" workspace-for "$@"
 }
 
 # broomva_repo_root [TARGET] -> the git top level of TARGET (else of

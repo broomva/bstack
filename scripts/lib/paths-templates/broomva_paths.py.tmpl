@@ -206,8 +206,10 @@ def _norm(path: Path) -> Path:
 def _same(a: Path, b: Path) -> bool:
     """One folder: equal once normalized (so two paths that do not exist yet compare
     too), or the same file by identity (case, links)."""
-    if os.path.normpath(str(a)) == os.path.normpath(str(b)):
-        return True
+    return os.path.normpath(str(a)) == os.path.normpath(str(b)) or _samefile(a, b)
+
+
+def _samefile(a: Path, b: Path) -> bool:
     try:
         return os.path.samefile(a, b)
     except OSError:
@@ -258,6 +260,52 @@ def _git(args: List[str]) -> subprocess.CompletedProcess:
     # UTF-8 whatever the locale, and no newline translation: a folder name may hold a `\r`.
     return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode("utf-8"),
                                        done.stderr.decode("utf-8"))
+
+
+def _git_toplevel(directory: Path) -> Optional[Path]:
+    out = _git(["-C", str(directory), "rev-parse", "--show-toplevel"])
+    printed = out.stdout.removesuffix("\n")  # a name may end in whitespace
+    return Path(printed) if out.returncode == 0 and printed else None
+
+
+def workspace_for(arg: Optional[os.PathLike] = None, *, governed: bool = False
+                  ) -> Tuple[Optional[Path], Optional[str]]:
+    """Resolve a workspace for a writer, or return none/home-implicit/home-explicit.
+
+    Paths are physical and relative paths start at the process's actual cwd.
+    Personal hooks can require the workspace's governance marker with governed=True.
+    """
+    home = os.environ.get("HOME")
+    try:
+        account_home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        account_home = None
+    homes = [Path(value) for value in (home, account_home) if value]
+
+    def is_home(path: Path) -> bool:
+        return any(_samefile(path, home) for home in homes)
+
+    explicit = arg or next((os.environ[key] for key in WORKSPACE_ENV if os.environ.get(key)), None)
+    if explicit:
+        root = Path(os.path.realpath(explicit))
+        if is_home(root):
+            return None, "home-explicit"
+    else:
+        cwd = Path.cwd()
+        if is_home(cwd):
+            return None, "home-implicit"
+        try:
+            top = _git_toplevel(cwd)
+        except (OSError, subprocess.SubprocessError):
+            top = None
+        root = top if top is not None else cwd
+        if top is not None and is_home(top):
+            return None, "home-implicit"
+        governed = governed or top is None
+
+    if not root.is_dir() or (governed and not (root / REPO_LEGACY_DIR).is_dir()):
+        return None, "none"
+    return root, None
 
 
 def _exists(path: Path) -> bool:
@@ -328,19 +376,11 @@ def _toplevel(target: Path) -> Optional[Path]:
     while (os.path.islink(directory) or not os.path.isdir(directory)) and directory != directory.parent:
         directory = directory.parent
     try:
-        out = _git(["-C", str(directory), "rev-parse", "--show-toplevel"])
+        top = _git_toplevel(directory)
     except (OSError, subprocess.SubprocessError) as e:
         raise TreeReadError(f"git could not run: {e}") from e
-    printed = out.stdout[:-1] if out.stdout.endswith("\n") else out.stdout  # a name may end in a space
-    if out.returncode != 0 or not printed:
+    if top is None or _samefile(top, _home()):
         return None
-    top = Path(printed)
-    try:
-        at_home = os.path.samefile(top, _home())  # the same folder, whatever its case or links
-    except OSError:
-        at_home = False
-    if at_home:
-        return None  # a git repo at $HOME would make the repo and machine scopes coincide
     return top
 
 
@@ -549,6 +589,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     p.add_argument("--root", required=True)
     p = sub.add_parser("root", help="print a scope's root: workspace or machine")
     p.add_argument("scope", choices=["workspace", "machine"])
+    p = sub.add_parser("workspace-for", help="print the workspace for a writer, or a refusal reason")
+    p.add_argument("--governed", action="store_true", help="require the workspace control directory")
+    p.add_argument("path", nargs="?")
     p = sub.add_parser("check", help="resolve every name; exit 0 when all resolve")
     p.add_argument("--root", required=True, help="a repo to resolve repo.* names in")
     sub.add_parser("hash", help="print the embedded registry sha256")
@@ -589,6 +632,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             return EXIT_ABSENT if names else EXIT_OK
         elif args.cmd == "root":
             print(workspace_root() if args.scope == "workspace" else machine_root())
+        elif args.cmd == "workspace-for":
+            path, reason = workspace_for(args.path, governed=args.governed)
+            print(path if path is not None else reason)
+            return EXIT_OK if path is not None else EXIT_ABSENT
         elif args.cmd == "hash":
             print(REGISTRY_SHA256)
         elif args.cmd == "list":

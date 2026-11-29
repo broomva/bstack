@@ -76,19 +76,14 @@ if [ "$IS_L3" = "0" ]; then
     exit 0
 fi
 
-# Log the event for audit
-WORKSPACE="${BROOMVA_WORKSPACE:-$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")}"
+# Resolve only after an L3 match. The globally installed hook leaves other
+# edits and sessions outside governed workspaces silent.
+SELF_DIR="$(CDPATH='' cd -P -- "$(dirname -- "$0")" && pwd -P)" || exit 0
+source "$SELF_DIR/lib/broomva-paths.sh" || exit 0
+WORKSPACE="$(broomva_workspace_for --governed && printf '.')" || exit 0
+WORKSPACE=${WORKSPACE%$'\n.'}  # preserve newlines in the directory name
 
-# Scope guard (BRO-1926): this hook loads globally via the bstack plugin. In a
-# non-bstack workspace (no .control/), don't create .control/audit and don't
-# surface the L3 warning — just approve. Keeps the global plugin from polluting
-# unrelated repos. Reached only for L3-file edits, so it adds no per-edit git cost.
-if [ ! -d "$WORKSPACE/.control" ]; then
-    # Same reasoning as the non-L3 path: nothing to say, so say nothing.
-    exit 0
-fi
-
-LOG_DIR="$WORKSPACE/.control/audit"
+LOG_DIR="$WORKSPACE/$BROOMVA_REPO_LEGACY_DIR/audit"
 mkdir -p "$LOG_DIR" 2>/dev/null || true
 LOG_FILE="$LOG_DIR/l3-edits.jsonl"
 if [ -w "$(dirname "$LOG_FILE")" ] 2>/dev/null; then

@@ -152,6 +152,13 @@ broomva_workspace_root() {
     printf '%s\n' "$ws"
 }
 
+# broomva_workspace_for [--governed] [PATH] -> the writer's workspace (0) or a
+# refusal reason (1). Use the same resolver as the Python writers.
+broomva_workspace_for() {
+    local reader=${BASH_SOURCE[0]%/*}/../broomva_paths.py
+    command python3 -I "$reader" workspace-for "$@"
+}
+
 # broomva_repo_root [TARGET] -> the git top level of TARGET (else of
 # $CLAUDE_PROJECT_DIR; an empty TARGET is none); returns 1 outside a repo, and
 # when $HOME is that top level. Never the cwd.

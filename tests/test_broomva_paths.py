@@ -16,6 +16,7 @@ import inspect
 import re
 import hashlib
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -1470,6 +1471,27 @@ class RustReader(unittest.TestCase):
         print(f"\n[rust reader] {calls} calls replayed from {len(recorder.replayed)} of {total} tests; "
               f"{len(recorder.skipped)} skipped ({', '.join(sorted(reasons)) or 'none'}); "
               f"{recorder.refused} non-UTF-8 paths refused as stated", file=sys.stderr)
+
+    def test_writer_workspace_discovery(self) -> None:
+        home = make_repo(self.tmp / "writer-home")
+        nested = home / "nested"
+        nested.mkdir()
+        governed = self.tmp / "governed"
+        (governed / bp.REPO_LEGACY_DIR).mkdir(parents=True)
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        repo = make_repo(self.tmp / "writer-repo ")
+        (governed / "link").symlink_to(nested)
+        env = {**dict.fromkeys(bp.WORKSPACE_ENV, ""), "HOME": str(home),
+               "GIT_CEILING_DIRECTORIES": str(self.tmp)}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(self.run_rust("workspace_for", "", cwd=plain), "ok str none")
+            self.assertEqual(self.run_rust("workspace_for", "", cwd=governed), f"ok path {governed}")
+            self.assertEqual(self.run_rust("workspace_for", "", cwd=repo), f"ok path {repo}")
+            self.assertEqual(self.run_rust("workspace_for", "", cwd=nested), "ok str home-implicit")
+            self.assertEqual(self.run_rust("workspace_for", "link/..", cwd=governed), "ok str home-explicit")
+            account = pwd.getpwuid(os.getuid()).pw_dir
+            self.assertEqual(self.run_rust("workspace_for", account, cwd=governed), "ok str home-explicit")
 
     def test_the_ported_helpers_agree(self) -> None:
         spellings = ["", ".", "..", "/", "//", "///", "a", "a/", "a//b", "./a", "a/./b", "a/../b", "/a/../..",
