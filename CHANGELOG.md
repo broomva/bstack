@@ -23,9 +23,11 @@ hooks.
 - **Bootstrap phase 3.7** runs `scripts/rules-registry.sh`, which finds the skill and runs
   its `correct.py init --pack references/rules-pack.yaml`, and reports the skill's exit
   status. A workspace with no registry gets one (the skill's starter rule plus the pack)
-  and it is replayed. A workspace that has one keeps its registry, policy and hook files as
-  they are, is replayed (the replay runs its hooks, and the starter hook can leave
-  `scripts/__pycache__`), and is told which rows of the pack it lacks or holds differently.
+  and it is replayed. In a workspace that has one, the phase writes no registry, policy or
+  hook file; the workspace is replayed (the replay runs its hooks, and the starter hook can
+  leave `scripts/__pycache__`) and told which rows of the pack it lacks or holds differently.
+  Bootstrap's earlier phases work there as before: a custom `.githooks/pre-commit` is moved
+  to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry.
   A failure in the phase never aborts bootstrap. Bootstrap needs `python3` before it reaches
   the phase, as it did before this version. The phase's output goes to the terminal as it happens. It waits for the
   skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
@@ -110,7 +112,9 @@ hooks.
   the text check that picks it tells an old copy from a new one and is not a trust check.
 - **Workspace resolver.** The shared resolver's last resort (`scripts/lib/resolve-workspace.sh`)
   is now the top level of the git repository holding the current directory, then the current
-  directory. Doctor, `bstack status` and `bstack rules` run from a subdirectory of a workspace,
+  directory; the caller's `GIT_DIR` and `GIT_WORK_TREE` are not followed. A current directory
+  with a policy file in either governance folder is a workspace (it used to take only the old
+  folder), so a child workspace inside another repository is never taken for that repository. Doctor, `bstack status` and `bstack rules` run from a subdirectory of a workspace,
   with nothing configured, report on the workspace; doctor used to stop with "workspace not
   found" there. Doctor also accepts a linked worktree, whose `.git` is a file.
 - **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home

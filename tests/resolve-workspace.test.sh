@@ -47,6 +47,15 @@ got="$(cd "$PLAIN" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WOR
 REPO_T4="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$REPO_T4" init -q; mkdir -p "$REPO_T4/sub/dir"
 got="$(cd "$REPO_T4/sub/dir" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
 [ "$got" = "$REPO_T4" ] && ok "tier 4: repository top level from a subdirectory" || fail "tier 4 (git) got '$got' (expected $REPO_T4)"
+# tier 2 — a child folder of a repository with a policy file in the new governance folder
+mkdir -p "$REPO_T4/child/.broomva"; : > "$REPO_T4/child/.broomva/policy.yaml"
+got="$(cd "$REPO_T4/child" && BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
+[ "$got" = "$REPO_T4/child" ] && ok "tier 2: a policy file in the new folder marks the workspace" || fail "tier 2 (.broomva) got '$got' (expected $REPO_T4/child)"
+# tier 4 — the caller's GIT_DIR / GIT_WORK_TREE are not followed
+OTHER_T4="$(cd "$(mktemp -d)" && pwd -P)"; git -C "$OTHER_T4" init -q
+got="$(cd "$REPO_T4/sub/dir" && GIT_DIR="$OTHER_T4/.git" GIT_WORK_TREE="$OTHER_T4" BSTACK_STATE_DIR="$(mktemp -d)" bash -c "unset BROOMVA_WORKSPACE; . '$LIB'; resolve_workspace")"
+[ "$got" = "$REPO_T4" ] && ok "tier 4: GIT_DIR and GIT_WORK_TREE are not followed" || fail "tier 4 (GIT_DIR) got '$got' (expected $REPO_T4)"
+rm -rf "$OTHER_T4"
 rm -rf "$REPO_T4"
 
 rm -rf "$PLAIN" "$WS_PWD" "$CFG_OTHER" "$OTHER" "$CFG" "$WS"

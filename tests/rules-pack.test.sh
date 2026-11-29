@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=133
+EXPECTED_ASSERTIONS=135
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -291,8 +291,17 @@ fi
 # leaves when it is replayed (BRO-4185); "unchanged" is measured against that tree.
 echo "2. second bootstrap"
 commit_all "$WS" bootstrapped
+# manifest <dir>: every file under it, ignored ones too, with its content hash; .git and
+# scripts/__pycache__ (above) aside.
+manifest() {
+    (cd "$1" && find . -path ./.git -prune -o -path ./scripts/__pycache__ -prune -o -type f -print | LC_ALL=C sort | while IFS= read -r f; do
+        printf '%s %s\n' "$(cksum <"$f")" "$f"
+    done)
+}
+ws_before="$(manifest "$WS")"
 is "bootstrap exits 0 again" boot "$WS"
-is "git sees no change in the tree (files git ignores are not looked at)" test -z "$(git -C "$WS" status --porcelain)"
+is "git sees no change in the tree" test -z "$(git -C "$WS" status --porcelain)"
+is "no file changed or appeared, files git ignores included" test -n "$ws_before" -a "$(manifest "$WS")" = "$ws_before"
 is "it says the registry is kept" has "$WS.log" "already has a registry"
 is "and still replays it" has "$WS.log" "rule registry: replayed, and no row failed."
 is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 7 row(s) are in this registry"
@@ -757,6 +766,15 @@ RC=0; ( cd "$TMP/wt" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRE
 wt_doctor="$(grep -o 'there is no registry at [^;]*' "$OUT")"
 git -C "$WS" worktree remove --force "$TMP/wt" >/dev/null 2>&1
 is "in a linked worktree, doctor reaches its rule registry section and names the registry bstack rules names" test "$RC" -eq 0 -a -n "$wt_rules" -a "$wt_rules" = "$wt_doctor" -a "$wt_rules" = "there is no registry at $TMP/wt/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+
+# A child folder holding a policy file in the new governance folder is a workspace of its
+# own: rules init from it never writes into the repository around it.
+mkdir -p "$OTHER/child/$BROOMVA_REPO_DIR"
+printf 'version: 1\ngates:\n  hard: []\n' >"$OTHER/child/$BROOMVA_REPO_DIR/policy.yaml"
+other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)"
+RC=0; ( cd "$OTHER/child" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules init ) >"$OUT" 2>&1 || RC=$?
+is "rules init from a child workspace writes nothing into the repository around it" test "$(cd "$OTHER" && find . -path ./.git -prune -o -path ./child -prune -o -print | sort)" = "$other_before"
+rm -rf "${OTHER:?}/child"
 
 # From a subdirectory of a workspace, with nothing configured, the workspace is the repository.
 mkdir -p "$WS/src"
