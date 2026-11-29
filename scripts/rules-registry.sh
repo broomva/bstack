@@ -93,4 +93,5 @@ if [ "$mode" != check ]; then
     args+=(--pack "$PACK")
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
-exec python3 -I -u "$correct" "${args[@]}"
+# -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
+exec python3 -I -B -u "$correct" "${args[@]}"
