@@ -87,6 +87,21 @@ else
   fail "Bug 1: one or more wired hook commands dangle (see above)"
 fi
 
+# Execute the installed launcher with role-x in each supported global directory.
+for skill_root in .claude .agents; do
+  role_home="$TH/role-home-$skill_root"
+  dir="$role_home/$skill_root/skills/role-x/scripts"
+  mkdir -p "$dir"
+  printf '%s\n' 'printf "%s\n" "$1"' > "$dir/role-x-intake-hook.sh"
+  result=$(env -u BROOMVA_WORKSPACE HOME="$role_home" PATH="$REPO/bin:$PATH" \
+      "$TW/scripts/bstack-hooks/role-x-intake-hook.sh" "$skill_root")
+  if [ "$result" = "$skill_root" ]; then
+    pass "role-x launcher resolves $skill_root and forwards arguments"
+  else
+    fail "role-x launcher did not reach $skill_root"
+  fi
+done
+
 # ── Assertion 2 (Bug 2): leverage-setpoints.yaml seeded with non-empty metrics ─
 SP="$TW/.control/leverage-setpoints.yaml"
 if [ -f "$SP" ] && grep -qE '^[[:space:]]*-[[:space:]]*id:[[:space:]]*m[0-9]' "$SP"; then

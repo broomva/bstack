@@ -409,7 +409,14 @@ case "$cmd" in
         case "$name" in
             role-x-intake-hook.sh|role-x-coverage-hook.sh)
                 shift
-                exec bash "$HOME/.agents/skills/role-x/scripts/$name" "$@" ;;
+                for skill_root in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
+                    script="$skill_root/role-x/scripts/$name"
+                    if [ -f "$script" ] && [ -r "$script" ]; then
+                        exec bash "$script" "$@"
+                    fi
+                done
+                echo "bstack hook: install role-x to run $name" >&2
+                exit 127 ;;
             leverage-sensor.py)
                 shift
                 exec python3 -I "$SCRIPTS_DIR/$name" "$@" ;;
