@@ -2239,40 +2239,19 @@ case "$_tree_status" in
        gap "working-tree entry ratchet failed" "see the failure above" ;;
 esac
 
-# Say whether the workspace has a rule registry; `bstack rules status` compares it with
-# bstack's pack. Doctor starts no skill here, and the totals and strict mode do not change.
+# Say what is at the rule registry's name in the workspace audited above, as the correct skill
+# reads it (scripts/lib/registry_state.py: the skill's own stat rule, one place). Advisory: no
+# skill is started, no path is printed, and the totals and strict mode do not change.
 section "34. Rule registry (advisory)"
 if [ "$QUIET" = "0" ]; then
-    # Something at a registry's name counts, as `bstack rules` counts it: a file, or a folder
-    # or link the skill will say is wrong. A governance folder (or a link to one) that cannot
-    # be searched is not proof that no registry is there. No command with a path is printed:
-    # a path copied into a shell is where earlier versions of this line went wrong.
-    _rules_found=""
-    _rules_unsure=""
-    _rules_dirs="$(. "$BSTACK_REPO/scripts/lib/broomva-paths.sh" && printf '%s\n%s\n' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR")"
-    while IFS= read -r _rules_dir; do
-        [ -n "$_rules_dir" ] || continue
-        if [ -e "$WORKSPACE/$_rules_dir/rules.yaml" ] || [ -L "$WORKSPACE/$_rules_dir/rules.yaml" ]; then
-            _rules_found="$_rules_dir/rules.yaml"
-            break
-        fi
-        if { [ -d "$WORKSPACE/$_rules_dir" ] || [ -L "$WORKSPACE/$_rules_dir" ]; } && ! [ -x "$WORKSPACE/$_rules_dir" ]; then
-            # The skill looks in the folders in this order and stops here too.
-            _rules_unsure="$_rules_dir"
-            break
-        fi
-    done <<EOF_RULES_DIRS
-$_rules_dirs
-EOF_RULES_DIRS
-    if [ -n "$_rules_found" ] && [ -f "$WORKSPACE/$_rules_found" ]; then
-        echo "  [info] rule registry present at $_rules_found in the workspace audited above; \`bstack rules status\` there compares it with bstack's pack"
-    elif [ -n "$_rules_found" ]; then
-        echo "  [info] $_rules_found in the workspace audited above is not a file; \`bstack rules status\` there says what is wrong"
-    elif [ -n "$_rules_unsure" ]; then
-        echo "  [info] $_rules_unsure in the workspace audited above could not be searched, so whether a rule registry is there is unknown"
-    else
-        echo "  [info] no rule registry in the workspace audited above; \`bstack bootstrap\` on it writes one"
-    fi
+    _rules_state="$(python3 -I -B "$BSTACK_REPO/scripts/lib/registry_state.py" "$WORKSPACE" 2>/dev/null)" || _rules_state=""
+    case "$_rules_state" in
+        "present "*) echo "  [info] rule registry: present (${_rules_state#present })" ;;
+        "notfile "*) echo "  [info] rule registry: something that is not a file is at ${_rules_state#notfile }" ;;
+        "unknown "*) echo "  [info] rule registry: unknown (${_rules_state#unknown })" ;;
+        absent) echo "  [info] rule registry: none" ;;
+        *) echo "  [info] rule registry: not checked (python3 could not run the check)" ;;
+    esac
 fi
 
 # ── summary ─────────────────────────────────────────────────────────────────

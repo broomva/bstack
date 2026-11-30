@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=166
+EXPECTED_ASSERTIONS=170
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -691,7 +691,7 @@ mv "$GATE" "$GATE.original" || exit 1
 printf '#!/usr/bin/env bash\n: > %q\nexec %q "$@"\n' "$MARKER" "$GATE.original" >"$GATE"
 chmod +x "$GATE"
 run_in "$OBSERVED" bash "$CLI" doctor
-is "doctor exits 0 and says the registry is present, pointing at bstack rules status" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1 -a "$(grep -cF 'bstack rules status' "$OUT")" -ge 1
+is "doctor exits 0 and says the registry is present" test "$RC" -eq 0 -a "$(grep -cF "[info] rule registry: present ($BROOMVA_REPO_LEGACY_DIR/rules.yaml)" "$OUT")" = 1
 is "doctor does not run the registered gate" test ! -e "$MARKER"
 run_in "$OBSERVED" bash "$SCRIPT" check
 is "check runs the registered gate and its replay passes" test "$RC" -eq 0 -a -f "$MARKER"
@@ -725,7 +725,7 @@ is "status without a registry exits 2 and points at bootstrap" test "$RC" -eq 2 
 run_in "$BARE" bash "$CLI" rules
 is "bare bstack rules forwards exit 2" test "$RC" -eq 2
 run_in "$BARE" bash "$CLI" doctor
-is "doctor exits 0 and says there is no registry, pointing at bootstrap" test "$RC" -eq 0 -a "$(grep -cF '[info] no rule registry in the workspace audited above; `bstack bootstrap` on it writes one' "$OUT")" = 1
+is "doctor exits 0 and says there is no registry" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry: none' "$OUT")" = 1
 
 # same_summary <workspace> [VAR=value ...]: doctor's summary line is the one --quiet prints,
 # so §34 changed no total.
@@ -751,7 +751,7 @@ done
 python3 - "$REPO/scripts/doctor.sh" "$BASE_TREE/scripts/doctor.sh" <<'PY' || exit 1
 import sys
 text = open(sys.argv[1]).read()
-start = text.index("# Say whether the workspace has a rule registry")
+start = text.index("# Say what is at the rule registry's name")
 end = text.index("# \u2500\u2500 summary")
 open(sys.argv[2], "w").write(text[:start] + text[end:])
 PY
@@ -814,7 +814,7 @@ other_before="$(cd "$OTHER" && find . -path ./.git -prune -o -print | sort)"
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "bstack rules from another checkout reads that checkout, not the configured workspace" test "$RC" -eq 2 -a "$(grep -cF "there is no registry at $OTHER/" "$OUT")" = 1
 RC=0; ( cd "$OTHER" && env -u BROOMVA_WORKSPACE HOME="$CONFIG_HOME" BSTACK_CORRECT="$CORRECT" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1
+is "doctor from another checkout reports the configured workspace's registry" test "$RC" -eq 0 -a "$(grep -cF '[info] rule registry: present' "$OUT")" = 1
 
 # Writing a registry is bootstrap's: the CLI has no init, and the wrapper's init writes only
 # into the workspace BROOMVA_WORKSPACE names.
@@ -875,7 +875,7 @@ mkdir -p "$TMP/dir-registry/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && git -C "$TMP
 RC=0; ( cd "$TMP/dir-registry" && env HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 is "a folder at the registry's name gets no bootstrap hint" test "$RC" -eq 2 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
 RC=0; ( cd "$TMP/dir-registry" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor says a folder at the registry's name is not a file, and promises no write" test "$(grep -cF 'rules.yaml in the workspace audited above is not a file' "$OUT")" = 1 -a "$(grep -cF 'no rule registry' "$OUT")" = 0
+is "doctor says a folder at the registry's name is not a file" test "$(grep -cF "[info] rule registry: something that is not a file is at $BROOMVA_REPO_LEGACY_DIR/rules.yaml" "$OUT")" = 1 -a "$(grep -cF 'rule registry: none' "$OUT")" = 0
 # §34 prints no command holding a path, so nothing doctor prints can name another workspace when
 # copied into a shell: not for `team one` beside `team`, with or without a registry.
 mkdir -p "$TMP/team" "$TMP/team one" && git -C "$TMP/team" init -q && git -C "$TMP/team one" init -q
@@ -883,13 +883,13 @@ RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$TMP/team one" 
 no_reg_paths="$(sed -n '/34\. Rule registry/,/\[bstack doctor\]/p' "$OUT" | grep -cF "$TMP")"
 mkdir -p "$TMP/team one/$BROOMVA_REPO_LEGACY_DIR" && : >"$TMP/team one/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
 RC=0; ( cd "$OTHER" && env HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$TMP/team one" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-is "doctor's rule registry section prints no path to copy into a shell" test "$no_reg_paths" = 0 -a "$(sed -n '/34\. Rule registry/,/\[bstack doctor\]/p' "$OUT" | grep -cF "$TMP")" = 0 -a "$(grep -cF '[info] rule registry present at' "$OUT")" = 1
+is "doctor's rule registry section prints no path to copy into a shell" test "$no_reg_paths" = 0 -a "$(sed -n '/34\. Rule registry/,/\[bstack doctor\]/p' "$OUT" | grep -cF "$TMP")" = 0 -a "$(grep -cF '[info] rule registry: present' "$OUT")" = 1
 
 # A governance folder that cannot be searched leaves absence unknown: neither doctor nor
 # bstack rules says bootstrap would write a registry there.
 mkdir -p "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/locked-ws" init -q && : >"$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && chmod 000 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
 RC=0; ( cd "$TMP/locked-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-locked_doctor="$(grep -cF 'could not be searched' "$OUT")"; locked_doctor_write="$(grep -cF 'writes one' "$OUT")"
+locked_doctor="$(grep -cF '[info] rule registry: unknown' "$OUT")"; locked_doctor_write="$(grep -cF 'rule registry: none' "$OUT")"
 RC=0; ( cd "$TMP/locked-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 chmod 700 "$TMP/locked-ws/$BROOMVA_REPO_LEGACY_DIR"
 is "an unsearchable governance folder: doctor says absence is unknown, and neither command promises a write" test "$locked_doctor" = 1 -a "$locked_doctor_write" = 0 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0
@@ -898,13 +898,38 @@ is "an unsearchable governance folder: doctor says absence is unknown, and neith
 mkdir -p "$TMP/shadow-ws/$BROOMVA_REPO_DIR" "$TMP/shadow-ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$TMP/shadow-ws" init -q && printf 'version: 1\nrules: []\n' >"$TMP/shadow-ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml" && chmod 000 "$TMP/shadow-ws/$BROOMVA_REPO_DIR"
 RC=0; ( cd "$TMP/shadow-ws" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
 chmod 700 "$TMP/shadow-ws/$BROOMVA_REPO_DIR"
-is "doctor stops at an unsearchable new governance folder, as the skill does" test "$(grep -cF 'could not be searched' "$OUT")" = 1 -a "$(grep -cF 'rule registry present' "$OUT")" = 0
+is "doctor stops at an unsearchable new governance folder, as the skill does" test "$(grep -cF '[info] rule registry: unknown' "$OUT")" = 1 -a "$(grep -cF 'rule registry: present' "$OUT")" = 0
+
+# Doctor reads the registry's name as the skill does (one stat rule): a dangling link at the
+# name, a dangling governance-folder link, or a folder link to a plain file is passed over to the
+# next folder; a link into a folder that cannot be searched is unknown. For each shape doctor's
+# line and the skill's own status agree on which registry, if any, is there.
+registry_shape() {  # registry_shape <name> <setup command...>: a workspace with a registry in the old folder
+    local ws="$TMP/shape-$1"; shift
+    mkdir -p "$ws/$BROOMVA_REPO_LEGACY_DIR" && git -C "$ws" init -q && printf 'version: 1\nrules: []\n' >"$ws/$BROOMVA_REPO_LEGACY_DIR/rules.yaml"
+    (cd "$ws" && "$@")
+    printf '%s\n' "$ws"
+}
+doctor_line() { (cd "$1" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor 2>&1) | grep -F '[info] rule registry:'; }
+skill_says() { (cd "$1" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules status 2>&1); }
+mkdir -p "$TMP/shape-blocked/inner" && : >"$TMP/shape-blocked/inner/rules.yaml"
+S1="$(registry_shape dangling-name sh -c "mkdir -p $BROOMVA_REPO_DIR && ln -s missing.yaml $BROOMVA_REPO_DIR/rules.yaml")"
+S2="$(registry_shape dangling-folder ln -s missing-folder "$BROOMVA_REPO_DIR")"
+S3="$(registry_shape folder-to-file sh -c ": >plainfile && ln -s plainfile $BROOMVA_REPO_DIR")"
+S4="$(registry_shape into-locked sh -c "mkdir -p $BROOMVA_REPO_DIR && ln -s '$TMP/shape-blocked/inner/rules.yaml' $BROOMVA_REPO_DIR/rules.yaml")"
+for ws in "$S1" "$S2" "$S3"; do
+    is "doctor and the skill both read the old folder's registry past ${ws##*/}" test "$(doctor_line "$ws")" = "  [info] rule registry: present ($BROOMVA_REPO_LEGACY_DIR/rules.yaml)" -a "$(skill_says "$ws" | grep -c "$BROOMVA_REPO_LEGACY_DIR/rules.yaml is a registry")" = 1
+done
+chmod 000 "$TMP/shape-blocked"
+shape4_doctor="$(doctor_line "$S4")"; shape4_skill="$(skill_says "$S4")"
+chmod 700 "$TMP/shape-blocked"
+is "a registry link into a folder that cannot be searched: doctor says unknown and the skill could not look" test "$(printf '%s\n' "$shape4_doctor" | grep -cF '[info] rule registry: unknown')" = 1 -a "$(printf '%s\n' "$shape4_skill" | grep -c 'could not be looked for')" = 1 -a "$(printf '%s\n' "$shape4_skill" | grep -cF 'a registry is written by bstack bootstrap')" = 0
 
 # The same through a link: a governance folder that is a link into a folder that cannot be
 # searched leaves absence unknown too.
 mkdir -p "$TMP/linked-locked/blocked/gov" && git -C "$TMP/linked-locked" init -q && ln -s blocked/gov "$TMP/linked-locked/$BROOMVA_REPO_DIR" && chmod 000 "$TMP/linked-locked/blocked"
 RC=0; ( cd "$TMP/linked-locked" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" bash "$CLI" doctor ) >"$OUT" 2>&1 || RC=$?
-linked_doctor="$(grep -cF 'could not be searched' "$OUT")"
+linked_doctor="$(grep -cF '[info] rule registry: unknown' "$OUT")"
 RC=0; ( cd "$TMP/linked-locked" && env -u BROOMVA_WORKSPACE HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" bash "$CLI" rules ) >"$OUT" 2>&1 || RC=$?
 chmod 700 "$TMP/linked-locked/blocked"
 is "a linked governance folder that cannot be searched: absence is unknown and no write is promised" test "$linked_doctor" = 1 -a "$(grep -cF 'a registry is written by bstack bootstrap' "$OUT")" = 0

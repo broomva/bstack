@@ -144,16 +144,12 @@ if [ "$mode" != check ]; then
 fi
 # -u: the skill's output is shown as it is written, whichever copy it is.
 # -B: the correct skill writes no bytecode, and with -B neither does the interpreter's own startup.
-# has_registry: something is at a registry's name in either governance folder (a file, a folder
-# or a link; the skill says what is wrong with it), or a governance folder cannot be searched
-# (absence is then unknown). Names from the path registry.
+# has_registry: something is at the registry's name, or whether it is cannot be told, as the
+# correct skill reads it (lib/registry_state.py). Only a plain "absent" is no registry.
 has_registry() {
-    local dir
-    for dir in $(. "$SCRIPT_DIR/lib/broomva-paths.sh" && printf '%s %s' "$BROOMVA_REPO_DIR" "$BROOMVA_REPO_LEGACY_DIR"); do
-        { [ -e "$WORKSPACE/$dir/rules.yaml" ] || [ -L "$WORKSPACE/$dir/rules.yaml" ]; } && return 0
-        { { [ -d "$WORKSPACE/$dir" ] || [ -L "$WORKSPACE/$dir" ]; } && ! [ -x "$WORKSPACE/$dir" ]; } && return 0
-    done
-    return 1
+    local state
+    state="$(python3 -I -B "$SCRIPT_DIR/lib/registry_state.py" "$WORKSPACE" 2>/dev/null)" || return 0
+    [ "$state" != absent ]
 }
 rc=0
 python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
