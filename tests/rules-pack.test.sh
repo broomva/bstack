@@ -301,7 +301,8 @@ for blocks in settings["hooks"].values():
         for hook in list(block["hooks"]):
             if hook.get("_bstack_primitive") == "P2":
                 hook["command"] = "/old checkout/scripts/control-gate-hook.sh"
-                block["hooks"].append(hook.copy())
+                block["hooks"].append(dict(hook, _bstack_primitive="legacy"))
+                del hook["_bstack_primitive"]
 path.write_text(json.dumps(settings))
 PYFIX
 is "bootstrap migrates duplicate dead gate entries to the committed portable settings" \

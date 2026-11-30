@@ -1456,7 +1456,7 @@ if [ ${#_HOOK_SETTINGS[@]} -eq 0 ]; then
 elif ! command -v python3 >/dev/null 2>&1; then
     [ "$QUIET" = "0" ] && echo "  [info] python3 unavailable — skipping hook-resolution check"
 else
-    _HOOK_REPORT=$(python3 - "$HOME" "${_HOOK_SETTINGS[@]}" <<'PYEOF'
+    _HOOK_REPORT=$(python3 - "$HOME" "$WORKSPACE" "${_HOOK_SETTINGS[@]}" <<'PYEOF'
 import json, os, shlex, sys
 home = sys.argv[1]
 roots = (os.path.join(home, ".claude", "skills") + os.sep,
@@ -1499,13 +1499,16 @@ def script_path(cmd):
             continue   # env assignment VAR=val
         if t in ("sh", "bash", "zsh", "dash") and i + 1 < len(toks) and toks[i + 1] == "-c":
             return None   # sh -c '<code>' — the next token is code, not a path
+        for prefix in ("$CLAUDE_PROJECT_DIR/", "${CLAUDE_PROJECT_DIR}/"):
+            if t.startswith(prefix):
+                return os.path.join(sys.argv[2], t[len(prefix):])
         if t.startswith("/"):
             return t
         # otherwise a bare command/interpreter (python3, make, node) — keep scanning
     return None   # no absolute script path to verify
 
 dangling, softmiss, seen = [], [], set()
-for path_file in sys.argv[2:]:
+for path_file in sys.argv[3:]:
     try:
         data = json.load(open(path_file))
     except Exception:
@@ -1543,7 +1546,7 @@ PYEOF
             [ -z "${_kind:-}" ] && continue
             if [ "$_kind" = "HARD" ]; then
                 gap "wired hook command dangles: $_p" \
-                    "re-run 'bstack repair' (re-roots bstack hooks at \$BSTACK_REPO); if custom, fix its path in .claude/settings.json"
+                    "re-run 'bstack repair' to restore managed hook paths; if custom, fix its path in .claude/settings.json"
             else
                 [ "$QUIET" = "0" ] && echo "  [info] companion skill '$_name' not installed yet (hook $_p) — 'npx skills add broomva/skills --skill $_name -g'"
             fi

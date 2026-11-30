@@ -54,7 +54,7 @@ SETTINGS="$TW/.claude/settings.json"
 if [ ! -f "$SETTINGS" ]; then
   fail "bootstrap produced no .claude/settings.json"
 elif python3 - "$SETTINGS" "$TH" <<'PY'
-import json, os, sys
+import json, os, shlex, sys
 settings, home = sys.argv[1], sys.argv[2]
 roots = (os.path.join(home, ".claude", "skills") + os.sep,
          os.path.join(home, ".agents", "skills") + os.sep)
@@ -63,9 +63,11 @@ for event, blocks in json.load(open(settings)).get("hooks", {}).items():
     for b in blocks:
         for h in b.get("hooks", []):
             cmd = h.get("command", "")
-            # First absolute-path token (interpreter-aware, matches doctor §25).
-            path = next((t for t in cmd.split() if t.startswith("/")), "")
+            project = os.path.dirname(os.path.dirname(settings))
+            tokens = [t.replace("$CLAUDE_PROJECT_DIR/", project + "/") for t in shlex.split(cmd)]
+            path = next((t for t in tokens if t.startswith("/")), "")
             if not path:
+                bad.append(f"{event}: could not resolve {cmd}")
                 continue
             tolerated = False
             for r in roots:
@@ -157,12 +159,12 @@ p = sys.argv[1]
 d = json.load(open(p))
 d.setdefault("hooks", {}).setdefault("SessionStart", []).append(
     {"hooks": [{"type": "command",
-                "command": "/nonexistent/bstack/scripts/ghost-hook.sh",
+                "command": '"$CLAUDE_PROJECT_DIR"/scripts/ghost-hook.sh',
                 "_bstack_primitive": "test"}]})
 json.dump(d, open(p, "w"), indent=2)
 PY
 D5_OUT=$(HOME="$TH" BROOMVA_WORKSPACE="$TW" bash "$REPO/scripts/doctor.sh" 2>&1)
-if echo "$D5_OUT" | grep -q "wired hook command dangles: /nonexistent/bstack/scripts/ghost-hook.sh"; then
+if echo "$D5_OUT" | grep -q "wired hook command dangles: $TW/scripts/ghost-hook.sh"; then
   pass "Bug 1 (doctor §25): a dangling wired hook is hard-gapped, not silently green"
 else
   fail "Bug 1 (doctor §25): dangling wired hook not caught by doctor"

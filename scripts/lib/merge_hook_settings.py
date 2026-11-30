@@ -10,6 +10,14 @@ def basename(command):
     return Path(head.removeprefix("bstack hook ")).name
 
 
+def stale_legacy_path(command, name):
+    # Legacy bootstrap wrote bare absolute paths, including spaces. Restrict
+    # recovery of unmarked entries to missing targets at the shipped location.
+    script = command.removeprefix("python3 -I ").split(" --", 1)[0]
+    return (script.startswith("/") and script.endswith("/scripts/" + name)
+            and not os.path.exists(script))
+
+
 def merge(current, template, plugin_hooks):
     events = current.setdefault("hooks", {})
     for event, blocks in list(events.items()):
@@ -34,10 +42,12 @@ def merge(current, template, plugin_hooks):
                     kept = []
                     for existing in block.get("hooks", []):
                         if basename(existing.get("command")) == name:
-                            if existing.get("_bstack_primitive") == hook["_bstack_primitive"]:
+                            if (existing.get("_bstack_primitive") == hook["_bstack_primitive"]
+                                    or stale_legacy_path(existing["command"], name)):
                                 if found:
                                     continue
                                 existing["command"] = hook["command"]
+                                existing["_bstack_primitive"] = hook["_bstack_primitive"]
                             found = True
                         kept.append(existing)
                     block["hooks"] = kept
