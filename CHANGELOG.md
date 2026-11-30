@@ -1,5 +1,155 @@
 # Changelog
 
+## 0.55.0 — 2026-11-29
+
+### feat(bootstrap): bootstrap ends with a rule registry that replays the control gate it wired (BRO-4147)
+
+bstack's own tests check the control gate inside the bstack repository
+(`tests/hook-python-isolation.test.sh`). Nothing checked it in the workspace it is installed
+into. The `correct` skill (broomva/skills) does that. It keeps a rule registry in the
+workspace's governance folder and replays each rule's proofs and controls through the hook
+entry the harness would run. Bootstrap now calls it and ships the rows for bstack's own
+hooks.
+
+- **`references/rules-pack.yaml`** — five rows that replay `scripts/control-gate-hook.sh`,
+  entries for the five hooks bootstrap wires that enforce nothing, and two `gap` rows for
+  hooks that enforce something and are not replayed (the git pre-commit rate gate, and the
+  Stop hook that continues a stalled arc; BRO-4159). The gate matches regular expressions,
+  so each rule says what it is for and then quotes the pattern that is all the gate enforces
+  of it. Ways found so far to do what a rule forbids without matching its pattern are known
+  misses in the rows, each with its ticket (BRO-4169; BRO-4159 for the shell redirect into a
+  secrets file);
+  they are examples, not a complete list, and the replay counts them in its output. No row is certified by a real harness session.
+- **Bootstrap phase 3.7** runs `scripts/rules-registry.sh`, which finds the skill and runs
+  its `correct.py init --pack references/rules-pack.yaml`, and reports the skill's exit
+  status. A workspace with no registry gets one (the skill's starter rule plus the pack)
+  and it is replayed. In a workspace that has one, phase 3.7 writes no
+  registry, policy or hook file; the workspace is replayed and told which rows of the pack it lacks or holds differently.
+  Bootstrap's earlier phases work there as before (they scaffold a policy file, settings and
+  hook scripts that are missing): a custom `.githooks/pre-commit` is moved
+  to `.pre-commit.local`, and the settings file gains the gate's `MultiEdit` entry. A
+  replay runs the workspace's own hooks and the registry's own commands (`proof_test`,
+  `applies`), with the caller's environment; they are the workspace's code and write what
+  they write (the starter hook leaves `scripts/__pycache__`). Replaying a registry trusts it.
+  A failure in the phase never aborts bootstrap. Bootstrap needs `python3` before it reaches
+  the phase, as it did before this version. The phase's output goes to the terminal as it happens. It waits for the
+  skill as bootstrap waits for every tool it calls; there is no time limit, and Ctrl-C
+  stops both. Without a copy of the skill that has `init --pack` it prints the install
+  command and writes no registry. `BSTACK_SKIP_RULES=1` skips the phase.
+- **`bstack rules`** runs the skill's `status` by default and reports which parts of bstack's
+  pack are missing or differ. `bstack rules check` replays the existing registry. The registry
+  is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
+  exit status.
+- **`bstack doctor`** says, as an advisory line, what is at the rule registry's name in the
+  workspace it audited: present, something that is not a file, none, or unknown (a folder
+  could not be looked into). It reads the name as the correct skill does, through one probe
+  (`scripts/lib/registry_state.py`, the skill's own stat rule), which `bstack rules` uses
+  too. It prints no path or command, starts no skill and no hook, is hidden by `--quiet`, and
+  changes neither the totals nor the exit status.
+- **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
+  `main` and `master`. A workspace that gets its registry from this phase has that hook
+  from then on. The skill says so when the hook is written, before the replay, and
+  bootstrap shows it at once.
+- **Upgrading a workspace bootstrapped before 0.55.0.** The rule runner reads the policy
+  file's hard gates from a `gates.hard` list, and a policy file scaffolded before 0.55.0 has
+  none unless its owner has added one. bstack does not edit the policy file, and this note prescribes no edit: what belongs
+  in the list is the policy's own gates that carry a `pattern:`, and only its owner knows
+  them. Until the policy file declares the list, the replay says it cannot read the hard
+  gates and exits 1, and bootstrap points here. A policy whose owner has already declared a
+  valid `gates.hard` list replays without this step.
+- **`correct` joins the required roster** (`references/companion-skills.yaml`), both plugin
+  marketplaces (`./governance/correct`), and the install check in `SKILL.md`.
+- **fix: the control gate is registered for `MultiEdit`.** The hook has handled the
+  tool, and the settings snippet registered it for `Bash`, `Write` and `Edit` only, so a
+  MultiEdit on a secrets file was never sent to it. Found by the replay. A MultiEdit whose
+  path matches one of the gate's path patterns is refused from this version on, including
+  harmless ones such as a file named `credentials-guide.md`.
+- **Bootstrap says when a hook script it keeps differs** from this version's copy. It kept such a
+  script without a word.
+- **`gates.hard: []` in the policy template.**
+- **Limits.**
+  - `scripts/control-gate-hook.sh` is not changed by this version. It reads
+    `.control/policy.yaml`. The skill's registry reads `.broomva/policy.yaml` when one is
+    there, else `.control/policy.yaml`. In a workspace with a policy file in each folder
+    the gate enforces the `pattern:` lines of one and the registry's completeness check
+    accounts for the gates of the other: completeness asks for no row for a pattern that is
+    only in `.control/policy.yaml`, and the gate does not enforce a pattern that is only
+    in `.broomva/policy.yaml`. Removing `.control/policy.yaml` leaves the gate with no policy
+    patterns. Bootstrap prints nothing about any of this; its doctor phase reports a name
+    that is under both folders. Bootstrap also still scaffolds `.control/policy.yaml` in a
+    workspace whose policy is in `.broomva/`, which makes it such a workspace (BRO-4200;
+    the scaffold and the readers predate this version).
+  - With the bstack plugin enabled, six of the hooks bootstrap would wire come from the
+    plugin's `hooks.json` (which carries other hooks of the plugin's own as well), and the
+    runner does not read that file (BRO-3811). The replay then covers the hooks in the settings
+    files only, and bootstrap says so after the phase.
+  - A registry that exists is never edited. Rows the pack gains in a later release are
+    listed by bootstrap (the skill exits 3 when the replay passed) and are copied by hand.
+  - bstack sets no time limit on the replay. The skill's runner limits each case it
+    replays, so a registry with many rows can still take minutes, and a copy of the skill
+    that hangs holds bootstrap until it is stopped by hand.
+  - Besides its own patterns the gate enforces every line of the policy file of the form
+    `pattern: <regex>`, under any key, and does not read a line that begins `- pattern:`.
+    It takes the rest of the line as the pattern, a trailing `# comment` included.
+    The registry accounts only for patterns under `gates.hard` (BRO-4169).
+  - A workspace whose name ends in a space gets no registry: the skill drops trailing
+    whitespace from git's top level and refuses it (BRO-4268); bootstrap says so and goes on.
+  - A workspace whose path has a space or a `'` in it gets hook commands that cannot run; the first replay fails the gate's rows.
+    A `"` in the path stops bootstrap's hook setup with exit 1 before phase 3.7, as before this version
+    (BRO-4184; it predates this version, and nothing reported it before).
+  - A replay runs the workspace's hooks, and the skill's starter hook leaves
+    `scripts/__pycache__` in the workspace (BRO-4185).
+  - `bin/bstack` and `scripts/rules-registry.sh` are safe under a caller's `CDPATH`. `scripts/bootstrap.sh` and
+    other bstack scripts, called by a relative path with `CDPATH` set, are not (BRO-4204; it
+    predates this version).
+  - The skill is looked for in `~/.claude/skills/correct` and `~/.agents/skills/correct`. A
+    copy installed another way (a plugin marketplace cache) is named with `BSTACK_CORRECT`.
+  - `tests/rules-pack.test.sh` runs against one pinned commit of the skill
+    (`.github/workflows/ci.yml`), not against whatever copy a user has installed.
+- **What an earlier draft of this change had and this one does not.** A `verify` command,
+  a doctor section that replayed the registry, a script that added `gates.hard` to an
+  older policy file, and a time limit on the replay. Review rounds found defects in each,
+  mostly where they re-derived something the skill already decides, and they were cut.
+  `bstack rules [status|check]` came back in this version as a thin caller of the skill's
+  own commands, and doctor's §34 as a check that a registry file is there (BRO-4192).
+- **`bstack rules` and doctor §34.** `bstack rules` runs the skill's `status` (the default)
+  or `check` on one workspace, chosen in one place (`select_workspace` in
+  `scripts/rules-registry.sh`): `$BROOMVA_WORKSPACE` as given, else the current directory.
+  The configured default workspace is not read: its reader keeps the first word of the
+  config line and the resolver falls back to the current directory, so it cannot say for
+  certain which directory was meant (BRO-4267). The skill gets the physical path of the
+  directory meant; a name holding a newline or beginning with `~` is refused before the
+  skill runs. Doctor's §34 only says whether a registry is there (in the workspace doctor
+  audits, which can be the configured one). Of the `bstack`
+  commands only bootstrap writes a registry; its script, `scripts/rules-registry.sh init`,
+  writes only into the workspace `BROOMVA_WORKSPACE` names and refuses without one. A
+  `BSTACK_CORRECT` holding a newline is refused; the caller's `GIT_DIR`/`GIT_WORK_TREE`
+  are cleared for the script and the skill. Doctor's own workspace discovery is unchanged.
+  Any skill exit status other than 0 and 3 is named
+  on stderr, and an exit 2 with nothing at the registry's name points at `bstack bootstrap`. The copy of the skill it finds runs as the user's own code, with the
+  user's environment; the text check that picks it tells an old copy from a new one and is
+  not a trust check. From a subdirectory, `bstack rules` reads that subdirectory, while
+  doctor audits the workspace its resolver finds; discovery from subdirectories, linked
+  worktrees and `.broomva/`-only workspaces is BRO-4267.
+- **Test:** `tests/rules-pack.test.sh` bootstraps scratch repositories under scratch home
+  directories, with git reading no outside configuration and every `BSTACK_*` variable of
+  the caller dropped, on both wiring paths (every hook by hand, and plugin preferred). The
+  rules must quote the gate's nine patterns character for character. A fresh bootstrap
+  replays with exit 0; a second one writes no registry file and leaves the registry as it
+  was (its replay can recreate the starter hook's `scripts/__pycache__`). Removing any one of the nine patterns makes exactly
+  one row of the registry fail, the one that replays it, and each rule must quote exactly
+  the patterns its row replays. An allow-all gate fails all five
+  of the pack's hook rows. Also covered: a policy file from before 0.55.0, before and after
+  it declares its hard gates; a policy in each governance folder; a registry that differs
+  from the pack; a skill that is missing, too old, crashes, or is still running when its
+  first line must already be on the terminal, or ends with 127 itself; a skill path that
+  begins with a dash; `bstack rules` and doctor from another checkout with a configured
+  workspace; `bstack rules init` refused, and the wrapper's `init` refusing without a
+  named workspace and writing where `BROOMVA_WORKSPACE` names; a named workspace or
+  skill path holding a newline or beginning with `~`; a stray `GIT_DIR`; an ignored file
+  whose name holds a newline; no `python3`; no `HOME`; `CDPATH` set. The number of assertions is asserted.
+  `tests/plugin-preference.test.sh` now expects the gate under four matchers.
+
 ## 0.54.0 — 2026-11-29
 
 ### feat(paths): register legacy machine writer folders (BRO-4251)

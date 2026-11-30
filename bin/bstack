@@ -10,6 +10,9 @@
 #   bstack --help | -h | help
 #   bstack --version | -V | version
 set -euo pipefail
+# With CDPATH set, `cd` prints the directory it chose and the install directory below would
+# be read as two paths.
+unset CDPATH
 
 BSTACK_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPTS_DIR="$BSTACK_DIR/scripts"
@@ -23,6 +26,8 @@ Validation:
   doctor [--quiet|--strict]       Lint primitive-contract compliance.
   doctor --baseline-roots [--force]  Record legacy machine folders.
   doctor --baseline-entries [--force]  Acknowledge scheduled jobs and hooks.
+  rules [status|check]            Inspect the rule registry (default: status), or
+                                  replay its rules. bootstrap writes the registry.
   validate                        Validate skill frontmatter health.
   verify <contract> <record.json>  Check a versioned verification record.
                                   Contracts: review-result, claim-review,
@@ -382,6 +387,21 @@ case "$cmd" in
     -h|--help|help)         usage ;;
     -V|--version|version)   bstack_version ;;
     doctor)                 exec bash "$SCRIPTS_DIR/doctor.sh" "$@" ;;
+    rules)
+        if [ "$#" -eq 0 ]; then set -- status; fi
+        case "$#:$1" in
+            1:status|1:check) ;;
+            1:-h|1:--help|1:help)
+                echo "usage: bstack rules [status|check]   (the registry is written by bstack bootstrap)"
+                exit 0 ;;
+            *:init)
+                echo "bstack rules: the registry is written by bstack bootstrap (phase 3.7); run bstack bootstrap <workspace>. Nothing was run." >&2
+                exit 2 ;;
+            *)
+                echo "bstack rules: expected [status|check]" >&2
+                exit 2 ;;
+        esac
+        exec bash "$SCRIPTS_DIR/rules-registry.sh" "$@" ;;
     validate)               exec bash "$SCRIPTS_DIR/validate.sh" "$@" ;;
     repair)                 exec bash "$SCRIPTS_DIR/repair.sh" "$@" ;;
     bootstrap)              exec bash "$SCRIPTS_DIR/bootstrap.sh" "$@" ;;

@@ -161,7 +161,7 @@ If the preamble printed `ONBOARDING: bstack not yet initialized`: jump to the **
 # ─── Skill roster check ──────────────────────────────────────
 AGENTS_DIR="${HOME}/.agents/skills"
 CLAUDE_DIR="${HOME}/.claude/skills"
-ROSTER=(autonomous cross-review agentic-control-kernel control-metalayer-loop harness-engineering-playbook p9 agent-consciousness knowledge-graph-memory prompt-library symphony symphony-forge autoany deep-dive-research-orchestrator skills skills-showcase arcan-glass next-forge alkosto-wait-optimizer content-creation finance-substrate seo-llmeo brand-icons pre-mortem braindump morning-briefing drift-check strategy-critique stakeholder-update decision-log weekly-review role-x)
+ROSTER=(autonomous cross-review agentic-control-kernel control-metalayer-loop harness-engineering-playbook p9 agent-consciousness knowledge-graph-memory prompt-library symphony symphony-forge autoany deep-dive-research-orchestrator skills skills-showcase arcan-glass next-forge alkosto-wait-optimizer content-creation finance-substrate seo-llmeo brand-icons pre-mortem braindump morning-briefing drift-check strategy-critique stakeholder-update decision-log weekly-review role-x correct)
 INSTALLED=0; MISSING=()
 for s in "${ROSTER[@]}"; do
   if [ -d "$AGENTS_DIR/$s" ] || [ -d "$CLAUDE_DIR/$s" ]; then
@@ -170,11 +170,11 @@ for s in "${ROSTER[@]}"; do
     MISSING+=("$s")
   fi
 done
-echo "bstack: $INSTALLED/${#ROSTER[@]} skills installed (30 total)"
+echo "bstack: $INSTALLED/${#ROSTER[@]} skills of this list installed"
 [ ${#MISSING[@]} -gt 0 ] && echo "Missing: ${MISSING[*]}"
 ```
 
-Report the count. If all 30 present, say "bstack fully installed." If any missing, list them and offer the `bootstrap` command.
+Report the count. If none is missing, say "bstack fully installed." If any is missing, list them and offer the `bootstrap` command. (The list above is a snapshot; `references/companion-skills.yaml` is the roster, and `bstack skills status` reads it.)
 
 After skill check, run the harness validation:
 
@@ -264,6 +264,7 @@ Future sessions inspect this for state. `bootstrap_status: failed` is captured t
    - `.claude/settings.json` (P1, P2, P7 hook wiring)
 3. Adds `make` targets to existing Makefile (or creates one): `bstack-check`, `control-audit`, `janitor`, `bstack-primitive-lint` (G-L3-1), `bstack-rule-of-three` (G-L3-2), `bstack-l3-trust` (combined L3 gates)
 4. Installs pre-commit hook (`.githooks/pre-commit`) via `git config core.hooksPath .githooks`
+   - Then **replays the control gate it wired**: `scripts/rules-registry.sh` finds the `correct` skill and runs its `init --pack references/rules-pack.yaml`, which writes a rule registry in the governance folder (the skill's starter rule plus bstack's rows) and runs every proof and control through the hook entry the harness would run. The starter rule comes with a hook that refuses edits on `main` and `master` where the harness runs it; the replay checks that it is registered. In a workspace that already has a registry, phase 3.7 writes no registry, policy or hook file (bootstrap's earlier phases work as before and scaffold what is missing); the workspace is replayed and told which of bstack's rows it lacks. A replay runs the workspace's own hooks and the registry's own commands (`proof_test`, `applies`) with the caller's environment, so replaying a registry trusts it (the starter hook leaves `scripts/__pycache__`). To replay later, run `bstack rules check`. Two of bstack's enforcing hooks have gap rows and are not replayed, and with the bstack plugin enabled the replay does not see the plugin's own hooks (BRO-3811). For a workspace bootstrapped before 0.55.0 whose policy file has no `gates.hard` list, see "Upgrading a workspace" in the 0.55.0 entry of `CHANGELOG.md`: the first replay there exits 1. Bootstrap needs `python3` before it reaches this phase, as it did before 0.55.0. The copy of the skill it finds runs as the user's own code, with the user's environment. Skip with `BSTACK_SKIP_RULES=1`
 5. Runs `bstack doctor` to verify primitive contract compliance + `make bstack-l3-trust` to verify L3 gates pass
 6. Reports a *bootstrap receipt* — what was installed, what was scaffolded, what was already present
 7. **Recommends invoking `/autonomous` for the user's next substantive work unit** — the substrate is installed; the canonical mode is ready to engage
@@ -321,6 +322,18 @@ bstack bootstrap  =  STRUCTURED flow      →   GENERATIVE flow            →  
 Modes: default (full report), `--quiet` (only gaps), `--strict` (exit 1 on gap, for CI lanes). **Always exits 0 by default.** Each gap includes an actionable `→ fix:` hint.
 
 `bootstrap` invokes `doctor --quiet` automatically as its final step. The L3 trust gate (check 8) is the *substrate-level* equivalent of the new mode's anti-rationalization layer — both close the failure mode where governance evolves without machine-checkable evidence behind it.
+
+The rule registry section of `bstack doctor` says what is at the registry's name in the
+workspace it audited (present, not a file, none, or unknown), read as the correct skill reads
+it. `bstack rules status` compares a registry with bstack's pack. The section prints no path,
+starts no skill, is advisory and is hidden by `--quiet`.
+
+### `rules` — inspect or replay the rule registry
+
+Run `bstack rules` or `bstack rules status` in a workspace (or name it in
+`BROOMVA_WORKSPACE`) to read its registry and see which parts of bstack's pack are missing
+or differ; the configured default workspace is not read (BRO-4267). This starts no hooks. Run `bstack rules check` to replay the registry. The registry is
+written by `bstack bootstrap`; `bstack rules init` is refused and points there. The CLI passes through the `correct` skill's exit status.
 
 ### `repair` — apply targeted fixes
 

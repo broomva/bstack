@@ -20,7 +20,7 @@
 #   4. .control/policy.yaml has required blocks (ci_watch, ci_heal, auto_merge)
 #   5. .claude/settings.json hooks wire the expected primitive scripts:
 #      - P1: scripts/conversation-bridge-hook.sh (Stop + Notification)
-#      - P2: scripts/control-gate-hook.sh (PreToolUse — Bash/Write/Edit)
+#      - P2: scripts/control-gate-hook.sh (PreToolUse — Bash/Write/Edit/MultiEdit)
 #      - P7: scripts/skill-freshness-hook.sh (SessionStart)
 #      - P17: ~/.agents/skills/role-x/scripts/role-x-intake-hook.sh (UserPromptSubmit)
 #      - P17: ~/.agents/skills/role-x/scripts/role-x-coverage-hook.sh (SessionStart)
@@ -2238,6 +2238,21 @@ case "$_tree_status" in
        _TREE_ENTRY_FAILURE=1
        gap "working-tree entry ratchet failed" "see the failure above" ;;
 esac
+
+# Say what is at the rule registry's name in the workspace audited above, as the correct skill
+# reads it (scripts/lib/registry_state.py: the skill's own stat rule, one place). Advisory: no
+# skill is started, no path is printed, and the totals and strict mode do not change.
+section "34. Rule registry (advisory)"
+if [ "$QUIET" = "0" ]; then
+    _rules_state="$(python3 -I -B "$BSTACK_REPO/scripts/lib/registry_state.py" "$WORKSPACE" 2>/dev/null)" || _rules_state=""
+    case "$_rules_state" in
+        "present "*) echo "  [info] rule registry: present (${_rules_state#present })" ;;
+        "notfile "*) echo "  [info] rule registry: something that is not a file is at ${_rules_state#notfile }" ;;
+        "unknown "*) echo "  [info] rule registry: unknown (${_rules_state#unknown })" ;;
+        absent) echo "  [info] rule registry: none" ;;
+        *) echo "  [info] rule registry: not checked (python3 could not run the check)" ;;
+    esac
+fi
 
 # ── summary ─────────────────────────────────────────────────────────────────
 echo ""
