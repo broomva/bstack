@@ -404,6 +404,20 @@ case "$cmd" in
         exec bash "$SCRIPTS_DIR/rules-registry.sh" "$@" ;;
     validate)               exec bash "$SCRIPTS_DIR/validate.sh" "$@" ;;
     repair)                 exec bash "$SCRIPTS_DIR/repair.sh" "$@" ;;
+    hook)
+        name="${1:-}"
+        case "$name" in
+            role-x-intake-hook.sh|role-x-coverage-hook.sh)
+                shift
+                exec bash "$HOME/.agents/skills/role-x/scripts/$name" "$@" ;;
+            leverage-sensor.py)
+                shift
+                exec python3 -I "$SCRIPTS_DIR/$name" "$@" ;;
+            bstack-autoupdate-hook.sh|knowledge-wakeup-hook.sh|auth-preflight-hook.sh|autonomous-posture-hook.sh|arc-continuation-hook.sh|l3-stability-pretool-hook.sh)
+                shift
+                exec bash "$SCRIPTS_DIR/$name" "$@" ;;
+            *) echo "bstack hook: unknown hook $name" >&2; exit 2 ;;
+        esac ;;
     bootstrap)              exec bash "$SCRIPTS_DIR/bootstrap.sh" "$@" ;;
     onboard)                exec bash "$SCRIPTS_DIR/onboard.sh" "$@" ;;
     revamp)                 exec bash "$SCRIPTS_DIR/revamp.sh" "$@" ;;

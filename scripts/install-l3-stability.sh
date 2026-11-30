@@ -164,60 +164,7 @@ elif ! command -v python3 >/dev/null 2>&1; then
     SKIPPED=$((SKIPPED + 1))
 else
     mkdir -p "$(dirname "$SETTINGS")"
-    python3 - "$SETTINGS" "$SNIPPET" "$BSTACK_REPO" <<'PYEOF' && INSTALLED=$((INSTALLED + 1)) || true
-import sys, json, os
-from pathlib import Path
-
-settings_path = Path(sys.argv[1])
-snippet_path = Path(sys.argv[2])
-bstack_repo = sys.argv[3]
-
-# Load existing settings (or start fresh)
-if settings_path.exists():
-    try:
-        with settings_path.open() as f:
-            settings = json.load(f)
-    except json.JSONDecodeError:
-        print(f"  [skip] {settings_path} is not valid JSON; leaving alone")
-        sys.exit(1)
-else:
-    settings = {}
-
-# Load snippet
-with snippet_path.open() as f:
-    snippet = json.load(f)
-
-settings.setdefault("hooks", {})
-pre_tool = settings["hooks"].setdefault("PreToolUse", [])
-
-# Idempotent: skip if any existing entry has _bstack_primitive == "L3-G0"
-already = any(
-    any(h.get("_bstack_primitive") == "L3-G0" for h in entry.get("hooks", []))
-    for entry in pre_tool
-)
-
-if already:
-    print(f"  [skip] .claude/settings.json (L3-G0 PreToolUse hook already present)")
-    sys.exit(0)
-
-# Substitute $BSTACK_REPO in the snippet's command paths
-def substitute(o):
-    if isinstance(o, dict):
-        return {k: substitute(v) for k, v in o.items()}
-    if isinstance(o, list):
-        return [substitute(x) for x in o]
-    if isinstance(o, str):
-        return o.replace("$BSTACK_REPO", bstack_repo)
-    return o
-
-snippet = substitute(snippet)
-pre_tool.extend(snippet["hooks"]["PreToolUse"])
-
-with settings_path.open("w") as f:
-    json.dump(settings, f, indent=2)
-
-print(f"  [ok]   {settings_path} (L3-G0 PreToolUse hook merged)")
-PYEOF
+    python3 -I "$BSTACK_REPO/scripts/lib/merge_hook_settings.py" "$SETTINGS" "$SNIPPET" && INSTALLED=$((INSTALLED + 1))
 fi
 
 # ── Summary ─────────────────────────────────────────────────────────────────
