@@ -792,10 +792,10 @@ run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
 
 # The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
-printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("isolated=%%d" %% sys.flags.isolated)\n' >"$TMP/flags-correct.py"
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("ignore_environment=%%d no_user_site=%%d" %% (sys.flags.ignore_environment, sys.flags.no_user_site))\n' >"$TMP/flags-correct.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/flags-correct.py" bash "$SCRIPT" status
 is "the skill is started with -B" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
-is "the skill is started with -I" test "$(grep -cx 'isolated=1' "$OUT")" = 1
+is "the skill ignores Python environment overrides and allows the user site" test "$(grep -cx 'ignore_environment=1 no_user_site=0' "$OUT")" = 1
 
 # Doctor starts no skill: a skill that would leave a mark is never run by it.
 cat >"$TMP/marking-correct.py" <<PY
