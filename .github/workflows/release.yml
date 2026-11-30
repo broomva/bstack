@@ -22,6 +22,8 @@ concurrency:
 
 jobs:
   release:
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     name: Tag + GitHub Release
     runs-on: ubuntu-latest
     steps:
@@ -157,3 +159,13 @@ jobs:
           # Upload as release assets.
           gh release upload "$tag" "$tarball" "${tarball}.sha256" --clobber
           echo "  ✓ uploaded $tarball + sha256 to $tag"
+
+  regenerate-template:
+    needs: release
+    permissions:
+      contents: read
+    uses: ./.github/workflows/regenerate-template.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets:
+      TEMPLATE_APP_PRIVATE_KEY: ${{ secrets.TEMPLATE_APP_PRIVATE_KEY }}
