@@ -405,26 +405,28 @@ case "$cmd" in
     validate)               exec bash "$SCRIPTS_DIR/validate.sh" "$@" ;;
     repair)                 exec bash "$SCRIPTS_DIR/repair.sh" "$@" ;;
     hook)
+        probe=0
+        if [ "${1:-}" = "--supports" ]; then probe=1; shift; fi
         name="${1:-}"
         case "$name" in
             role-x-intake-hook.sh|role-x-coverage-hook.sh)
-                shift
-                for skill_root in "$HOME/.agents/skills" "$HOME/.claude/skills"; do
-                    script="$skill_root/role-x/scripts/$name"
-                    if [ -f "$script" ] && [ -r "$script" ]; then
-                        exec bash "$script" "$@"
-                    fi
-                done
-                echo "bstack hook: install role-x to run $name" >&2
-                exit 127 ;;
-            leverage-sensor.py)
-                shift
-                exec python3 -I "$SCRIPTS_DIR/$name" "$@" ;;
+                runner=bash
+                script="$HOME/.agents/skills/role-x/scripts/$name"
+                if [ ! -f "$script" ]; then script="$HOME/.claude/skills/role-x/scripts/$name"; fi ;;
+            leverage-sensor.py) runner=python3; script="$SCRIPTS_DIR/$name" ;;
             bstack-autoupdate-hook.sh|knowledge-wakeup-hook.sh|auth-preflight-hook.sh|autonomous-posture-hook.sh|arc-continuation-hook.sh|l3-stability-pretool-hook.sh)
-                shift
-                exec bash "$SCRIPTS_DIR/$name" "$@" ;;
-            *) echo "bstack hook: unknown hook $name" >&2; exit 2 ;;
-        esac ;;
+                runner=bash; script="$SCRIPTS_DIR/$name" ;;
+            *) echo "bstack hook: unknown hook $name" >&2; exit 127 ;;
+        esac
+        # Capability queries identify this dispatch protocol without running the hook.
+        if [ "$probe" = 1 ]; then exit 0; fi
+        if [ ! -f "$script" ] || [ ! -r "$script" ]; then
+            echo "bstack hook: cannot read $script" >&2
+            exit 127
+        fi
+        shift
+        if [ "$runner" = python3 ]; then exec python3 -I "$script" "$@"; fi
+        exec bash "$script" "$@" ;;
     bootstrap)              exec bash "$SCRIPTS_DIR/bootstrap.sh" "$@" ;;
     onboard)                exec bash "$SCRIPTS_DIR/onboard.sh" "$@" ;;
     revamp)                 exec bash "$SCRIPTS_DIR/revamp.sh" "$@" ;;

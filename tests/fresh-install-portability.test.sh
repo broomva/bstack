@@ -102,6 +102,22 @@ for skill_root in .claude .agents; do
   fi
 done
 
+# An old dispatcher returns 2 for unknown commands. The harness reserves that
+# status for a hook decision, so only a successfully dispatched hook may send it.
+mkdir -p "$TH/old-bin"
+printf '%s\n' '#!/bin/sh' 'exit 2' > "$TH/old-bin/bstack"
+chmod +x "$TH/old-bin/bstack"
+launcher="$TW/scripts/bstack-hooks/role-x-intake-hook.sh"
+rc=0
+PATH="$TH/old-bin:$PATH" "$launcher" </dev/null >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 127 ]; then pass "incompatible dispatcher returns a setup error"; else fail "old dispatcher returned $rc"; fi
+report=$(HOME="$TH" BROOMVA_WORKSPACE="$TW" PATH="$TH/old-bin:$PATH" bash "$REPO/scripts/doctor.sh" 2>&1)
+if grep -Fq '[gap] project hook launcher requires bstack' <<< "$report"; then pass "doctor detects an old dispatcher on PATH"; else fail "doctor missed the old dispatcher"; fi
+printf '%s\n' 'read -r payload' 'echo "$payload"' 'exit 2' > "$role_home/.agents/skills/role-x/scripts/role-x-intake-hook.sh"
+rc=0
+reply=$(HOME="$role_home" PATH="$REPO/bin:$PATH" "$launcher" <<< 'hook input') || rc=$?
+if [ "$rc" = 2 ] && [ "$reply" = 'hook input' ]; then pass "a real hook receives stdin and can return 2"; else fail "hook input or status lost"; fi
+
 # ── Assertion 2 (Bug 2): leverage-setpoints.yaml seeded with non-empty metrics ─
 SP="$TW/.control/leverage-setpoints.yaml"
 if [ -f "$SP" ] && grep -qE '^[[:space:]]*-[[:space:]]*id:[[:space:]]*m[0-9]' "$SP"; then

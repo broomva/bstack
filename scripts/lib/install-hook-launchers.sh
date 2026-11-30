@@ -4,9 +4,15 @@ set -eu
 target="$1/scripts/bstack-hooks"
 shift
 mkdir -p "$target"
+template="$(dirname "$0")/../../assets/templates/bstack-hook-launcher.sh"
 for hook in "$@"; do
-    if [ ! -e "$target/$hook" ] && [ ! -L "$target/$hook" ]; then
-        (set -C; printf '%s\n' '#!/bin/sh' 'exec bstack hook "${0##*/}" "$@"' > "$target/$hook")
-        chmod +x "$target/$hook"
+    dest="$target/$hook"
+    if [ -L "$dest" ]; then continue; fi
+    if [ -f "$dest" ]; then
+        # Upgrade only the exact launcher shipped before capability checks.
+        if ! printf '%s\n' '#!/bin/sh' 'exec bstack hook "${0##*/}" "$@"' | cmp -s - "$dest"; then continue; fi
+    elif [ -e "$dest" ]; then
+        continue
     fi
+    install -m 755 "$template" "$dest"
 done
