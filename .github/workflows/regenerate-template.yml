@@ -72,6 +72,9 @@ jobs:
           private-key: ${{ secrets.TEMPLATE_APP_PRIVATE_KEY }}
           owner: broomva
           repositories: agentic-project-template
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
       - name: Propose generated changes
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}

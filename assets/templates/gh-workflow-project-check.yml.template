@@ -4,7 +4,8 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    if: github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != ''
+    runs-on: ${{ vars.PROJECT_CHECK_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,5 +37,5 @@ jobs:
           mkdir "$RUNNER_TEMP/actual"
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/actual"
           rm "$RUNNER_TEMP/actual/README.md" "$RUNNER_TEMP/actual/docs/setup.md"
-          rmdir "$RUNNER_TEMP/actual/docs"
+
           git diff --no-index --exit-code "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"
