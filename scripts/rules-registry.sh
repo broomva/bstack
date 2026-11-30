@@ -152,7 +152,7 @@ has_registry() {
     [ "$state" != absent ]
 }
 rc=0
-python3 -I -B -u -- "$correct" "${args[@]}" || rc=$?
+python3 -E -B -u -- "$correct" "${args[@]}" || rc=$?
 case "$rc" in
     0|3) ;;  # the skill's own report says what happened
     *)
