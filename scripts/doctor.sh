@@ -330,6 +330,9 @@ HOOK_LABELS=(
     "P17 (SessionStart)"
 )
 if [ -f "$SETTINGS" ]; then
+    if grep -q 'scripts/bstack-hooks/' "$SETTINGS" && ! command -v bstack >/dev/null 2>&1; then
+        gap "project hook launchers require bstack on PATH" "add $BSTACK_REPO/bin to the PATH used by the harness"
+    fi
     for i in "${!HOOK_FILES[@]}"; do
         hk="${HOOK_FILES[$i]}"
         label="${HOOK_LABELS[$i]}"

@@ -204,6 +204,7 @@ elif bstack_plugin_preferred && command -v python3 >/dev/null 2>&1; then
     fi
 fi
 
+bash "$SKILL_ROOT/scripts/lib/install-hook-launchers.sh" "$WORKSPACE_DIR" bstack-autoupdate-hook.sh role-x-coverage-hook.sh knowledge-wakeup-hook.sh auth-preflight-hook.sh role-x-intake-hook.sh autonomous-posture-hook.sh arc-continuation-hook.sh || exit 1
 SETTINGS_FILE="$WORKSPACE_DIR/.claude/settings.json"
 if command -v python3 >/dev/null 2>&1; then
     # python3 handles create-or-merge uniformly, applying the plugin filter +

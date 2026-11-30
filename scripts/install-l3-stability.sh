@@ -164,6 +164,7 @@ elif ! command -v python3 >/dev/null 2>&1; then
     SKIPPED=$((SKIPPED + 1))
 else
     mkdir -p "$(dirname "$SETTINGS")"
+    bash "$BSTACK_REPO/scripts/lib/install-hook-launchers.sh" "$WORKSPACE" l3-stability-pretool-hook.sh || exit 1
     python3 -I "$BSTACK_REPO/scripts/lib/merge_hook_settings.py" "$SETTINGS" "$SNIPPET" && INSTALLED=$((INSTALLED + 1))
 fi
 

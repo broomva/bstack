@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bstack hook bstack-autoupdate-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/bstack-autoupdate-hook.sh",
             "timeout": 10,
             "_bstack_primitive": "P7"
           },
@@ -18,20 +18,20 @@
           },
           {
             "type": "command",
-            "command": "bstack hook role-x-coverage-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/role-x-coverage-hook.sh",
             "timeout": 5,
             "_bstack_primitive": "P17"
           },
           {
             "type": "command",
-            "command": "bstack hook knowledge-wakeup-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/knowledge-wakeup-hook.sh",
             "timeout": 10,
             "_bstack_primitive": "loop-wire",
             "_purpose": "Actuation wire: inject the self-improvement loop's worst-gap metric + its corrective actuator into the new session (reads .control/leverage-state.json)"
           },
           {
             "type": "command",
-            "command": "bstack hook auth-preflight-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/auth-preflight-hook.sh",
             "timeout": 8,
             "_bstack_primitive": "auth-preflight",
             "_purpose": "Warn (never block) if gh auth is missing, so an autonomous arc learns it at session start instead of dying on the push/PR step mid-task"
@@ -44,13 +44,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bstack hook role-x-intake-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/role-x-intake-hook.sh",
             "timeout": 5,
             "_bstack_primitive": "P17"
           },
           {
             "type": "command",
-            "command": "bstack hook autonomous-posture-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/autonomous-posture-hook.sh",
             "timeout": 5,
             "_bstack_primitive": "P19",
             "_purpose": "Loop-stall rejection (BRO-1700): self-bootstrap the session arc on /autonomous, then re-stamp the sticky-posture line each turn so the autonomous stance does not decay mid-arc"
@@ -69,7 +69,7 @@
           },
           {
             "type": "command",
-            "command": "bstack hook arc-continuation-hook.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/arc-continuation-hook.sh",
             "timeout": 10,
             "_bstack_primitive": "P19",
             "_purpose": "Loop-stall rejection (BRO-1700): if an autonomous arc is active and the final turn is a no-op terminal (empty / 'No response requested'), return a Stop-hook block so the arc continues instead of parking. Runs after the bridge so capture (and the P6 catalog refresh the bridge now carries, 0.37.2) still happens; bounded drain-retry for the transcript flush race; guarded by consecutive reconcile_count<2 + auto-release on completion"

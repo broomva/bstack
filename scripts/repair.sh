@@ -359,6 +359,9 @@ merge_hooks_into_settings() {
             echo "  [plugin] preferring bstack@skills-dir — plugin hooks skipped + migrated"
         fi
     fi
+    if [ "$DRY_RUN" != "1" ]; then
+        bash "$SKILL_ROOT/scripts/lib/install-hook-launchers.sh" "$WORKSPACE_DIR" bstack-autoupdate-hook.sh role-x-coverage-hook.sh knowledge-wakeup-hook.sh auth-preflight-hook.sh role-x-intake-hook.sh autonomous-posture-hook.sh arc-continuation-hook.sh || return 1
+    fi
     if [ ! -f "$target" ]; then
         if [ "$plugin_preferred" = "1" ]; then
             # Plugin preferred: don't sed the raw snippet (it carries the plugin

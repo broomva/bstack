@@ -50,7 +50,7 @@ if __name__ == "__main__":
     settings, snippet = map(Path, sys.argv[1:3])
     current = json.loads(settings.read_text()) if settings.exists() else {}
     before = json.dumps(current)
-    plugin_hooks = (set(os.environ["BSTACK_PLUGIN_HOOK_BASENAMES"].split())
+    plugin_hooks = (set(os.environ.get("BSTACK_PLUGIN_HOOK_BASENAMES", "").split())
                     if os.environ.get("PLUGIN_PREFERRED") == "1" else set())
     merge(current, json.loads(snippet.read_text()), plugin_hooks)
     if json.dumps(current) != before:

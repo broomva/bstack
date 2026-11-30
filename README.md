@@ -7,8 +7,11 @@ bstack is a **CLI + governance substrate** (not a skill), so it installs by clon
 ```bash
 git clone https://github.com/broomva/bstack.git
 cd bstack
-./bin/bstack bootstrap        # scaffolds governance + wires hooks + installs the skill roster
+export PATH="$PWD/bin:$PATH"
+bstack bootstrap              # scaffolds governance + wires hooks + installs the skill roster
 ```
+
+Keep the clone and add its absolute `bin` directory to the PATH used by your harness on each machine. Project hook launchers call `bstack hook` through that PATH.
 
 `bstack bootstrap` installs the companion-skill roster from the **broomva/skills monorepo** — `npx skills add broomva/skills --skill <name>` per entry (see `references/companion-skills.yaml`). Works with Claude Code, Codex, Gemini CLI, OpenCode, and the [50+ agent CLIs the skills ecosystem supports](https://github.com/vercel-labs/skills).
 

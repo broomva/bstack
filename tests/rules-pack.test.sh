@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=175
+EXPECTED_ASSERTIONS=176
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -306,6 +306,15 @@ path.write_text(json.dumps(settings))
 PYFIX
 is "bootstrap migrates duplicate dead gate entries to the committed portable settings" \
     test "$(boot "$WS"; echo $?; git -C "$WS" diff -- .claude/settings.json)" = "0"
+# Registries written by the previous release name these hooks by basename.
+is "upgrade retains the hook names an existing registry classifies" python3 - "$WS/.claude/settings.json" <<'PYHOOK'
+import json, sys
+settings = json.load(open(sys.argv[1]))
+names = {h["command"].split(" --")[0].split("/")[-1]
+         for blocks in settings["hooks"].values() for block in blocks for h in block["hooks"]}
+assert {"role-x-intake-hook.sh", "autonomous-posture-hook.sh", "arc-continuation-hook.sh",
+        "leverage-sensor.py", "l3-stability-pretool-hook.sh"} <= names
+PYHOOK
 # manifest <dir>: every file under it, ignored ones too, with its content hash; .git and
 # scripts/__pycache__ (above) aside.
 manifest() {

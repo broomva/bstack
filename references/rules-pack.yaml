@@ -49,12 +49,11 @@ registry_version: 1
 
 # Hooks bootstrap registers on an event that could block, which enforce no rule.
 hooks_not_rules:
-  bstack hook arc-continuation-hook.sh: "The stop-hook continuation rule is recorded as a gap below."
-  bstack hook role-x-intake-hook.sh: "UserPromptSubmit lens routing (P17); it adds context and always exits 0, since exit 2 would erase the prompt"
+  role-x-intake-hook.sh: "UserPromptSubmit lens routing (P17); it adds context and always exits 0, since exit 2 would erase the prompt"
   conversation-bridge-hook.sh: "Stop/Notification capture of the session (P1); always exits 0"
-  bstack hook autonomous-posture-hook.sh: "UserPromptSubmit posture line for an active arc (P19); its output is added context and it always exits 0"
-  bstack hook leverage-sensor.py --throttle 21600: "Stop-time sensor of the self-improvement loop; it reads transcripts and writes metrics, and never answers with a decision"
-  bstack hook l3-stability-pretool-hook.sh: "PreToolUse warning on an L3 path (gate G0); it answers approve with a reason or says nothing, and never blocks"
+  autonomous-posture-hook.sh: "UserPromptSubmit posture line for an active arc (P19); its output is added context and it always exits 0"
+  leverage-sensor.py: "Stop-time sensor of the self-improvement loop; it reads transcripts and writes metrics, and never answers with a decision"
+  l3-stability-pretool-hook.sh: "PreToolUse warning on an L3 path (gate G0); it answers approve with a reason or says nothing, and never blocks"
 
 rules:
   - id: no-force-push

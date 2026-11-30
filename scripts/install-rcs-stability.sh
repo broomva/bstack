@@ -87,6 +87,7 @@ elif ! command -v python3 >/dev/null 2>&1; then
     echo "  [skip] python3 not available; cannot merge JSON safely"
 else
     mkdir -p "$(dirname "$SETTINGS")"
+    bash "$BSTACK_REPO/scripts/lib/install-hook-launchers.sh" "$WORKSPACE" leverage-sensor.py || exit 1
     python3 -I "$BSTACK_REPO/scripts/lib/merge_hook_settings.py" "$SETTINGS" "$SNIPPET"
 fi
 
