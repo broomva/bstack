@@ -54,7 +54,7 @@ SETTINGS="$TW/.claude/settings.json"
 if [ ! -f "$SETTINGS" ]; then
   fail "bootstrap produced no .claude/settings.json"
 elif python3 - "$SETTINGS" "$TH" <<'PY'
-import json, os, sys
+import json, os, shlex, sys
 settings, home = sys.argv[1], sys.argv[2]
 roots = (os.path.join(home, ".claude", "skills") + os.sep,
          os.path.join(home, ".agents", "skills") + os.sep)
@@ -63,9 +63,11 @@ for event, blocks in json.load(open(settings)).get("hooks", {}).items():
     for b in blocks:
         for h in b.get("hooks", []):
             cmd = h.get("command", "")
-            # First absolute-path token (interpreter-aware, matches doctor §25).
-            path = next((t for t in cmd.split() if t.startswith("/")), "")
+            project = os.path.dirname(os.path.dirname(settings))
+            tokens = [t.replace("$CLAUDE_PROJECT_DIR/", project + "/") for t in shlex.split(cmd)]
+            path = next((t for t in tokens if t.startswith("/")), "")
             if not path:
+                bad.append(f"{event}: could not resolve {cmd}")
                 continue
             tolerated = False
             for r in roots:
@@ -84,6 +86,53 @@ then
 else
   fail "Bug 1: one or more wired hook commands dangle (see above)"
 fi
+
+# Execute the installed launcher with role-x in each supported global directory.
+for skill_root in .claude .agents; do
+  role_home="$TH/role-home-$skill_root"
+  dir="$role_home/$skill_root/skills/role-x/scripts"
+  mkdir -p "$dir"
+  printf '%s\n' 'printf "%s\n" "$1"' > "$dir/role-x-intake-hook.sh"
+  result=$(env -u BROOMVA_WORKSPACE HOME="$role_home" PATH="$REPO/bin:$PATH" \
+      "$TW/scripts/bstack-hooks/role-x-intake-hook.sh" "$skill_root")
+  if [ "$result" = "$skill_root" ]; then
+    pass "role-x launcher resolves $skill_root and forwards arguments"
+  else
+    fail "role-x launcher did not reach $skill_root"
+  fi
+done
+
+# An old dispatcher returns 2 for unknown commands. The harness reserves that
+# status for a hook decision, so only a successfully dispatched hook may send it.
+mkdir -p "$TH/old-bin"
+printf '%s\n' '#!/bin/sh' 'exit 2' > "$TH/old-bin/bstack"
+chmod +x "$TH/old-bin/bstack"
+launcher="$TW/scripts/bstack-hooks/role-x-intake-hook.sh"
+rc=0
+PATH="$TH/old-bin:$PATH" "$launcher" </dev/null >/dev/null 2>&1 || rc=$?
+if [ "$rc" = 127 ]; then pass "incompatible dispatcher returns a setup error"; else fail "old dispatcher returned $rc"; fi
+report=$(HOME="$TH" BROOMVA_WORKSPACE="$TW" PATH="$TH/old-bin:$PATH" bash "$REPO/scripts/doctor.sh" 2>&1)
+if grep -Fq "companion skill 'role-x' not installed yet" <<< "$report"; then pass "doctor reports missing role-x behind its launcher"; else fail "missing role-x went unreported"; fi
+if grep -Fq '[gap] project hook launcher requires bstack' <<< "$report"; then pass "doctor detects an old dispatcher on PATH"; else fail "doctor missed the old dispatcher"; fi
+printf '%s\n' 'read -r payload' 'echo "$payload"' 'exit 2' > "$role_home/.agents/skills/role-x/scripts/role-x-intake-hook.sh"
+rc=0
+reply=$(HOME="$role_home" PATH="$REPO/bin:$PATH" "$launcher" <<< 'hook input') || rc=$?
+if [ "$rc" = 2 ] && [ "$reply" = 'hook input' ]; then pass "a real hook receives stdin and can return 2"; else fail "hook input or status lost"; fi
+
+if python3 -I - "$REPO/scripts/lib/merge_hook_settings.py" <<'PYMERGE'
+import runpy, sys
+merge = runpy.run_path(sys.argv[1])["merge"]
+name = "arc-continuation-hook.sh"
+user = {"command": "$HOME/bin/" + name}
+desired = {"command": '"$CLAUDE_PROJECT_DIR"/scripts/bstack-hooks/' + name, "_bstack_primitive": "P19"}
+old = dict(desired, command="/old/clone/scripts/" + name)
+settings = {"hooks": {"Stop": [{"hooks": [user.copy(), old.copy(), old.copy()]}]}}
+template = {"hooks": {"Stop": [{"hooks": [desired]}]}}
+for _ in range(2):
+    merge(settings, template, set())
+    assert settings["hooks"]["Stop"] == [{"hooks": [user, desired]}]
+PYMERGE
+then pass "a user hook before a managed duplicate preserves both registrations"; else fail "same-name user hook displaced a managed hook"; fi
 
 # ── Assertion 2 (Bug 2): leverage-setpoints.yaml seeded with non-empty metrics ─
 SP="$TW/.control/leverage-setpoints.yaml"
@@ -157,12 +206,12 @@ p = sys.argv[1]
 d = json.load(open(p))
 d.setdefault("hooks", {}).setdefault("SessionStart", []).append(
     {"hooks": [{"type": "command",
-                "command": "/nonexistent/bstack/scripts/ghost-hook.sh",
+                "command": '"$CLAUDE_PROJECT_DIR"/scripts/ghost-hook.sh',
                 "_bstack_primitive": "test"}]})
 json.dump(d, open(p, "w"), indent=2)
 PY
 D5_OUT=$(HOME="$TH" BROOMVA_WORKSPACE="$TW" bash "$REPO/scripts/doctor.sh" 2>&1)
-if echo "$D5_OUT" | grep -q "wired hook command dangles: /nonexistent/bstack/scripts/ghost-hook.sh"; then
+if echo "$D5_OUT" | grep -q "wired hook command dangles: $TW/scripts/ghost-hook.sh"; then
   pass "Bug 1 (doctor §25): a dangling wired hook is hard-gapped, not silently green"
 else
   fail "Bug 1 (doctor §25): dangling wired hook not caught by doctor"

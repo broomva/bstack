@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I $BSTACK_REPO/scripts/leverage-sensor.py --throttle 21600",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/bstack-hooks/leverage-sensor.py --throttle 21600",
             "timeout": 25,
             "_bstack_primitive": "loop-sensor"
           }

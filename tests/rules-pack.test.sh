@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=171
+EXPECTED_ASSERTIONS=176
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -133,21 +133,10 @@ scratch() {
     echo "  [FAIL] not a scratch repository of this test: '$1'" >&2
     exit 1
 }
-# copy_ws <from> <name>: a copy of a bootstrapped workspace whose settings name its own
-# hooks. bootstrap writes absolute hook commands, so a plain copy would still run the
-# hooks of the workspace it was copied from. Prints the copy's path.
+# Copy the bootstrapped repository exactly as another checkout would receive it.
 copy_ws() {
     local to="$TMP/$2"
     cp -R "$1" "$to" || exit 1
-    python3 - "$to/.claude/settings.json" "$1" "$to" <<'PY' || exit 1
-import sys
-path, old, new = sys.argv[1:]
-text = open(path, encoding="utf-8").read()
-assert old + "/" in text, "the settings file names no hook of the workspace it was copied from"
-text = text.replace(old + "/", new + "/")
-assert old + "/" not in text
-open(path, "w", encoding="utf-8").write(text)
-PY
     echo "$to"
 }
 # boot <workspace> [VAR=value ...]: bootstrap it in full (hooks and the control loop; only
@@ -291,6 +280,42 @@ fi
 # leaves when it is replayed (BRO-4185); "unchanged" is measured against that tree.
 echo "2. second bootstrap"
 commit_all "$WS" bootstrapped
+# Relocate the committed tree. Hide the original while the hook replays so an
+# old absolute command cannot accidentally pass against a still-live script.
+git clone -q "$WS" "$TMP/moved checkout" || exit 1
+mv "$WS" "$WS.hidden" || exit 1
+replay "$TMP/moved checkout"
+is "the relocated control gate refuses the force-push proof" row "$OUT" PASS no-force-push
+is "the relocated registry replays" test "$RC" -eq 0
+git -C "$TMP/moved checkout" grep -alF -- "$TMP" HEAD >"$TMP/path-leaks"
+is "no committed file embeds the scratch path" test "$?" -eq 1
+mv "$WS.hidden" "$WS" || exit 1
+# Simulate an upgrade from a bootstrap that embedded an obsolete checkout.
+python3 - "$WS/.claude/settings.json" <<'PYFIX'
+import json, sys
+from pathlib import Path
+path = Path(sys.argv[1])
+settings = json.loads(path.read_text())
+for blocks in settings["hooks"].values():
+    for block in blocks:
+        for hook in list(block["hooks"]):
+            if hook.get("_bstack_primitive") == "P2":
+                hook["command"] = "/old checkout/scripts/control-gate-hook.sh"
+                block["hooks"].append(dict(hook, _bstack_primitive="legacy"))
+                del hook["_bstack_primitive"]
+path.write_text(json.dumps(settings))
+PYFIX
+is "bootstrap migrates duplicate dead gate entries to the committed portable settings" \
+    test "$(boot "$WS"; echo $?; git -C "$WS" diff -- .claude/settings.json)" = "0"
+# Registries written by the previous release name these hooks by basename.
+is "upgrade retains the hook names an existing registry classifies" python3 - "$WS/.claude/settings.json" <<'PYHOOK'
+import json, sys
+settings = json.load(open(sys.argv[1]))
+names = {h["command"].split(" --")[0].split("/")[-1]
+         for blocks in settings["hooks"].values() for block in blocks for h in block["hooks"]}
+assert {"role-x-intake-hook.sh", "autonomous-posture-hook.sh", "arc-continuation-hook.sh",
+        "leverage-sensor.py", "l3-stability-pretool-hook.sh"} <= names
+PYHOOK
 # manifest <dir>: every file under it, ignored ones too, with its content hash; .git and
 # scripts/__pycache__ (above) aside.
 manifest() {
@@ -777,10 +802,10 @@ run_in "$BARE" env BSTACK_CORRECT="$old_skill" bash "$CLI" rules
 is "bare bstack rules forwards exit 127" test "$RC" -eq 127
 
 # The skill runs with -B: a status run writes no bytecode, whatever the interpreter imports.
-printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("isolated=%%d" %% sys.flags.isolated)\n' >"$TMP/flags-correct.py"
+printf '#!/usr/bin/env python3\n# --pack; correct.py status\nimport sys\nprint("dont_write_bytecode=%%d" %% sys.flags.dont_write_bytecode)\nprint("ignore_environment=%%d no_user_site=%%d" %% (sys.flags.ignore_environment, sys.flags.no_user_site))\n' >"$TMP/flags-correct.py"
 run_in "$BARE" env BSTACK_CORRECT="$TMP/flags-correct.py" bash "$SCRIPT" status
 is "the skill is started with -B" test "$RC" -eq 0 -a "$(grep -cx 'dont_write_bytecode=1' "$OUT")" = 1
-is "the skill is started with -I" test "$(grep -cx 'isolated=1' "$OUT")" = 1
+is "the skill ignores Python environment overrides and allows the user site" test "$(grep -cx 'ignore_environment=1 no_user_site=0' "$OUT")" = 1
 
 # Doctor starts no skill: a skill that would leave a mark is never run by it.
 cat >"$TMP/marking-correct.py" <<PY

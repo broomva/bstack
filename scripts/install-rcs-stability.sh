@@ -87,71 +87,8 @@ elif ! command -v python3 >/dev/null 2>&1; then
     echo "  [skip] python3 not available; cannot merge JSON safely"
 else
     mkdir -p "$(dirname "$SETTINGS")"
-    python3 - "$SETTINGS" "$SNIPPET" "$BSTACK_REPO" <<'PYEOF'
-import sys, json
-from pathlib import Path
-
-settings_path = Path(sys.argv[1])
-snippet_path = Path(sys.argv[2])
-bstack_repo = sys.argv[3]
-
-if settings_path.exists():
-    try:
-        with settings_path.open() as f:
-            settings = json.load(f)
-    except json.JSONDecodeError:
-        print(f"  [skip] {settings_path} not valid JSON; leaving alone")
-        sys.exit(1)
-else:
-    settings = {}
-
-with snippet_path.open() as f:
-    snippet = json.load(f)
-
-settings.setdefault("hooks", {})
-
-def has_marker(entries, marker):
-    for entry in entries or []:
-        for h in entry.get("hooks", []):
-            if h.get("_bstack_primitive") == marker:
-                return True
-    return False
-
-def substitute(o):
-    if isinstance(o, dict):
-        return {k: substitute(v) for k, v in o.items()}
-    if isinstance(o, list):
-        return [substitute(x) for x in o]
-    if isinstance(o, str):
-        return o.replace("$BSTACK_REPO", bstack_repo)
-    return o
-
-snippet_substituted = substitute(snippet)
-
-# Per-event merge
-events_added = []
-for event_name, entries in snippet_substituted.get("hooks", {}).items():
-    existing = settings["hooks"].setdefault(event_name, [])
-    for entry in entries:
-        # Determine the marker on the new entry
-        markers = [h.get("_bstack_primitive") for h in entry.get("hooks", [])]
-        for marker in markers:
-            if marker and has_marker(existing, marker):
-                continue
-            # Append the entry (only if no existing entry has this marker)
-            existing.append(entry)
-            events_added.append(f"{event_name}: {marker}")
-            break  # one append per snippet entry
-
-if events_added:
-    with settings_path.open("w") as f:
-        json.dump(settings, f, indent=2)
-    print(f"  [ok]   {settings_path} (added {len(events_added)} hooks):")
-    for e in events_added:
-        print(f"           {e}")
-else:
-    print(f"  [skip] {settings_path} (loop-sensor hook already present)")
-PYEOF
+    bash "$BSTACK_REPO/scripts/lib/install-hook-launchers.sh" "$WORKSPACE" leverage-sensor.py || exit 1
+    python3 -I "$BSTACK_REPO/scripts/lib/merge_hook_settings.py" "$SETTINGS" "$SNIPPET"
 fi
 
 # ── 3. Ensure audit directory exists ─────────────────────────────────────

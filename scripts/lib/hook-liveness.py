@@ -106,9 +106,11 @@ UNSAFE_VALUE = ("$(", "`", "|", ";", "&&")
 MAX_SCAN_BYTES = 256 * 1024
 
 
-def expand(tok, home, plugin_root):
+def expand(tok, home, plugin_root, project_root=None):
     """Expand the three forms a hook command legitimately carries."""
     s = tok
+    if project_root:
+        s = re.sub(r"^\$(?:CLAUDE_PROJECT_DIR|\{CLAUDE_PROJECT_DIR\})(?=/|$)", lambda _: project_root, s)
     if plugin_root:
         s = s.replace("${CLAUDE_PLUGIN_ROOT}", plugin_root)
         s = s.replace("$CLAUDE_PLUGIN_ROOT", plugin_root)
@@ -124,16 +126,16 @@ def unresolved(path):
     return "$" in path or "{" in path or path.startswith("~")
 
 
-def guard_paths(cmd, home, plugin_root):
+def guard_paths(cmd, home, plugin_root, project_root=None):
     out = set()
     for m in GUARD_RE.finditer(cmd):
         raw = m.group(1) or m.group(2) or m.group(3) or ""
         if raw:
-            out.add(expand(raw, home, plugin_root))
+            out.add(expand(raw, home, plugin_root, project_root))
     return out
 
 
-def scripts_in(cmd, home, plugin_root):
+def scripts_in(cmd, home, plugin_root, project_root=None):
     """Yield (path, direct) for every script this command invokes.
 
     direct=True means the script is executed by path (its +x bit matters);
@@ -178,7 +180,7 @@ def scripts_in(cmd, home, plugin_root):
                 and expect_program and not after_interp:
             continue                  # VAR=value prefix assignment
 
-        path = expand(tok, home, plugin_root)
+        path = expand(tok, home, plugin_root, project_root)
         base = os.path.basename(path)
         is_interp = base in INTERPRETERS or re.match(r'^python3\.\d+$', base)
 
@@ -337,10 +339,11 @@ def main(argv):
             continue
         entries = 0
         seen, guarded_n, unres_n = {}, 0, 0
+        project_root = os.path.dirname(os.path.dirname(os.path.abspath(path))) if kind == "project" else None
         for event, cmd in iter_hooks(path):
             entries += 1
-            guards = guard_paths(cmd, home, plugin_root)
-            for script, direct in scripts_in(cmd, home, plugin_root):
+            guards = guard_paths(cmd, home, plugin_root, project_root)
+            for script, direct in scripts_in(cmd, home, plugin_root, project_root):
                 if script in guards:
                     guarded_n += 1
                     continue

@@ -134,7 +134,7 @@ echo ""
 echo "=== bstack gitignore reconciliation ==="
 GITIGNORE="$WORKSPACE_DIR/.gitignore"
 # Machine-local globs that should always be ignored (absolute paths / runtime telemetry).
-LOCAL_GLOBS=(".control/audit/*.jsonl")
+LOCAL_GLOBS=(".control/audit/*.jsonl" "scripts/__pycache__/")
 # Committable substrate the loop needs — warn if a repo ignores these.
 COMMITTABLE_FILES=(".control/arcs.yaml" ".control/rcs-parameters.toml" ".control/policy.yaml")
 
@@ -171,7 +171,7 @@ if command -v git >/dev/null 2>&1 && git -C "$WORKSPACE_DIR" rev-parse --git-dir
         if [ "$_vis" = "PUBLIC" ]; then
             echo "  [advisory] PUBLIC repo — scaffolded governance (CLAUDE.md/AGENTS.md/METALAYER.md/.control/*)"
             echo "             is committable and will be PUBLIC. Review for secrets before pushing; keep"
-            echo "             machine-local files (.claude/settings.json, .control/audit/*.jsonl) ignored."
+            echo "             machine-local telemetry (.control/audit/*.jsonl) ignored."
         fi
     fi
 else
@@ -204,6 +204,7 @@ elif bstack_plugin_preferred && command -v python3 >/dev/null 2>&1; then
     fi
 fi
 
+bash "$SKILL_ROOT/scripts/lib/install-hook-launchers.sh" "$WORKSPACE_DIR" bstack-autoupdate-hook.sh role-x-coverage-hook.sh knowledge-wakeup-hook.sh auth-preflight-hook.sh role-x-intake-hook.sh autonomous-posture-hook.sh arc-continuation-hook.sh || exit 1
 SETTINGS_FILE="$WORKSPACE_DIR/.claude/settings.json"
 if command -v python3 >/dev/null 2>&1; then
     # python3 handles create-or-merge uniformly, applying the plugin filter +
@@ -212,100 +213,11 @@ if command -v python3 >/dev/null 2>&1; then
     # everything is correct: no plugin, no double-fire.)
     PLUGIN_PREFERRED="$PLUGIN_PREFERRED" \
     BSTACK_PLUGIN_HOOK_BASENAMES="$BSTACK_PLUGIN_HOOK_BASENAMES" \
-    python3 - <<PYEOF
-import json, os, re
-from pathlib import Path
-
-settings_path = Path("$SETTINGS_FILE")
-template_path = Path("$TEMPLATES_DIR/settings.json.snippet")
-workspace = "$WORKSPACE_DIR"
-home = "$HOME"
-bstack_repo = "$SKILL_ROOT"
-plugin_preferred = os.environ.get("PLUGIN_PREFERRED") == "1"
-plugin_hooks = set(os.environ.get("BSTACK_PLUGIN_HOOK_BASENAMES", "").split())
-
-raw = template_path.read_text()
-raw = raw.replace("\${BROOMVA_WORKSPACE}", workspace)
-raw = raw.replace("\${BROOMVA_HOME}", home)
-# bstack ships its own hook scripts from the clone (never a global skill) — see
-# settings.json.snippet _comment + install-rcs-stability.sh's identical \$BSTACK_REPO wire.
-raw = raw.replace("\$BSTACK_REPO", bstack_repo)
-
-template = json.loads(raw)
-template.pop("_comment", None)
-
-if settings_path.exists():
-    current = json.loads(settings_path.read_text())
-else:
-    settings_path.parent.mkdir(parents=True, exist_ok=True)
-    current = {}
-current.setdefault("hooks", {})
-
-def base(cmd):
-    # Basename of the script a hook runs. Strip a trailing double-dash flag tail
-    # (" --throttle 21600" — the only args any hook carries) so args don't leak
-    # into the name. Split on " --" (not " -") so a hyphen anywhere in the
-    # directory path (e.g. "/my repo - v2/…") never truncates the path.
-    if not cmd:
-        return ""
-    head = re.split(r"\s+--", cmd, maxsplit=1)[0].rstrip()
-    return Path(head).name
-
-# Migration: with the plugin preferred, strip any hand-wired copy of a
-# plugin-provided hook so it does not double-fire alongside the plugin.
-removed = 0
-if plugin_preferred:
-    for event, blocks in list(current["hooks"].items()):
-        for block in blocks:
-            kept = [h for h in block.get("hooks", []) if base(h.get("command")) not in plugin_hooks]
-            removed += len(block.get("hooks", [])) - len(kept)
-            block["hooks"] = kept
-        current["hooks"][event] = [b for b in blocks if b.get("hooks")]
-        if not current["hooks"][event]:
-            del current["hooks"][event]
-
-added = 0
-skipped = 0
-for event, blocks in template.get("hooks", {}).items():
-    current_blocks = current["hooks"].setdefault(event, [])
-    for block in blocks:
-        for hook in block.get("hooks", []):
-            cmd = hook.get("command")
-            if plugin_preferred and base(cmd) in plugin_hooks:
-                skipped += 1
-                continue
-            # Dedup is MATCHER-SCOPED: the same script wired under a different
-            # PreToolUse matcher is a distinct hook. control-gate is wired under
-            # Bash / Write / Edit — a basename-only check would collapse all three
-            # to one (dropping the Write/Edit gates on a fresh install).
-            matcher = block.get("matcher")
-            already = any(
-                cb.get("matcher") == matcher
-                and any(base(h.get("command")) == base(cmd) for h in cb.get("hooks", []))
-                for cb in current_blocks
-            )
-            if already:
-                print(f"  [keep] {event}: {base(cmd)} (already wired)")
-            else:
-                # Append a new block for this hook
-                new_block = {"hooks": [hook]}
-                if "matcher" in block:
-                    new_block["matcher"] = block["matcher"]
-                current_blocks.append(new_block)
-                print(f"  [wire] {event}: {base(cmd)} ({hook.get('_bstack_primitive', 'P?')})")
-                added += 1
-
-settings_path.write_text(json.dumps(current, indent=2) + "\n")
-_extra = f"; migrated out {removed} plugin copy(ies); skipped {skipped} plugin hook(s)" if plugin_preferred else ""
-print(f"  added: {added} new hook(s){_extra}")
-PYEOF
+    python3 -I "$SKILL_ROOT/scripts/lib/merge_hook_settings.py" "$SETTINGS_FILE" "$TEMPLATES_DIR/settings.json.snippet"
 elif [ ! -f "$SETTINGS_FILE" ]; then
     echo "  [scaffold] .claude/settings.json ← assets/templates/settings.json.snippet (no python3; legacy hand-wire)"
     mkdir -p "$WORKSPACE_DIR/.claude"
-    sed -e "s|\${BROOMVA_WORKSPACE}|$WORKSPACE_DIR|g" \
-        -e "s|\${BROOMVA_HOME}|$HOME|g" \
-        -e "s|\$BSTACK_REPO|$SKILL_ROOT|g" \
-        "$TEMPLATES_DIR/settings.json.snippet" > "$SETTINGS_FILE"
+    cp "$TEMPLATES_DIR/settings.json.snippet" "$SETTINGS_FILE"
 else
     echo "  [skip] python3 not available; cannot merge into existing settings.json"
     echo "  manual: see assets/templates/settings.json.snippet"
