@@ -36,7 +36,12 @@ SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$LOG" "$SCRATCH"' EXIT
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest -v tests.test_broomva_paths >"$LOG" 2>&1
 RC=$?
-if [ "$RC" -eq 0 ]; then assert_pass "unittest suite exits clean"; else assert_fail "unittest suite exits clean" "exit $RC: $(tail -5 "$LOG")"; fi
+if [ "$RC" -eq 0 ]; then
+    assert_pass "unittest suite exits clean"
+else
+    assert_fail "unittest suite exits clean" "exit $RC"
+    sed -n '/^======================================================================$/,$p' "$LOG"
+fi
 VERDICT="$(grep -E '^(OK|FAILED)' "$LOG" | tail -1)"
 if [ "$VERDICT" = "OK" ]; then assert_pass "verdict is a bare OK"; else assert_fail "verdict is a bare OK" "got: ${VERDICT:-<none>}"; fi
 if grep -qE '\.\.\. (skipped|expected failure|unexpected success)' "$LOG"; then
