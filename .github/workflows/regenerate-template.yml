@@ -8,6 +8,7 @@ on:
       tag:
         type: string
         required: true
+  pull_request:
   push:
     tags: ['v*']
 permissions:
@@ -21,7 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ inputs.tag || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -40,11 +41,19 @@ jobs:
           export PATH="$RUNNER_TEMP/venv/bin:$PATH" BSTACK_CORRECT="$PWD/.tools/skills/skills/governance/correct/scripts/correct.py"
           scripts/generate-project-template.sh "$RUNNER_TEMP/generated"
           tar -cf "$RUNNER_TEMP/tree.tar" -C "$RUNNER_TEMP/generated" .
+      - name: Verify the generated CI uses this release and the same registry runner
+        run: |
+          set -eu
+          workflow="$RUNNER_TEMP/generated/.github/workflows/project-check.yml"
+          grep -F -- "--branch v$(cat VERSION) " "$workflow"
+          grep -F "$(git -C .tools/skills rev-parse HEAD)" "$workflow"
+          test -x "$RUNNER_TEMP/generated/scripts/control-gate-hook.sh"
       - uses: actions/upload-artifact@v4
         with:
           name: generated-tree
           path: ${{ runner.temp }}/tree.tar
   propose:
+    if: github.event_name != 'pull_request'
     needs: generate
     runs-on: ubuntu-latest
     env:
