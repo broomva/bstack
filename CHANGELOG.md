@@ -41,10 +41,10 @@ hooks.
   is written by bootstrap; `bstack rules init` is refused and points there. The CLI passes through the skill's
   exit status.
 - **`bstack doctor`** says, as an advisory line, what is at the rule registry's name in the
-  workspace it audited: present, something that is not a file, none, or unknown (a folder
-  could not be looked into). It reads the name as the correct skill does, through one probe
-  (`scripts/lib/registry_state.py`, the skill's own stat rule), which `bstack rules` uses
-  too. It prints no path or command, starts no skill and no hook, is hidden by `--quiet`, and
+  workspace it audited: present, something that is not a file, none, or unknown (the name
+  could not be checked: a folder that cannot be looked into, or a symlink loop). It reads
+  the name as the correct skill does, through one probe (`scripts/lib/registry_state.py`,
+  the skill's own stat rule), which `bstack rules` uses too. It prints no path or command, starts no skill and no hook, is hidden by `--quiet`, and
   changes neither the totals nor the exit status.
 - **A new restriction.** The skill's starter rule comes with a hook that refuses edits on
   `main` and `master`. A workspace that gets its registry from this phase has that hook

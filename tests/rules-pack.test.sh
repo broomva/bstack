@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=170
+EXPECTED_ASSERTIONS=171
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -804,6 +804,8 @@ for tool in /usr/bin/* /bin/*; do
 done
 RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BSTACK_CORRECT="$CORRECT" BROOMVA_WORKSPACE="$BARE" bash "$SCRIPT" status ) >"$OUT" 2>&1 || RC=$?
 is "status with no python3 exits 127 and says python3 is missing" test "$RC" -eq 127 -a "$(grep -cF 'python3 is not on PATH, so the correct skill cannot run.' "$OUT")" = 1
+RC=0; ( cd "$BARE" && env PATH="$NOPY" HOME="$HOME_PLAIN" BROOMVA_WORKSPACE="$BARE" bash "$REPO/scripts/doctor.sh" ) >"$OUT" 2>&1 || RC=$?
+is "doctor with no python3 exits 0 and says the registry was not checked" test "$RC" -eq 0 -a "$(grep -cxF '  [info] rule registry: not checked (python3 could not run the check)' "$OUT")" = 1
 
 # With no BROOMVA_WORKSPACE, bstack rules reads the directory it is run in; the configured
 # default is doctor's (its reader drops bytes, BRO-4267), not bstack rules'.
