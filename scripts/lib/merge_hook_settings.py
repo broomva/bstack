@@ -36,6 +36,7 @@ def merge(current, template, plugin_hooks):
                     continue
                 blocks = events.setdefault(event, [])
                 found = False
+                managed = False
                 for block in blocks:
                     if block.get("matcher") != entry.get("matcher"):
                         continue
@@ -44,8 +45,9 @@ def merge(current, template, plugin_hooks):
                         if basename(existing.get("command")) == name:
                             if (existing.get("_bstack_primitive") == hook["_bstack_primitive"]
                                     or stale_legacy_path(existing["command"], name)):
-                                if found:
+                                if managed:
                                     continue
+                                managed = True
                                 existing["command"] = hook["command"]
                                 existing["_bstack_primitive"] = hook["_bstack_primitive"]
                             found = True

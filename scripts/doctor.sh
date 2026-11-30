@@ -342,6 +342,11 @@ if [ -f "$SETTINGS" ]; then
         hk="${HOOK_FILES[$i]}"
         label="${HOOK_LABELS[$i]}"
         if grep -q "$hk" "$SETTINGS"; then
+            if [[ "$hk" = role-x-* ]] && grep -Fq "scripts/bstack-hooks/$hk" "$SETTINGS" &&
+                [ ! -r "$HOME/.agents/skills/role-x/scripts/$hk" ] && [ ! -r "$HOME/.claude/skills/role-x/scripts/$hk" ]; then
+                [ "$QUIET" = "1" ] || echo "  [info] companion skill 'role-x' not installed yet (hook $hk) — 'npx skills add broomva/skills --skill role-x -g'"
+                continue
+            fi
             ok "$hk wired ($label)"
         else
             gap "$hk not wired in .claude/settings.json ($label)" \

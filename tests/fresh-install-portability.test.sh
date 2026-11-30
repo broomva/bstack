@@ -112,11 +112,27 @@ rc=0
 PATH="$TH/old-bin:$PATH" "$launcher" </dev/null >/dev/null 2>&1 || rc=$?
 if [ "$rc" = 127 ]; then pass "incompatible dispatcher returns a setup error"; else fail "old dispatcher returned $rc"; fi
 report=$(HOME="$TH" BROOMVA_WORKSPACE="$TW" PATH="$TH/old-bin:$PATH" bash "$REPO/scripts/doctor.sh" 2>&1)
+if grep -Fq "companion skill 'role-x' not installed yet" <<< "$report"; then pass "doctor reports missing role-x behind its launcher"; else fail "missing role-x went unreported"; fi
 if grep -Fq '[gap] project hook launcher requires bstack' <<< "$report"; then pass "doctor detects an old dispatcher on PATH"; else fail "doctor missed the old dispatcher"; fi
 printf '%s\n' 'read -r payload' 'echo "$payload"' 'exit 2' > "$role_home/.agents/skills/role-x/scripts/role-x-intake-hook.sh"
 rc=0
 reply=$(HOME="$role_home" PATH="$REPO/bin:$PATH" "$launcher" <<< 'hook input') || rc=$?
 if [ "$rc" = 2 ] && [ "$reply" = 'hook input' ]; then pass "a real hook receives stdin and can return 2"; else fail "hook input or status lost"; fi
+
+if python3 -I - "$REPO/scripts/lib/merge_hook_settings.py" <<'PYMERGE'
+import runpy, sys
+merge = runpy.run_path(sys.argv[1])["merge"]
+name = "arc-continuation-hook.sh"
+user = {"command": "$HOME/bin/" + name}
+desired = {"command": '"$CLAUDE_PROJECT_DIR"/scripts/bstack-hooks/' + name, "_bstack_primitive": "P19"}
+old = dict(desired, command="/old/clone/scripts/" + name)
+settings = {"hooks": {"Stop": [{"hooks": [user.copy(), old.copy(), old.copy()]}]}}
+template = {"hooks": {"Stop": [{"hooks": [desired]}]}}
+for _ in range(2):
+    merge(settings, template, set())
+    assert settings["hooks"]["Stop"] == [{"hooks": [user, desired]}]
+PYMERGE
+then pass "a user hook before a managed duplicate preserves both registrations"; else fail "same-name user hook displaced a managed hook"; fi
 
 # ── Assertion 2 (Bug 2): leverage-setpoints.yaml seeded with non-empty metrics ─
 SP="$TW/.control/leverage-setpoints.yaml"
