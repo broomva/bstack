@@ -924,8 +924,12 @@ fi
 
 # G1 — git pre-commit hook
 PRE_COMMIT_HOOK="$WORKSPACE/.githooks/pre-commit"
-if [ -f "$PRE_COMMIT_HOOK" ] && grep -q "L3 rate gate" "$PRE_COMMIT_HOOK"; then
-    ok "G1 git pre-commit hook wired (.githooks/pre-commit)"
+if [ -x "$PRE_COMMIT_HOOK" ] && grep -q "L3 rate gate" "$PRE_COMMIT_HOOK"; then
+    if (cd "$WORKSPACE" && test "$(git rev-parse --git-path hooks/pre-commit)" -ef "$PRE_COMMIT_HOOK"); then
+        ok "G1 git pre-commit hook wired (.githooks/pre-commit)"
+    else
+        [ "$QUIET" = "0" ] && echo "  [info] G1 hook installed; verify activation or chaining in your Git hook manager"
+    fi
 else
     [ "$QUIET" = "0" ] && echo "  [info] G1 git pre-commit hook missing (.githooks/pre-commit)"
     [ "$QUIET" = "0" ] && echo "         → fix: $INSTALL_CMD"
