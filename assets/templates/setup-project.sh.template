@@ -5,7 +5,7 @@ test -x .githooks/pre-commit || { echo "Missing executable .githooks/pre-commit"
 bstack skills install
 bstack rules check
 configured=$(git config --get core.hooksPath || true)
-if [[ "$configured" != .githooks ]]; then
+if [[ "$configured" != .githooks && "$configured" != ./.githooks ]]; then
     hooks=$(git rev-parse --git-path hooks)
     for hook in "$hooks"/*; do
         [[ "$hook" == *.sample || ! -f "$hook" || ! -x "$hook" ]] && continue
