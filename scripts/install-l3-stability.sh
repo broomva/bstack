@@ -131,11 +131,18 @@ fi
 
 # Configure git to use .githooks/ if not already
 if [ "$DRY_RUN" = "0" ] && [ -d "$WORKSPACE/.git" ]; then
-    cur_hooks_path=$(cd "$WORKSPACE" && git config --local --get core.hooksPath 2>/dev/null || true)
+    cur_hooks_path=$(cd "$WORKSPACE" && git config --get core.hooksPath 2>/dev/null || true)
     if [ -z "$cur_hooks_path" ]; then
-        if [ "$FORCE" = "1" ] || [ ! -f "$WORKSPACE/.git/hooks/pre-commit" ]; then
+        existing_hook=""
+        for hook in "$WORKSPACE"/.git/hooks/*; do
+            case "$hook" in *.sample) continue ;; esac
+            if [ -f "$hook" ] && [ -x "$hook" ]; then existing_hook="$hook"; break; fi
+        done
+        if [ "$FORCE" = "1" ] || [ -z "$existing_hook" ]; then
             (cd "$WORKSPACE" && git config --local core.hooksPath .githooks)
             echo "  [ok]   git config core.hooksPath .githooks"
+        else
+            echo "  [info] preserving existing Git hook: $existing_hook"
         fi
     elif [ "$cur_hooks_path" = ".githooks" ]; then
         echo "  [ok]   git core.hooksPath = .githooks (already set)"
