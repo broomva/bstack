@@ -15,6 +15,8 @@ allowed-tools:
 
 Upgrade bstack to the latest version and show what's new.
 
+When maintaining an upstream bstack release, follow [Refresh the public project template](../RELEASE.md#refresh-the-public-project-template) after tagging. Local installation upgrades follow the steps below.
+
 ## Inline upgrade flow
 
 This section is referenced by the bstack SKILL.md preamble when it detects `UPGRADE_AVAILABLE`.
