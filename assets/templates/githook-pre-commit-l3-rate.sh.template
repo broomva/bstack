@@ -29,8 +29,11 @@ for candidate in \
 done
 
 if [ -z "$BSTACK_REPO" ] && launcher=$(command -v bstack); then
+    if [ -L "$launcher" ]; then
+        launcher=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$launcher") || launcher=""
+    fi
     candidate="$(dirname "$launcher")/.."
-    if [ -x "$candidate/scripts/l3-rate-gate.sh" ]; then
+    if [ -n "$launcher" ] && [ -x "$candidate/scripts/l3-rate-gate.sh" ]; then
         BSTACK_REPO="$candidate"
     fi
 fi
