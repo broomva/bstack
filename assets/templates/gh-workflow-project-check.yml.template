@@ -1,0 +1,41 @@
+name: Project checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != ''
+    runs-on: ${{ vars.PROJECT_CHECK_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned project tools
+        run: |
+          set -eu
+          git clone --depth 1 --branch v{{BSTACK_VERSION}} https://github.com/broomva/bstack.git "$RUNNER_TEMP/bstack"
+          git init -q "$RUNNER_TEMP/skills"
+          git -C "$RUNNER_TEMP/skills" fetch -q --depth 1 https://github.com/broomva/skills.git 42b690f64f310de708d1878926951381c5893a82
+          git -C "$RUNNER_TEMP/skills" checkout -q --detach FETCH_HEAD
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+          echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/bstack/bin" >> "$GITHUB_PATH"
+          echo "BSTACK_CORRECT=$RUNNER_TEMP/skills/skills/governance/correct/scripts/correct.py" >> "$GITHUB_ENV"
+      - name: Replay project hooks and inspect installation
+        run: |
+          python3 -E -B "$BSTACK_CORRECT" check
+          bstack doctor
+      - name: Compare the published template with a fresh bootstrap
+        if: github.repository == 'broomva/agentic-project-template'
+        run: |
+          set -eu
+          "$RUNNER_TEMP/bstack/scripts/generate-project-template.sh" "$RUNNER_TEMP/expected"
+          mkdir "$RUNNER_TEMP/actual"
+          git archive HEAD | tar -xf - -C "$RUNNER_TEMP/actual"
+          rm "$RUNNER_TEMP/actual/README.md" "$RUNNER_TEMP/actual/docs/setup.md"
+
+          git diff --no-index --exit-code "$RUNNER_TEMP/expected" "$RUNNER_TEMP/actual"

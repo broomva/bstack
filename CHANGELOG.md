@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.56.0 — 2026-11-30
+
+### Generated project template and portable project checks
+
+Bootstrap installs CI for registry replay and doctor. The public project template also compares its tracked files and executable modes with a fresh bootstrap.
+
 ## 0.55.0 — 2026-11-29
 
 ### feat(bootstrap): bootstrap ends with a rule registry that replays the control gate it wired (BRO-4147)

@@ -87,7 +87,7 @@ scaffold_governance_file() {
         return
     fi
     mkdir -p "$WORKSPACE_DIR/$(dirname "$target")"
-    sed "s/{{WORKSPACE_NAME}}/$WORKSPACE_NAME/g" \
+    sed -e "s/{{WORKSPACE_NAME}}/$WORKSPACE_NAME/g" -e "s/{{BSTACK_VERSION}}/$(cat "$SKILL_ROOT/VERSION")/g" \
         "$TEMPLATES_DIR/$template" > "$WORKSPACE_DIR/$target"
     echo "  [scaffold] $target ← assets/templates/$template"
     scaffolded=$((scaffolded + 1))
@@ -95,7 +95,12 @@ scaffold_governance_file() {
 
 scaffold_governance_file "CLAUDE.md" "CLAUDE.md.template"
 scaffold_governance_file "AGENTS.md" "AGENTS.md.template"
+if [ ! -e "$WORKSPACE_DIR/scripts/setup-project.sh" ] && [ ! -L "$WORKSPACE_DIR/scripts/setup-project.sh" ]; then
+    mkdir -p "$WORKSPACE_DIR/scripts"
+    install -m 755 "$TEMPLATES_DIR/setup-project.sh.template" "$WORKSPACE_DIR/scripts/setup-project.sh"
+fi
 scaffold_governance_file ".control/policy.yaml" "policy.yaml.template"
+scaffold_governance_file ".github/workflows/project-check.yml" "gh-workflow-project-check.yml.template"
 # Closure-contract arcs (the loop DEFINITIONS — the workspace's own editable
 # copy; compute-arc-status.sh otherwise falls back to the bundled template).
 scaffold_governance_file ".control/arcs.yaml" "arcs.yaml.template"

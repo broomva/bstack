@@ -1,0 +1,34 @@
+name: Verify template generation
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: broomva/skills
+          ref: 42b690f64f310de708d1878926951381c5893a82
+          path: .tools/skills
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate released tree
+        run: |
+          set -eu
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH" BSTACK_CORRECT="$PWD/.tools/skills/skills/governance/correct/scripts/correct.py"
+          scripts/generate-project-template.sh "$RUNNER_TEMP/generated"
+      - name: Verify the generated CI uses this release and the same registry runner
+        run: |
+          set -eu
+          workflow="$RUNNER_TEMP/generated/.github/workflows/project-check.yml"
+          grep -F -- "--branch v$(cat VERSION) " "$workflow"
+          grep -F "$(git -C .tools/skills rev-parse HEAD)" "$workflow"
+          test -x "$RUNNER_TEMP/generated/scripts/control-gate-hook.sh"

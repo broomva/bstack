@@ -28,6 +28,16 @@ for candidate in \
     fi
 done
 
+if [ -z "$BSTACK_REPO" ] && launcher=$(command -v bstack); then
+    if [ -L "$launcher" ]; then
+        launcher=$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$launcher") || launcher=""
+    fi
+    candidate="$(dirname "$launcher")/.."
+    if [ -n "$launcher" ] && [ -x "$candidate/scripts/l3-rate-gate.sh" ]; then
+        BSTACK_REPO="$candidate"
+    fi
+fi
+
 if [ -z "$BSTACK_REPO" ]; then
     # bstack not findable — degrade gracefully (warn but don't block)
     echo "[L3 gate] warn: bstack scripts not found; skipping rate check" >&2
@@ -44,7 +54,7 @@ fi
 
 # Chain to user's pre-commit.local if present
 if [ -x "$WORKSPACE/.githooks/pre-commit.local" ]; then
-    "$WORKSPACE/.githooks/pre-commit.local" "$@"
+    exec "$WORKSPACE/.githooks/pre-commit.local" "$@"
 fi
 
 exit 0
