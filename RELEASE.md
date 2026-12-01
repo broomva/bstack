@@ -97,3 +97,9 @@ Or snooze a specific version via the `/bstack-upgrade` interactive flow.
 ## Questions
 
 See `CONTRIBUTING.md` for the contribution + PR shape. Cadence-or-policy questions belong in repo discussions; mechanical bugs in the release workflow are issues.
+
+### Refresh the public project template
+
+The agent performing a bstack upgrade checks whether the release changes the generated starter. From the released tag, point `BSTACK_CORRECT` at the correct.py revision pinned in the template verification workflow, put Python with PyYAML on PATH, and run `scripts/generate-project-template.sh "$scratch/generated"` with a fresh scratch directory.
+
+Compare that output with a clean checkout of `broomva/agentic-project-template`. Preserve its handwritten `README.md` and `docs/setup.md`. If generated content or executable modes differ, sync the generated files on a template branch, including removals, inspect the diff, and open a PR using your existing GitHub access. An identical tree needs no PR.
