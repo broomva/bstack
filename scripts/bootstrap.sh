@@ -95,6 +95,7 @@ scaffold_governance_file() {
 
 scaffold_governance_file "CLAUDE.md" "CLAUDE.md.template"
 scaffold_governance_file "AGENTS.md" "AGENTS.md.template"
+scaffold_governance_file "scripts/setup-project.sh" "setup-project.sh.template"
 scaffold_governance_file ".control/policy.yaml" "policy.yaml.template"
 scaffold_governance_file ".github/workflows/project-check.yml" "gh-workflow-project-check.yml.template"
 # Closure-contract arcs (the loop DEFINITIONS — the workspace's own editable
