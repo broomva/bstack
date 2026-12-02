@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.56.1 — 2026-12-01
+
+Doctor checks whether Git actually runs the installed pre-commit hook. Bootstrap preserves existing executable Git hooks and inherited hook configuration.
+
 ## 0.56.0 — 2026-11-30
 
 ### Generated project template and portable project checks
