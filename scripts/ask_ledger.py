@@ -1033,7 +1033,7 @@ def sweep(path: Path) -> list[Path]:
 
     Arcs are per-ledger but VISIBILITY is not — "what is this repo waiting on a human
     for" spans every open arc, and answering it by running the CLI once per file is a
-    loop nobody runs. Measured in SRI 2026-09-11: six ledgers, four schema-invalid and
+    loop nobody runs. Measured in a client workspace 2026-09-11: six ledgers, four schema-invalid and
     two unparseable, undetected since 2026-09-08 because no command ever read more
     than one.
     """

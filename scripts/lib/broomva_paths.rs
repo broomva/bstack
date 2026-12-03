@@ -45,7 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const REGISTRY_SHA256: &str = "bb6975f18b4e8c16d6d0d5afb89b66f86532ba81800aae90fdec4aa659857fe1";
+pub const REGISTRY_SHA256: &str = "c34ba666df0aa02f7c6b6233675a6fe3a5d13b7368c60e0081b0a1431afbd1f4";
 
 pub const REPO_DIR: &str = ".broomva";
 pub const REPO_LEGACY_DIR: &str = ".control";
@@ -76,6 +76,7 @@ pub const REPO: &[(&str, &str, bool, bool)] = &[
     ("i2p_profile", "i2p-profile.json", true, false),
     ("i2p_profile_example", "i2p-profile.example.json", true, false),
     ("improvement_log", "improvement-log.jsonl", true, false),
+    ("private_scope_roots", "private-scope-roots.txt", true, false),
     ("commands", "commands.yaml", true, false),
     ("topology", "topology.yaml", true, false),
     ("state", "state.json", true, false),
@@ -167,6 +168,7 @@ pub const REPO_NAMES_NEVER_IN_MACHINE_ROOT: &[&str] = &[
     "plant.yaml",
     "policy.yaml",
     "preauth.yaml",
+    "private-scope-roots.txt",
     "problem-spec.template.yaml",
     "rcs-parameters.toml",
     "runtime.yaml",

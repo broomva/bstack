@@ -57,7 +57,7 @@ def transcript_glob(workspace, arg=None):
     # '-'. Verified against a real projects dir: /private/var/folders/g9/_dhv_...
     # is stored as -private-var-folders-g9--dhv-... — so '_' must be hyphenated
     # too. Keeping '_' silently mismatches any path with an underscore (e.g.
-    # work/sde_vault, build_dir) → 0 files → false "sensor DEAD" forever.
+    # work/data_vault, build_dir) → 0 files → false "sensor DEAD" forever.
     mangled = re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(workspace))
     return os.path.join(HOME, ".claude", "projects", mangled, "*.jsonl")
 
@@ -1298,7 +1298,7 @@ def main():
         # The pattern sessions were counted from. sessions_analyzed == 0 means "this
         # glob matched nothing", which is benign ONLY if the glob is right -- a
         # mis-derived transcript path produces the identical count (bstack 0.30.0
-        # shipped exactly that: a path mangle kept `_`, so `sde_vault` globbed 0
+        # shipped exactly that: a path mangle kept `_`, so `data_vault` globbed 0
         # files forever). Emitting it is what lets a reader falsify "no data"
         # instead of taking it on faith.
         "transcript_glob": glob_pat,

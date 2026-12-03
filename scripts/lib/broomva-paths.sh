@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="bb6975f18b4e8c16d6d0d5afb89b66f86532ba81800aae90fdec4aa659857fe1"
+BROOMVA_REGISTRY_SHA256="c34ba666df0aa02f7c6b6233675a6fe3a5d13b7368c60e0081b0a1431afbd1f4"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -49,6 +49,7 @@ _broomva_repo_entry() {
         'i2p_profile') printf '%s\n' 'i2p-profile.json 1 0' ;;
         'i2p_profile_example') printf '%s\n' 'i2p-profile.example.json 1 0' ;;
         'improvement_log') printf '%s\n' 'improvement-log.jsonl 1 0' ;;
+        'private_scope_roots') printf '%s\n' 'private-scope-roots.txt 1 0' ;;
         'commands') printf '%s\n' 'commands.yaml 1 0' ;;
         'topology') printf '%s\n' 'topology.yaml 1 0' ;;
         'state') printf '%s\n' 'state.json 1 0' ;;
@@ -331,7 +332,7 @@ broomva_moved() {
     # Every entry is checked before answering, as in Python: a symlinked or multiply-linked
     # one later in the list is not hidden by an earlier one that exists.
     found=1
-    for p in 'policy.yaml' 'preauth.yaml' 'allowed_signers' 'asks' 'initiatives' 'arcs.yaml' 'bands' 'decisions.jsonl' 'grants.jsonl' 'rcs-parameters.toml' 'leverage-setpoints.yaml' 'hillclimb' 'spec-contract-grandfathered.txt' 'i2p-profile.json' 'i2p-profile.example.json' 'improvement-log.jsonl' 'commands.yaml' 'topology.yaml' 'state.json' 'plant.yaml' 'runtime.yaml' 'problem-spec.template.yaml' 'egri.yaml' 'egri-journal.jsonl' 'evals' 'schemas'; do
+    for p in 'policy.yaml' 'preauth.yaml' 'allowed_signers' 'asks' 'initiatives' 'arcs.yaml' 'bands' 'decisions.jsonl' 'grants.jsonl' 'rcs-parameters.toml' 'leverage-setpoints.yaml' 'hillclimb' 'spec-contract-grandfathered.txt' 'i2p-profile.json' 'i2p-profile.example.json' 'improvement-log.jsonl' 'private-scope-roots.txt' 'commands.yaml' 'topology.yaml' 'state.json' 'plant.yaml' 'runtime.yaml' 'problem-spec.template.yaml' 'egri.yaml' 'egri-journal.jsonl' 'evals' 'schemas'; do
         f="$1/$BROOMVA_REPO_DIR/$p"
         if [ -e "$f" ] || [ -L "$f" ]; then
             owner=0

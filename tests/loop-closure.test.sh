@@ -91,11 +91,11 @@ GLOB=$(python3 -c "
 import importlib.util
 spec = importlib.util.spec_from_file_location('ls', '$SENSOR')
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
-print(m.transcript_glob('/Users/x/work/sde_vault'))
+print(m.transcript_glob('/Users/x/work/data_vault'))
 " 2>/dev/null)
 case "$GLOB" in
-  *sde-vault*) ok "underscore path mangled to 'sde-vault' (CC parity — glob will find the dir)";;
-  *sde_vault*) bad "underscore NOT hyphenated ($GLOB) — glob misses CC's dir → false 'sensor DEAD'";;
+  *data-vault*) ok "underscore path mangled to 'data-vault' (CC parity — glob will find the dir)";;
+  *data_vault*) bad "underscore NOT hyphenated ($GLOB) — glob misses CC's dir → false 'sensor DEAD'";;
   *)           bad "unexpected mangle output: $GLOB";;
 esac
 

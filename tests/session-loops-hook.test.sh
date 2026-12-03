@@ -26,12 +26,13 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 mkdir -p "$T/neutral" "$T/home"
 # The ambient session must not leak its own ids or homes into a case.
-unset PASEO_AGENT_ID CLAUDE_PID BROOMVA_HOME BROOMVA_WORKSPACE BSTACK_STATE_DIR CLAUDE_PLUGIN_ROOT
+unset PASEO_AGENT_ID CLAUDE_PID BROOMVA_HOME BROOMVA_WORKSPACE MAESTRO_WORKSPACE BSTACK_WORKSPACE BSTACK_STATE_DIR CLAUDE_PLUGIN_ROOT
 
 # hook HOMEDIR FIXTURE-OR-JSON [VAR=value ...] — one event; prints the exit code
 hook() {
     local bh="$1" input="$2"; shift 2
     [ -f "$input" ] && input="$(cat "$input")"
+    [ -e "$bh" ] || mkdir -p "$bh"   # the hook writes only into an existing home (BRO-4316)
     ( cd "$T/neutral" && printf '%s' "$input" | env HOME="$T/home" BROOMVA_HOME="$bh" "$@" \
         python3 -I "$HOOK" 2>> "$bh.stderr"; echo "$?" )
 }
@@ -129,20 +130,149 @@ check "a secret cut by the 120-character head is still redacted" \
 check "no fragment of it lands either" sh -c "! grep -q 'ghp_aaaa' '$(stream "$H4")'"
 check "the cache keeps no prompt text" sh -c "! grep -q 'tick: xxx' '$H4/cache/session-loops/'*.json"
 
-# ── 5. Stimulus / SRI: scope sri, no prompt head ─────────────────────────────
+# ── 5. Private scope: scope sri, no prompt head (BRO-4316) ───────────────────
+# The roots come from the workspace's private_scope_roots file, resolved through
+# scripts/broomva_paths.py (the current layout, .broomva/, is used here).
+roots() { mkdir -p "$1/.broomva" && printf '%b' "$2" > "$1/.broomva/private-scope-roots.txt"; }
+stop_in() { hook "$1" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$2\"")" "${@:3}" >/dev/null; }
+scope_head() { echo "$(field "$1" "${2:-1}" data.scope)$(field "$1" "${2:-1}" data.prompt_head | cut -c1-1)"; }
+PRIV='"sri"n'; OPEN='null"'
+# A trailing slash, a doubled slash after ~, a comment and a blank line.
+roots "$T/ws" '# comment\n\n~/client/checkouts/\n~//client/double\nwork/client\n'
+mkdir -p "$T/home/client/checkouts/w1" "$T/home/client/double/w1" "$T/home/client/checkouts-other/w1" "$T/ws/other" "$T/nows"
 H5="$T/h5"
-mkdir -p "$T/home/conductor/workspaces/sri/w1"
-hook "$H5" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/conductor/workspaces/sri/w1\"")" >/dev/null
-check "under an SRI root: scope sri" [ "$(field "$H5" 1 data.scope)" = '"sri"' ]
-check "under an SRI root: no prompt_head" [ "$(field "$H5" 1 data.prompt_head)" = null ]
-check "under an SRI root: the snapshot omits it too" sh -c "! grep -q prompt_head '$(stream "$H5")'"
-# A worktree of a Stimulus repo checked out elsewhere resolves through git.
-mkdir -p "$T/ws/work/stimulus" && git -C "$T/ws/work/stimulus" init -q sri && \
-    git -C "$T/ws/work/stimulus/sri" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && \
-    git -C "$T/ws/work/stimulus/sri" worktree add -q "$T/elsewhere-wt" 2>/dev/null
-H5b="$T/h5b"
-hook "$H5b" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/elsewhere-wt\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
-check "a worktree of <workspace>/work/stimulus anywhere: scope sri" [ "$(field "$H5b" 1 data.scope)" = '"sri"' ]
+stop_in "$H5" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+check "under a private root: scope sri" [ "$(field "$H5" 1 data.scope)" = '"sri"' ]
+check "under a private root: no prompt_head" [ "$(field "$H5" 1 data.prompt_head)" = null ]
+check "under a private root: the snapshot omits it too" sh -c "! grep -q prompt_head '$(stream "$H5")'"
+H="$T/h5-dbl"; stop_in "$H" "$T/home/client/double/w1" BROOMVA_WORKSPACE="$T/ws"
+check "a ~// root still lands under HOME" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-root"; stop_in "$H" "$T/home/client/checkouts" BROOMVA_WORKSPACE="$T/ws"
+check "the root itself is private" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-sib"; stop_in "$H" "$T/home/client/checkouts-other/w1" BROOMVA_WORKSPACE="$T/ws"
+check "a sibling sharing the root's prefix is not private" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5-ws"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE="$T/ws"
+check "a blank line does not make the whole workspace private" [ "$(scope_head "$H")" = "$OPEN" ]
+# A worktree of a repo under a workspace-relative root, checked out elsewhere, resolves through git.
+mkdir -p "$T/ws/work/client" && git -C "$T/ws/work/client" init -q repo && \
+    git -C "$T/ws/work/client/repo" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && \
+    git -C "$T/ws/work/client/repo" worktree add -q "$T/elsewhere-wt" 2>/dev/null
+H5b="$T/h5b"; stop_in "$H5b" "$T/elsewhere-wt" BROOMVA_WORKSPACE="$T/ws"
+check "a worktree of a workspace-relative root anywhere: scope sri" [ "$(field "$H5b" 1 data.scope)" = '"sri"' ]
+H5c="$T/h5c"; stop_in "$H5c" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/nows"
+check "no roots file in the workspace: no private scope, prompt head kept" [ "$(scope_head "$H5c")" = "$OPEN" ]
+# Symlinks on either side: a root that is a link, and a cwd reached through one.
+mkdir -p "$T/real/w1" && ln -s "$T/real" "$T/home/linkroot" && ln -s "$T/home/client/checkouts/w1" "$T/alias-cwd"
+roots "$T/wsl" '~/linkroot\n~/client/checkouts\n'
+H="$T/h5-lroot"; stop_in "$H" "$T/real/w1" BROOMVA_WORKSPACE="$T/wsl"
+check "a root that is a symlink covers its target" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-lcwd"; stop_in "$H" "$T/alias-cwd" BROOMVA_WORKSPACE="$T/wsl"
+check "a cwd reached through a symlink is private" [ "$(scope_head "$H")" = "$PRIV" ]
+# How the workspace is found: each source on its own, with no BROOMVA_WORKSPACE.
+roots "$T/home/wsc" '~/client/checkouts\n'
+mkdir -p "$T/state" && printf 'profile: x\nworkspace: ~/wsc   # primary\n' > "$T/state/config.yaml"
+H="$T/h5-cfg"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state"
+check "workspace: from config.yaml, with ~ and an inline comment" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-cfg-open"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state"
+check "and a checkout outside its roots keeps its head (the workspace really resolved)" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5-tilde"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE='~/wsc'
+check "BROOMVA_WORKSPACE=~/... is expanded" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-tilde-open"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE='~/wsc'
+check "and a checkout outside its roots keeps its head" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5-maestro"; stop_in "$H" "$T/home/client/checkouts/w1" MAESTRO_WORKSPACE="$T/home/wsc"
+check "MAESTRO_WORKSPACE is a workspace source too" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/home2/client/checkouts/w1" && roots "$T/home2/broomva" '~/client/checkouts\n'
+H="$T/h5-default"; stop_in "$H" "$T/home2/client/checkouts/w1" HOME="$T/home2"
+check "no env and no config: the default ~/broomva" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5-rel"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE=relws
+check "a relative BROOMVA_WORKSPACE cannot be resolved: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# An unreadable roots file fails closed and is not cached.
+roots "$T/wsu" '~/client/checkouts\n' && chmod 000 "$T/wsu/.broomva/private-scope-roots.txt"
+H="$T/h5-unread"; stop_in "$H" "$T/plain-unread" BROOMVA_WORKSPACE="$T/wsu"
+chmod 644 "$T/wsu/.broomva/private-scope-roots.txt"
+check "an unreadable roots file: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+check "and that answer is not cached" sh -c "! grep -q '\"private\"' '$H/cache/session-loops/'*.json"
+# A cached answer is dropped when the roots file changes.
+mkdir -p "$T/home/late/w1" && roots "$T/wsc2" '~/client/checkouts\n'
+H="$T/h5-late"
+stop_in "$H" "$T/home/late/w1" BROOMVA_WORKSPACE="$T/wsc2"
+sleep 1; roots "$T/wsc2" '~/client/checkouts\n~/late\n'
+hook "$H" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/late/w1\"" \
+    'session_crons=[{"id":"n2","schedule":"* * * * *","recurring":true,"prompt":"second prompt"}]')" BROOMVA_WORKSPACE="$T/wsc2" >/dev/null
+check "before the root was listed: prompt head kept" [ "$(scope_head "$H" 1)" = "$OPEN" ]
+n2() { python3 -I -c '
+import json, sys
+for l in open(sys.argv[1]):
+    e = json.loads(l)
+    if e["type"] == "loop.session.cron_created" and e["subject"].endswith("/n2"):
+        print(e["data"].get("scope"), "prompt_head" in e["data"])' "$(stream "$H")"; }
+check "after it is listed: the cached answer is dropped" [ "$(n2)" = "sri False" ]
+# PostToolUse and UserPromptSubmit carry the scope too.
+H="$T/h5-tool"
+hook "$H" "$(with "$FX/03-posttool-croncreate.json" "cwd=\"$T/home/client/checkouts/w1\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "CronCreate under a private root: scope sri" [ "$(scope_head "$H")" = "$PRIV" ]
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+hook "$H" "$(with "$FX/05-prompt-cron-fire.json" "cwd=\"$T/home/client/checkouts/w1\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "a cron fire under a private root: scope sri" \
+    [ "$(python3 -I -c 'import json,sys; e=[json.loads(l) for l in open(sys.argv[1])][-1]; print(e["type"], e["data"].get("scope"), "prompt_head" in e["data"])' "$(stream "$H")")" = "loop.run.started sri False" ]
+
+# ── 5b. P20 round 2 (BRO-4316): the cases the second review found untested ───
+# The legacy layout, named by the path reader rather than spelled here.
+LEGACY="$(python3 -I -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("bp", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+print(m.REPO_LEGACY_DIR)' "$REPO/scripts/broomva_paths.py")"
+mkdir -p "$T/wsleg/$LEGACY" && printf '~/client/checkouts\n' > "$T/wsleg/$LEGACY/private-scope-roots.txt"
+H="$T/h5b-leg"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/wsleg"
+check "the legacy repo layout is read too" [ "$(scope_head "$H")" = "$PRIV" ]
+# git: a failure other than "not a git repository" fails closed; a translated
+# "not a git repository" does not, because git runs with LC_ALL=C.
+mkdir -p "$T/shim-dubious" "$T/shim-l10n" "$T/plain-git"
+printf '#!/bin/sh\necho "fatal: detected dubious ownership in repository" >&2\nexit 128\n' > "$T/shim-dubious/git"
+printf '#!/bin/sh\nif [ "$LC_ALL" = C ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2\nelse echo "fatal: no es un repositorio git" >&2; fi\nexit 128\n' > "$T/shim-l10n/git"
+chmod +x "$T/shim-dubious/git" "$T/shim-l10n/git"
+H="$T/h5b-dub"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/ws" PATH="$T/shim-dubious:$PATH"
+check "a git error other than 'not a git repository': fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-l10n"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/ws" PATH="$T/shim-l10n:$PATH" LANG=es_ES.UTF-8 LANGUAGE=es
+check "a non-English locale still recognises 'not a git repository'" [ "$(scope_head "$H")" = "$OPEN" ]
+# An empty HOME: ~ is the account's home, never "/" (a root under / would not be private).
+H="$T/h5b-nohome"; stop_in "$H" "/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws" HOME=
+check "an empty HOME does not turn ~/x into /x" [ "$(scope_head "$H")" = "$OPEN" ]
+# Lines and config the reader cannot place fail closed.
+roots "$T/wsuser" '~someone/checkouts\n'
+H="$T/h5b-user"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wsuser"
+check "a ~user root is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-relstate"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR=relstate
+check "a relative BSTACK_STATE_DIR: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-unread" && printf 'workspace: %s\n' "$T/ws" > "$T/state-unread/config.yaml" && chmod 000 "$T/state-unread/config.yaml"
+H="$T/h5b-cfgunread"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-unread"
+chmod 644 "$T/state-unread/config.yaml"
+check "an unreadable config.yaml: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-home" && printf 'workspace: ~\n' > "$T/state-home/config.yaml"
+H="$T/h5b-cfghome"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-home"
+check "workspace: ~ (a home directory) is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# P20 round 3: every scope input goes through one reader and one expander.
+roots "$T/wsnul" '~/client/checkouts\n/tmp/a\0b\n'
+H="$T/h5b-nul"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wsnul"
+check "a NUL byte in the roots file: fail closed, the event still written" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-rel" && printf 'workspace: relws\n' > "$T/state-rel/config.yaml"
+H="$T/h5b-cfgrel"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-rel"
+check "a relative workspace: in config.yaml: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-stateuser"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR='~nosuchuser/state'
+check "BSTACK_STATE_DIR=~user is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-stateemptyhome"; stop_in "$H" "$T/plain-git" HOME= BSTACK_STATE_DIR='~/no-such-state'
+check "an empty HOME does not read /no-such-state; no config there, nothing private" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5b-noprivate"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+python3 -I -c 'import json,sys,glob
+p = glob.glob(sys.argv[1] + "/cache/session-loops/*.json")[0]; c = json.load(open(p)); del c["sri"]["private"]; json.dump(c, open(p, "w"))' "$H"
+hook "$H" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"" \
+    'session_crons=[{"id":"n3","schedule":"* * * * *","recurring":true,"prompt":"third prompt"}]')" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "a cached entry without a boolean 'private' is recomputed, not read as public" sh -c "! grep -q 'third prompt' '$(stream "$H")'"
+# A malformed cached answer is ignored, not fatal.
+H="$T/h5b-badcache"; mkdir -p "$H/cache/session-loops"
+printf '{"crons": {}, "sri": ["not", "a", "dict"]}' > "$H/cache/session-loops/53305082-37ff-47ed-b9aa-1b33ec806891.json"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+check "a malformed cached sri entry: the event is still written, scope sri" [ "$(scope_head "$H")" = "$PRIV" ]
 
 # ── 6. never blocks, never writes on a bad input ─────────────────────────────
 H6="$T/h6"
@@ -151,9 +281,23 @@ check "a session id with a path in it is ignored" \
     [ "$(hook "$H6" "$(with "$FX/04-stop-one-cron.json" 'session_id="../../etc/x"')")$(lines "$H6")" = 00 ]
 check "a malformed cron entry is skipped, not fatal" \
     [ "$(hook "$H6" "$(with "$FX/04-stop-one-cron.json" 'session_crons=[{"id":"../x"},7,null]')")" = 0 ]
-: > "$T/h6file"   # BROOMVA_HOME is a file: every write fails
+mkdir -p "$T/h6file" && : > "$T/h6file/ledger" && : > "$T/h6file/cache"   # every write fails
 check "an unwritable home exits 0" [ "$(hook "$T/h6file" "$FX/04-stop-one-cron.json")" = 0 ]
 check "and says why on stderr" grep -q 'session-loops-hook:' "$T/h6file.stderr"
+# BRO-4316: a machine without a Broomva home (a plain plugin install) gets nothing,
+# on every event the hook is wired to, with BROOMVA_HOME unset or pointing nowhere.
+mkdir -p "$T/bare" "$T/bare-cwd"
+rcs=""
+for f in 03-posttool-croncreate 04-stop-one-cron 05-prompt-cron-fire 07-posttool-crondelete 09-session-end; do
+    rcs="$rcs$( (cd "$T/bare-cwd" && env -u BROOMVA_HOME HOME="$T/bare" python3 -I "$HOOK" < "$FX/$f.json" 2>/dev/null; echo $?) )"
+    rcs="$rcs$( (cd "$T/bare-cwd" && env HOME="$T/bare" BROOMVA_HOME="$T/absent" python3 -I "$HOOK" < "$FX/$f.json" 2>/dev/null; echo $?) )"
+done
+check "no Broomva home: every event exits 0" [ "$rcs" = 0000000000 ]
+check "and nothing is created in HOME, the cwd or the named home" \
+    [ "$(ls -A "$T/bare")$(ls -A "$T/bare-cwd")$(test -e "$T/absent" && echo made)" = "" ]
+mkdir -p "$T/relcwd/relhome/.broomva"
+( cd "$T/relcwd" && env -u BROOMVA_HOME HOME=relhome python3 -I "$HOOK" < "$FX/04-stop-one-cron.json" 2>/dev/null )
+check "a relative HOME is refused: nothing lands in the session's repository" [ "$(ls -A "$T/relcwd/relhome/.broomva")" = "" ]
 mkdir -p "$T/nowriter/hooks" && cp "$HOOK" "$T/nowriter/hooks/"
 check "a plugin root without the writer exits 0 and writes nothing" \
     [ "$( (cd "$T/neutral" && BROOMVA_HOME="$T/h6w" HOME="$T/home" python3 -I "$T/nowriter/hooks/session-loops-hook.py" < "$FX/04-stop-one-cron.json"; echo $?) )$(lines "$T/h6w")" = 00 ]
@@ -199,8 +343,8 @@ rc="$( (cd "$T/neutral" && env HOME="$T/home" BROOMVA_HOME=relhome python3 -I "$
 check "a relative BROOMVA_HOME writes nothing into the session's cwd" [ "$rc$(ls -A "$T/neutral")" = 0 ]
 # git missing: SRI cannot be ruled out, so no prompt head, and the answer is not cached.
 H7e="$T/h7e"
-mkdir -p "$T/nogit" "$T/plain-cwd" && ln -sf "$(command -v python3)" "$T/nogit/python3"
-( cd "$T/neutral" && env PATH="$T/nogit" HOME="$T/home" BROOMVA_HOME="$H7e" \
+mkdir -p "$T/nogit" "$T/plain-cwd" "$H7e" && ln -sf "$(command -v python3)" "$T/nogit/python3"
+( cd "$T/neutral" && env PATH="$T/nogit" HOME="$T/home" BROOMVA_HOME="$H7e" BROOMVA_WORKSPACE="$T/ws" \
     "$T/nogit/python3" -I "$HOOK" < <(with "$FX/04-stop-one-cron.json" "cwd=\"$T/plain-cwd\"") )
 check "git unavailable: the cron is recorded as sri, without a head" \
     [ "$(field "$H7e" 1 data.scope)$(field "$H7e" 1 data.prompt_head)" = '"sri"null' ]

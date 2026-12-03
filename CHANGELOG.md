@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.57.0 — 2026-12-02
+
+### The plugin writes nothing on a machine outside the Broomva workspace (BRO-4316)
+
+`hooks/session-loops-hook.py` runs on every Stop, prompt, SessionEnd and Cron tool call.
+It used to create `~/.broomva` on any machine where a session scheduled a cron. It also
+named private client checkouts in its source. bstack is being listed on aitmpl.com, so
+people outside the workspace will install the plugin.
+
+- The hook writes only into a `BROOMVA_HOME` (default `~/.broomva`) that already exists.
+  It never creates it. A plain plugin install gets no files from this hook.
+- The private-scope roots (checkouts whose cron prompts are recorded as `scope: sri`
+  with no prompt text) are no longer in the hook. The hook reads them from the
+  workspace's `private_scope_roots` file (`private-scope-roots.txt`, registered in
+  `references/paths.toml` and resolved by `scripts/broomva_paths.py`, so the current
+  and legacy repo layouts both work). One root per line: `~` or `~/...` is the home
+  directory, any other relative path is relative to the workspace.
+- The workspace is found from `BROOMVA_WORKSPACE`, `MAESTRO_WORKSPACE` or
+  `BSTACK_WORKSPACE`, else the `workspace:` key of `~/.bstack/config.yaml` (`~`
+  expanded, an inline comment dropped, a home directory refused), else `~/broomva`.
+  `~` in a root is the account's home through the same reader, so an empty `HOME`
+  never turns `~/x` into `/x`.
+- Every scope input (the roots file, config.yaml) is read by one function that
+  answers absent, unknown or its lines, and every configured path is expanded by one
+  function through the path reader.
+- Fails closed: a roots file or config.yaml that exists but cannot be read or holds a
+  NUL byte, a
+  workspace that is set but cannot be resolved, a `~user` root, or a git error other
+  than "not a git repository" (git runs with `LC_ALL=C`, so any locale) marks
+  the checkout private for that call, uncached. A cached answer is kept only with
+  the roots file's fingerprint (path, mtime, size), so adding a root takes effect in
+  running sessions.
+- A relative `HOME` is refused as well as a relative `BROOMVA_HOME`.
+- Client names and ticket keys are gone from shipped code, tests and fixtures. The
+  new `tests/no-private-names.test.sh` holds the names and the client tracker's
+  ticket prefix only as SHA-256 hashes. It hashes every window of each line's letters
+  and digits (so a name inside a longer identifier is found) and every ticket-key
+  prefix, in file contents and paths; its self-test plants synthetic tokens.
+  `CHANGELOG.md` and `specs/` are history and not scanned.
+- Tests: `tests/session-loops-hook.test.sh` (96 checks) covers each rule above.
+
+### Migration
+
+A workspace that relied on the old built-in roots must add
+`.control/private-scope-roots.txt` before upgrading (broomva/workspace does this in the
+same change). Otherwise cron prompts from those checkouts keep their 120-character
+prompt head on the local loop stream.
+
 ## 0.56.1 — 2026-12-01
 
 Doctor checks whether Git actually runs the installed pre-commit hook. Bootstrap preserves existing executable Git hooks and inherited hook configuration.
