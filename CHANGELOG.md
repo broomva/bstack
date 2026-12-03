@@ -12,13 +12,15 @@ file; Claude Code's documented target is under 200 lines. The same measurements 
 that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
 its trigger list.
 
-- **`AGENTS.md.template` is the map** (116 lines, 13,367 bytes): the philosophy, one
+- **`AGENTS.md.template` is the map** (116 lines, 13,543 bytes): the philosophy, one
   table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
-  rules moved, unchanged, to `references/primer-rules.md`, with the composition loop,
-  the plugin-skill detail, federation and the self-improvement loop.
+  rules moved to `references/primer-rules.md` as they stood (two references to "this
+  file" now name the primer), with the composition loop, the plugin-skill detail,
+  federation, the self-improvement loop and the note on enforcement strength. The
+  one-line Conversation Capture section is gone; the Bridge (P1) row covers it.
 - **`bstack primitive <Pn>`** prints one rule (also by number or short name;
-  `loop` and `precedence` print those sections), so the rule is one command away in
-  any harness.
+  `loop` and `precedence` print those sections). The primer also gives the rules
+  file's path and URL, for a session where `bstack` is not on the path.
 - **`CLAUDE.md.template` is `@AGENTS.md`** plus the Claude Code hooks table. One text
   serves every harness, so the two files cannot drift.
 - **`references/primer-chain.md` and `primer-chain.json`** record which files each
@@ -27,9 +29,11 @@ its trigger list.
   installed CLIs (it starts real sessions; not part of CI).
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
   loads it (§2, §9); before, doctor checked the one-line stub and reported every row
-  missing. A primitives table row counts as the primitive's entry (§3) and
-  its Trigger column as the rule (§4). New §35 reports the budget per harness; it is
-  advice and never a gap.
+  missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2
+  as well, so a repaired or half-migrated workspace reports no false gaps. A
+  primitives table row counts as the primitive's entry (§3) and its Trigger column as
+  the rule (§4). New §35 reports the budget per harness, and says when the recorded
+  limits are more than 180 days old; it is advice and never a gap.
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.
 - `tests/primer-chain.test.sh` pins the resolver to the measured load sets, fails if

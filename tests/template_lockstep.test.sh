@@ -192,6 +192,13 @@ assert_eq "AGENTS.md.template primitive table row count" "${AGENTS_ROW_COUNT:-0}
 AGENTS_HEADER_COUNT="$(grep -cE '^\| # \| Primitive \| Purpose \| Invariant \| Trigger \|$' "$AGENTS_TPL" || true)"
 assert_eq "AGENTS.md.template table header names Purpose, Invariant and Trigger" "${AGENTS_HEADER_COUNT:-0}" "1"
 
+# The primer must name a route to the full rules that works without bstack on
+# the path, and that route must exist in this repo at the path the URL names.
+RULES_URL="https://github.com/broomva/bstack/blob/main/references/primer-rules.md"
+assert_contains "AGENTS.md.template links the full rules by URL" "$AGENTS_TPL_TEXT" "$RULES_URL"
+assert_eq "the linked rules file exists at that path" \
+    "$([ -f "$BSTACK_REPO/${RULES_URL#*/blob/main/}" ] && echo yes || echo no)" "yes"
+
 # The full rule for each row lives in references/primer-rules.md.
 RULES_SECTION_COUNT="$(grep -cE '^### P[0-9]+ — ' "$BSTACK_REPO/references/primer-rules.md" || true)"
 assert_eq "references/primer-rules.md ### Pn section count" "${RULES_SECTION_COUNT:-0}" "$CANONICAL_COUNT"

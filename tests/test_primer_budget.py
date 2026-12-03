@@ -107,28 +107,126 @@ class FileSelection(Tree):
 
 
 class Imports(Tree):
-    def test_an_import_line_is_expanded_and_counted_once(self) -> None:
+    """Claude Code's `@path` imports. Each case below was put to a real session
+    (scripts/primer-chain-probe.sh): on its own line, inside a sentence, inside a
+    code span."""
+
+    def claude(self, cwd: str = "r") -> dict:
+        (entry,) = primer_budget.resolve("claude-code", self.root / cwd, RULES, top=self.root)
+        return entry
+
+    def test_an_import_on_its_own_line_is_expanded_and_counted_once(self) -> None:
         self.repo("r")
         self.write("r/AGENTS.md", filler(1000))
         self.write("r/CLAUDE.md", "@AGENTS.md\n\nclaude only\n")
-        (entry,) = primer_budget.resolve("claude-code", self.root / "r", RULES, top=self.root)
-        self.assertEqual(entry["bytes"], 1000 + len("\nclaude only\n"))
+        entry = self.claude()
+        self.assertEqual(entry["bytes"], 1000 + len("\n\nclaude only\n"))
         self.assertEqual([Path(p).name for p in entry["imports"]], ["AGENTS.md"])
 
-    def test_an_import_inside_a_code_fence_or_mid_line_is_left_alone(self) -> None:
+    def test_an_import_inside_a_sentence_is_expanded(self) -> None:
         self.repo("r")
-        self.write("r/AGENTS.md", filler(1000))
-        text = "```\n@AGENTS.md\n```\nsee @AGENTS.md for more\n"
+        self.write("r/rules.md", filler(1000))
+        self.write("r/CLAUDE.md", "See @rules.md for the rules.\n")
+        entry = self.claude()
+        self.assertEqual([Path(p).name for p in entry["imports"]], ["rules.md"])
+        self.assertEqual(entry["bytes"], len("See ") + 1000 + len(" for the rules.\n"))
+
+    def test_an_import_at_the_end_of_a_sentence_drops_the_full_stop(self) -> None:
+        self.repo("r")
+        self.write("r/rules.md", filler(500))
+        self.write("r/CLAUDE.md", "The rules are in @rules.md.\n")
+        self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["rules.md"])
+
+    def test_a_code_span_a_fence_and_a_quoted_path_are_not_imports(self) -> None:
+        self.repo("r")
+        self.write("r/rules.md", filler(1000))
+        text = "```\n@rules.md\n```\nMention `@rules.md` here, and \"@rules.md\" there.\n"
         self.write("r/CLAUDE.md", text)
-        (entry,) = primer_budget.resolve("claude-code", self.root / "r", RULES, top=self.root)
+        entry = self.claude()
+        self.assertNotIn("imports", entry)
+        self.assertEqual(entry["bytes"], len(text))
+
+    def test_a_mention_that_names_no_file_is_left_alone(self) -> None:
+        self.repo("r")
+        text = "Ask @someone or mail a@b.example about it.\n"
+        self.write("r/CLAUDE.md", text)
+        entry = self.claude()
+        self.assertNotIn("imports", entry)
         self.assertEqual(entry["bytes"], len(text))
 
     def test_an_import_cycle_ends(self) -> None:
         self.repo("r")
         self.write("r/CLAUDE.md", "@AGENTS.md\n")
         self.write("r/AGENTS.md", "@CLAUDE.md\nbody\n")
-        (entry,) = primer_budget.resolve("claude-code", self.root / "r", RULES, top=self.root)
-        self.assertIn("imports", entry)
+        self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["AGENTS.md"])
+
+    def test_imports_stop_at_four_hops(self) -> None:
+        self.repo("r")
+        self.write("r/CLAUDE.md", "@a1.md\n")
+        for n in range(1, 6):
+            self.write(f"r/a{n}.md", f"hop {n}\n@a{n + 1}.md\n")
+        self.write("r/a6.md", "hop 6\n")
+        self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["a1.md", "a2.md", "a3.md", "a4.md"])
+
+    def test_antigravity_inlines_a_labelled_link_and_not_a_bare_mention(self) -> None:
+        self.repo("r")
+        self.write("r/big.md", "---\ntrigger: manual\n---\n" + filler(30000))
+        self.write("r/AGENTS.md", "@[Rules](big.md)\n")
+        (entry,) = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
+        self.assertEqual(entry["bytes"], 30000 + 1)  # the include's frontmatter is stripped
+        self.assertEqual(self.level("r", "antigravity"), "over-limit")
+        self.write("r/AGENTS.md", "check @big.md first\n")
+        (entry,) = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
+        self.assertNotIn("imports", entry)
+        self.assertEqual(self.level("r", "antigravity"), "ok")
+
+    def test_codex_expands_nothing(self) -> None:
+        self.repo("r")
+        self.write("r/rules.md", filler(1000))
+        self.write("r/AGENTS.md", "@rules.md\n")
+        (entry,) = primer_budget.resolve("codex", self.root / "r", RULES, top=self.root)
+        self.assertEqual(entry["bytes"], len("@rules.md\n"))
+
+    def level(self, cwd: str, harness: str) -> str:
+        return {f["harness"]: f["level"] for f in primer_budget.check(self.root / cwd, RULES, top=self.root)}[harness]
+
+
+class RuleFolders(Tree):
+    def test_claude_code_reads_dot_claude_and_it_suppresses_the_agents_fallback(self) -> None:
+        # Probed: with .claude/CLAUDE.md and AGENTS.md present, the session saw only the former.
+        self.repo("r")
+        self.write("r/AGENTS.md")
+        self.write("r/.claude/CLAUDE.md")
+        self.assertEqual(self.loaded("claude-code", "r"), ["r/.claude/CLAUDE.md"])
+
+    def test_claude_code_loads_a_rule_without_paths_frontmatter(self) -> None:
+        # Probed: always.md was loaded at start, scoped.md (paths: src/**) was not.
+        self.repo("r")
+        self.write("r/CLAUDE.md")
+        self.write("r/.claude/rules/always.md")
+        self.write("r/.claude/rules/scoped.md", "---\npaths:\n  - \"src/**\"\n---\nrule\n")
+        self.assertEqual(self.loaded("claude-code", "r"), ["r/CLAUDE.md", "r/.claude/rules/always.md"])
+
+    def test_antigravity_loads_a_rule_only_when_it_is_always_on(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md")
+        self.write("r/.agents/rules/on.md", "---\ntrigger: always_on\n---\nrule\n")
+        self.write("r/.agents/rules/glob.md", "---\ntrigger: glob\nglobs: \"*.py\"\n---\nrule\n")
+        self.write("r/.agents/rules/none.md", "rule with no frontmatter\n")
+        self.assertEqual(self.loaded("antigravity", "r"), ["r/AGENTS.md", "r/.agents/rules/on.md"])
+
+    def test_codex_reads_the_budget_and_extra_names_from_its_config(self) -> None:
+        self.repo("r")
+        self.write("r/TEAM.md", filler(40000))
+        home = self.root / "home"
+        self.assertEqual(self.loaded("codex", "r", home=home), [])
+        self.write("home/.codex/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\nproject_doc_max_bytes = 65536\n')
+        self.assertEqual(self.loaded("codex", "r", home=home), ["r/TEAM.md"])
+        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, home=home, top=self.root)}
+        self.assertEqual(levels["codex"], "ok")
+        self.write("home/.codex/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
+        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, home=home, top=self.root)}
+        self.assertEqual(levels["codex"], "over-limit")
 
 
 class Check(Tree):
@@ -148,6 +246,48 @@ class Check(Tree):
         self.assertEqual(self.levels("r")["codex"], "ok")
         self.assertEqual(self.levels("r/sub")["codex"], "over-limit")
         self.assertEqual(self.levels("r/sub")["antigravity"], "ok")
+
+    def test_bytes_are_the_bytes_on_disk(self) -> None:
+        # CRLF line endings are two bytes each; a text-mode read would count one.
+        self.repo("r")
+        (self.root / "r" / "AGENTS.md").write_bytes(b"x\r\n" * 11000)
+        (entry,) = primer_budget.resolve("codex", self.root / "r", RULES, top=self.root)
+        self.assertEqual(entry["bytes"], 33000)
+        self.assertEqual(self.levels("r")["codex"], "over-limit")
+        (self.root / "r" / "AGENTS.md").write_bytes(b"x\n" * 11000)
+        self.assertEqual(self.levels("r")["codex"], "ok")
+
+    def test_bytes_that_are_not_utf8_are_counted_as_they_are(self) -> None:
+        self.repo("r")
+        (self.root / "r" / "AGENTS.md").write_bytes(b"\xff\xfe" * 100 + b"\n")
+        (entry,) = primer_budget.resolve("codex", self.root / "r", RULES, top=self.root)
+        self.assertEqual(entry["bytes"], 201)
+
+    def test_an_unreadable_primer_exits_2_and_says_which_file(self) -> None:
+        self.repo("r")
+        path = self.write("r/AGENTS.md", "rule\n")
+        path.chmod(0)
+        self.addCleanup(path.chmod, 0o644)
+        if os.access(path, os.R_OK):
+            self.skipTest("running as a user who can read any file")
+        script = [sys.executable, "-I", str(REPO / "scripts" / "primer_budget.py"), "check", "--top", str(self.root),
+                  "--workspace", str(self.root / "r")]
+        result = subprocess.run(script, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result)
+        self.assertIn("AGENTS.md", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_old_measurements_are_reported_as_stale(self) -> None:
+        import datetime
+        chain = primer_budget.load_chain()
+        verified = datetime.date.fromisoformat(chain["verified"])
+        self.assertIsNone(primer_budget.stale_notice(chain, verified + datetime.timedelta(days=primer_budget.STALE_AFTER_DAYS)))
+        notice = primer_budget.stale_notice(chain, verified + datetime.timedelta(days=primer_budget.STALE_AFTER_DAYS + 1))
+        self.assertIn("primer-chain-probe.sh", notice)
+        self.assertIn("readable `verified` date", primer_budget.stale_notice({}, verified))
+        script = [sys.executable, "-I", str(REPO / "scripts" / "primer_budget.py"), "check", "--doctor",
+                  "--workspace", str(self.root), "--top", str(self.root), "--today", "2099-01-01"]
+        self.assertIn("\nstale\t", subprocess.run(script, capture_output=True, text=True).stdout)
 
     def test_the_limits_are_the_documented_ones(self) -> None:
         self.assertEqual(RULES["codex"]["limits"], {"chain_bytes": 32768})

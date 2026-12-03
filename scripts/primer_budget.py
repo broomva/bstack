@@ -8,16 +8,23 @@ replays them over a checkout.
 
     primer_budget.py resolve --harness codex --cwd DIR     the files, in load order
     primer_budget.py check [--workspace DIR] [--strict]    every harness, against its limits
+    primer_budget.py expand FILE [--require-import NAME]   FILE as Claude Code loads it
 
 `check` exits 1 only with --strict, and only when a harness would drop or cut
-text: Codex's shared 32 KiB chain budget or Antigravity's per-file cap. Claude
-Code's 200-line figure is a target, reported and never failed on.
+text: Codex's shared chain budget or Antigravity's per-file cap. Claude Code's
+200-line figure is a target, reported and never failed on. Any command exits 2
+when a primer file exists and cannot be read. `expand --require-import` exits 3
+when FILE does not import NAME.
+
+This is a model of the harnesses, held to them by scripts/primer-chain-probe.sh.
+references/primer-chain.md lists what it leaves out.
 
 Standard library only; run with `python3 -I`.
 """
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import os
 import re
@@ -25,12 +32,33 @@ import sys
 from pathlib import Path
 
 CHAIN = Path(__file__).resolve().parent.parent / "references" / "primer-chain.json"
-IMPORT_LINE = re.compile(r"^@(\S+)\s*$")
 FENCE = re.compile(r"^\s*(```|~~~)")
+CODE_SPAN = re.compile(r"`[^`\n]*`")
+# Claude Code: `@path` anywhere in prose. Quoted paths are not imports; a space
+# in a path is written `\ `.
+AT_PATH = re.compile(r"""(?<![\w@"'`\\])@((?:\\ |[^\s"'`])+)""")
+# Antigravity: only `@[label](path)` inlines a file; a bare `@file` is a mention.
+AT_LINK = re.compile(r"@\[[^\]\n]*\]\(([^)\n]+)\)")
+FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*\r?\n", re.S)
+STALE_AFTER_DAYS = 180
+
+
+def load_chain(path: Path = CHAIN) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def load_rules(path: Path = CHAIN) -> dict:
-    return json.loads(path.read_text(encoding="utf-8"))["harnesses"]
+    return load_chain(path)["harnesses"]
+
+
+def read(path: Path) -> str:
+    """The file's text with its bytes intact: no newline translation, and bytes that
+    are not UTF-8 survive the round trip, so sizes are the sizes on disk."""
+    return path.read_bytes().decode("utf-8", "surrogateescape")
+
+
+def size(text: str) -> int:
+    return len(text.encode("utf-8", "surrogateescape"))
 
 
 def git_root(start: Path) -> Path | None:
@@ -51,36 +79,98 @@ def chain_dirs(cwd: Path, top: Path) -> list[Path]:
     return dirs[::-1]
 
 
-def expand_imports(path: Path, max_depth: int, seen: frozenset = frozenset()) -> tuple[str, list[Path]]:
-    """Text of `path` with `@file` lines replaced by that file's text, the way Claude Code loads it.
+def frontmatter(text: str) -> tuple[str, str]:
+    """(YAML frontmatter, body). The frontmatter is "" when the file has none."""
+    match = FRONTMATTER.match(text)
+    return (match.group(1) or "", text[match.end():]) if match else ("", text)
 
-    Only a line that is nothing but `@path` counts, outside code fences. A cycle or
-    a missing target leaves the line as written. Returns the text and the imported files.
+
+def import_target(raw: str, base: Path) -> Path | None:
+    """The existing file an import path names, or None. A path that is not a file
+    as written is tried again without trailing sentence punctuation."""
+    for candidate in dict.fromkeys((raw, raw.rstrip(".,;:!?)"))):
+        if not candidate:
+            continue
+        path = Path(os.path.expanduser(candidate.replace("\\ ", " ")))
+        path = path if path.is_absolute() else base / path
+        if path.is_file():
+            return path
+    return None
+
+
+def expand(path: Path, syntax: str | None, depth: int, seen: frozenset = frozenset()) -> tuple[str, list[Path]]:
+    """Text of `path` with its imports inlined, and the files that were inlined.
+
+    `syntax` is the harness's import form: "at-path" (Claude Code: `@path` in
+    prose, outside code spans and fences), "at-link" (Antigravity:
+    `@[label](path)`, the included file's frontmatter stripped) or None. A cycle,
+    a missing target or the depth limit leaves the reference as written.
     """
-    text = path.read_text(encoding="utf-8", errors="replace")
-    if max_depth <= 0:
+    text = read(path)
+    if syntax is None or depth <= 0:
         return text, []
-    out, imported, fenced = [], [], False
+    pattern = AT_PATH if syntax == "at-path" else AT_LINK
+    seen = seen | {path.resolve()}
+    imported: list[Path] = []
+
+    def inline(match: re.Match) -> str:
+        target = import_target(match.group(1), path.parent)
+        if target is None or target.resolve() in seen:
+            return match.group(0)
+        body, nested = expand(target, syntax, depth - 1, seen)
+        if syntax == "at-link":
+            body = frontmatter(body)[1]
+        imported.extend([target, *nested])
+        return body
+
+    def outside_spans(line: str) -> str:
+        parts, at = [], 0
+        for span in CODE_SPAN.finditer(line):
+            parts += [pattern.sub(inline, line[at:span.start()]), span.group(0)]
+            at = span.end()
+        return "".join(parts) + pattern.sub(inline, line[at:])
+
+    out, fenced = [], False
     for line in text.splitlines(keepends=True):
         if FENCE.match(line):
             fenced = not fenced
-        match = None if fenced else IMPORT_LINE.match(line.rstrip("\n"))
-        target = (path.parent / os.path.expanduser(match.group(1))) if match else None
-        if target is None or not target.is_file() or target.resolve() in seen:
             out.append(line)
-            continue
-        body, nested = expand_imports(target, max_depth - 1, seen | {path.resolve(), target.resolve()})
-        out.append(body if body.endswith("\n") else body + "\n")
-        imported += [target, *nested]
+        else:
+            out.append(line if fenced else outside_spans(line))
     return "".join(out), imported
+
+
+def rule_applies(path: Path, harness: str) -> bool:
+    """Whether a file in a rules folder is loaded at session start.
+
+    Claude Code loads a rule with no `paths:` frontmatter; Antigravity loads one
+    whose frontmatter says `trigger: always_on` and discards one with no trigger.
+    """
+    head = frontmatter(read(path))[0]
+    if harness == "claude-code":
+        return not re.search(r"^paths[ \t]*:", head, re.M)
+    return bool(re.search(r"""^trigger[ \t]*:[ \t]*["']?always_on["']?[ \t]*$""", head, re.M))
+
+
+def codex_config(home: Path | None) -> dict:
+    """`project_doc_max_bytes` and `project_doc_fallback_filenames` from ~/.codex/config.toml."""
+    config = (home / ".codex" / "config.toml") if home else None
+    if config is None or not config.is_file():
+        return {}
+    try:
+        import tomllib
+        data = tomllib.loads(read(config))
+    except Exception:  # an unparseable config changes nothing here; Codex reports it itself
+        return {}
+    return {k: data[k] for k in ("project_doc_max_bytes", "project_doc_fallback_filenames") if k in data}
 
 
 def resolve(harness: str, cwd: Path, rules: dict, home: Path | None = None, top: Path | None = None) -> list[dict]:
     """Primer files `harness` loads for a session started in `cwd`, in load order.
 
     Each entry: path, bytes and lines of what the file contributes (imports
-    expanded for Claude Code), and `imports` when it pulled other files in.
-    `top` bounds the ancestor walk of a filesystem-root harness, for tests.
+    expanded), and `imports` when it pulled other files in. `top` bounds the
+    ancestor walk of a filesystem-root harness, for tests.
     """
     rule = rules[harness]
     cwd = cwd.resolve()
@@ -89,40 +179,66 @@ def resolve(harness: str, cwd: Path, rules: dict, home: Path | None = None, top:
         dirs = chain_dirs(cwd, root) if root else [cwd]
     else:
         dirs = chain_dirs(cwd, (top or Path(cwd.anchor)).resolve())
-    depth = rule.get("imports", {}).get("max_depth", 0)
+    imports = rule.get("imports") or {}
+    syntax, depth = imports.get("syntax"), imports.get("max_depth", 0)
     entries, seen = [], set()
 
-    def add(path: Path) -> None:
-        real = path.resolve()
-        if not path.is_file() or real in seen or path.stat().st_size == 0:
-            return
-        seen.add(real)
-        text, imported = expand_imports(path, depth)
-        entry = {"path": str(path), "bytes": len(text.encode("utf-8")), "lines": text.count("\n")}
+    def add(path: Path) -> bool:
+        if not path.is_file() or path.resolve() in seen or path.stat().st_size == 0:
+            return False
+        seen.add(path.resolve())
+        text, imported = expand(path, syntax, depth)
+        entry = {"path": str(path), "bytes": size(text), "lines": text.count("\n")}
         if imported:
             entry["imports"] = [str(p) for p in imported]
             seen.update(p.resolve() for p in imported)
         entries.append(entry)
+        return True
+
+    def add_rules(folder: Path) -> None:
+        if folder.is_dir():
+            for path in sorted(folder.rglob("*.md")):
+                if path.is_file() and rule_applies(path, harness):
+                    add(path)
+
+    names = list(rule["files"])
+    if harness == "codex":
+        names += [n for n in codex_config(home).get("project_doc_fallback_filenames", []) if isinstance(n, str)]
 
     if home:
         user = [home / name for name in rule.get("user_files", [])]
-        for path in user[:1] if harness == "codex" and user and user[0].is_file() else user:
-            add(path)
-    one_per_dir = harness == "codex"
+        if harness == "codex":  # the first non-empty file only
+            any(add(path) for path in user)
+        else:
+            for path in user:
+                add(path)
+        for name in rule.get("user_rule_dirs", []):
+            add_rules(home / name)
+
     found_primary = False
     for folder in dirs:
-        for name in rule["files"]:
-            before = len(entries)
-            add(folder / name)
-            if len(entries) > before:
+        for name in names:
+            if add(folder / name):
                 found_primary = True
-                if one_per_dir:
+                if harness == "codex":  # at most one file per folder
                     break
+        # Claude Code's docs name the project's own rules folder only; Antigravity's name every level.
+        if harness != "claude-code" or folder == cwd:
+            for name in rule.get("rule_dirs", []):
+                add_rules(folder / name)
     if not found_primary:
         for folder in dirs:
             for name in rule.get("fallback_files", []):
                 add(folder / name)
     return entries
+
+
+def limits_for(harness: str, rules: dict, home: Path | None) -> dict:
+    limits = dict(rules[harness]["limits"])
+    override = codex_config(home).get("project_doc_max_bytes") if harness == "codex" else None
+    if isinstance(override, int) and not isinstance(override, bool) and override > 0:
+        limits["chain_bytes"] = override
+    return limits
 
 
 def check(workspace: Path, rules: dict, home: Path | None = None, top: Path | None = None) -> list[dict]:
@@ -131,17 +247,19 @@ def check(workspace: Path, rules: dict, home: Path | None = None, top: Path | No
     level: ok, over-target (advice only) or over-limit (text is cut or dropped).
     """
     findings = []
-    for harness, rule in rules.items():
+    for harness in rules:
         entries = resolve(harness, workspace, rules, home=home, top=top)
-        limits = rule["limits"]
-        total = sum(e["bytes"] for e in entries)
+        limits = limits_for(harness, rules, home)
+        # A user-level file is the owner's, outside the checkout, and Codex budgets it apart.
+        project = [e for e in entries if home is None or home not in Path(e["path"]).parents]
+        total = sum(e["bytes"] for e in project)
         finding = {"harness": harness, "files": entries, "bytes": total, "level": "ok", "detail": ""}
         if not entries:
             finding["detail"] = "loads no primer file here"
         elif "chain_bytes" in limits and total > limits["chain_bytes"]:
             finding["level"] = "over-limit"
             finding["detail"] = (
-                f"{total:,} bytes across {len(entries)} file(s); the chain shares {limits['chain_bytes']:,} bytes, "
+                f"{total:,} bytes across {len(project)} file(s); the chain shares {limits['chain_bytes']:,} bytes, "
                 "so the end of the last file is cut and any file after it is dropped. "
                 "Move reference text out of the primer into a file it links to."
             )
@@ -149,7 +267,7 @@ def check(workspace: Path, rules: dict, home: Path | None = None, top: Path | No
             worst = max(entries, key=lambda e: e["bytes"])
             finding["level"] = "over-limit"
             finding["detail"] = (
-                f"{Path(worst['path']).name} is {worst['bytes']:,} bytes; each file is cut at "
+                f"{Path(worst['path']).name} is {worst['bytes']:,} bytes with its includes; each file is cut at "
                 f"{limits['file_bytes']:,} bytes. Move reference text out of the primer into a file it links to."
             )
         elif "target_lines_per_file" in limits and any(e["lines"] > limits["target_lines_per_file"] for e in entries):
@@ -160,9 +278,28 @@ def check(workspace: Path, rules: dict, home: Path | None = None, top: Path | No
                 f"{limits['target_lines_per_file']} per file, and longer files are followed less closely."
             )
         if finding["level"] == "ok" and entries:
-            finding["detail"] = f"{total:,} bytes in {len(entries)} file(s)"
+            finding["detail"] = f"{sum(e['bytes'] for e in entries):,} bytes in {len(entries)} file(s)"
         findings.append(finding)
     return findings
+
+
+def stale_notice(chain: dict, today: datetime.date) -> str | None:
+    """A sentence when the recorded limits are older than STALE_AFTER_DAYS, else None.
+
+    The limits are measurements of other people's software; nothing else notices
+    when a harness changes one.
+    """
+    try:
+        verified = datetime.date.fromisoformat(chain["verified"])
+    except (KeyError, TypeError, ValueError):
+        return "references/primer-chain.json has no readable `verified` date; re-run scripts/primer-chain-probe.sh"
+    age = (today - verified).days
+    if age <= STALE_AFTER_DAYS:
+        return None
+    return (
+        f"the harness limits were last measured on {verified.isoformat()} ({age} days ago); "
+        "re-run scripts/primer-chain-probe.sh and update references/primer-chain.json"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -170,36 +307,57 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in ("resolve", "check"):
         p = sub.add_parser(name)
-        p.add_argument("--home", type=Path, help="also count the harness's user-level file under this home")
+        p.add_argument("--home", type=Path, help="also read the harness's user-level files under this home")
         p.add_argument("--top", type=Path, help="stop a filesystem-root ancestor walk here")
         p.add_argument("--json", action="store_true")
     sub.choices["resolve"].add_argument("--harness", required=True)
     sub.choices["resolve"].add_argument("--cwd", type=Path, default=Path.cwd())
     sub.choices["check"].add_argument("--workspace", type=Path, default=Path.cwd())
     sub.choices["check"].add_argument("--strict", action="store_true", help="exit 1 when a harness would cut or drop text")
-    sub.choices["check"].add_argument("--doctor", action="store_true", help="one 'level<TAB>message' line per harness")
+    sub.choices["check"].add_argument("--doctor", action="store_true", help="one 'level<TAB>message' line per finding")
+    sub.choices["check"].add_argument("--today", type=datetime.date.fromisoformat, default=datetime.date.today(),
+                                      help=argparse.SUPPRESS)
+    p = sub.add_parser("expand")
+    p.add_argument("file", type=Path)
+    p.add_argument("--require-import", metavar="NAME", help="exit 3 unless FILE imports NAME from its own folder")
     args = parser.parse_args(argv)
-    rules = load_rules()
+    chain = load_chain()
+    rules = chain["harnesses"]
 
-    if args.cmd == "resolve":
-        if args.harness not in rules:
-            print(f"unknown harness {args.harness!r}; known: {', '.join(rules)}", file=sys.stderr)
-            return 2
-        entries = resolve(args.harness, args.cwd, rules, home=args.home, top=args.top)
-        if args.json:
-            print(json.dumps(entries, indent=2))
-        else:
-            for e in entries:
-                print(f"{e['bytes']:>8,} bytes  {e['lines']:>5} lines  {e['path']}")
-        return 0
+    try:
+        if args.cmd == "expand":
+            imports = rules["claude-code"]["imports"]
+            text, imported = expand(args.file, imports["syntax"], imports["max_depth"])
+            wanted = (args.file.parent / args.require_import).resolve() if args.require_import else None
+            if wanted and wanted not in {p.resolve() for p in imported}:
+                return 3
+            sys.stdout.write(text)
+            return 0
+        if args.cmd == "resolve":
+            if args.harness not in rules:
+                print(f"unknown harness {args.harness!r}; known: {', '.join(rules)}", file=sys.stderr)
+                return 2
+            entries = resolve(args.harness, args.cwd, rules, home=args.home, top=args.top)
+            if args.json:
+                print(json.dumps(entries, indent=2))
+            else:
+                for e in entries:
+                    print(f"{e['bytes']:>8,} bytes  {e['lines']:>5} lines  {e['path']}")
+            return 0
+        findings = check(args.workspace.resolve(), rules, home=args.home, top=args.top)
+    except OSError as exc:
+        print(f"primer_budget: cannot read {exc.filename or 'a primer file'}: {exc.strerror or exc}", file=sys.stderr)
+        return 2
 
-    findings = check(args.workspace.resolve(), rules, home=args.home, top=args.top)
+    notice = stale_notice(chain, args.today)
     if args.json:
-        print(json.dumps(findings, indent=2))
+        print(json.dumps({"findings": findings, "stale": notice}, indent=2))
     else:
         for f in findings:
             line = f"{f['harness']}: {f['detail']}"
             print(f"{f['level']}\t{line}" if args.doctor else f"[{f['level']}] {line}")
+        if notice:
+            print(f"stale\t{notice}" if args.doctor else f"[stale] {notice}")
     return 1 if args.strict and any(f["level"] == "over-limit" for f in findings) else 0
 
 

@@ -77,6 +77,45 @@ cp "$TMP/no-trigger.md" "$BROOMVA_WORKSPACE/AGENTS.md"
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
 expect "without a Trigger column the rule is reported missing" "[gap] P20 section in AGENTS.md missing 'Reflexive Trigger Rule' subsection"
 
+# An AGENTS.md written by an earlier template (a `### Pn` section per primitive,
+# no table) beside the new importing CLAUDE.md: what `bstack repair` leaves when
+# only CLAUDE.md was missing. Claude Code loads the sections through the import,
+# so doctor must not report twenty missing rows.
+{
+    printf '# old — Agent Guidelines\n\n## Bstack Core Automation Primitives\n\n'
+    printf 'This workspace is governed by the **bstack** primitive contract — twenty irreducible building blocks.\n\n'
+    # shellcheck disable=SC2016  # the backticks are Markdown, written literally
+    printf 'When referencing a primitive, use the `Name (Pn)` form.\n\n%s\n\n' "$index"
+    sed -n '/^### P1 — /,/^## How the primitives compose$/p' "$ROOT/references/primer-rules.md" | sed '$d'
+} > "$BROOMVA_WORKSPACE/AGENTS.md"
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
+check "the old-form fixture has twenty sections and no table" test \
+    "$(grep -cE '^### P[0-9]+ — ' "$BROOMVA_WORKSPACE/AGENTS.md"):$(grep -cE '^\| P[0-9]+ \|' "$BROOMVA_WORKSPACE/AGENTS.md" || true)" = "20:0"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+expect "old-form AGENTS.md, importing CLAUDE.md: the section counts as the entry" '[ok] P20 section present through the import'
+expect "old-form AGENTS.md, importing CLAUDE.md: the count sentence is found mid-line" '[ok] primitive count header reads Twenty/20'
+refuse "old-form AGENTS.md, importing CLAUDE.md: no row or header gap" "row missing in primitives table|primitive count header off"
+# Without the import there is nothing to read the sections through.
+printf '# demo\n\nSee AGENTS.md.\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+expect "a CLAUDE.md that does not import still reports its missing rows" '[gap] P20 row missing in primitives table'
+
+# An import mentioned inside a code span is not an import.
+# shellcheck disable=SC2016  # the backticks are Markdown, written literally
+printf '# demo\n\nWrite `@AGENTS.md` on a line of its own to import the primer.\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+refuse "an import named inside a code span is not read as an import" 'CLAUDE.md imports AGENTS.md'
+
+# A second table after the primitives table cannot supply a trigger.
+{
+    sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" |
+        sed -E 's/^(\| P20 \| .*\|)[^|]*\|$/\1  |/'
+    printf '\n## Other\n\n| a | b | c | d | e |\n|---|---|---|---|---|\n| x | P20 | y | z | not a trigger |\n'
+} > "$BROOMVA_WORKSPACE/AGENTS.md"
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+expect "an empty Trigger cell is a gap, whatever a later table holds" "[gap] P20 section in AGENTS.md missing 'Reflexive Trigger Rule' subsection"
+
 # An oversized primer is reported, and never as a gap.
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
 before="$(bash "$ROOT/scripts/doctor.sh" 2>&1 | sed -n 's/.* \([0-9]*\) gap(s).*/\1/p')"

@@ -184,17 +184,31 @@ CLAUDE="$WORKSPACE/CLAUDE.md"
 # Code documents for a repo that keeps one text for every harness. Claude loads
 # the import expanded, so the checks on what CLAUDE.md says read that expansion.
 CLAUDE_IMPORTS_AGENTS=0
-if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ] && grep -qE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; then
-    CLAUDE_IMPORTS_AGENTS=1
-    CLAUDE="$(mktemp)"
-    CLAUDE_EXPANDED="$CLAUDE"
+if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
+    CLAUDE_EXPANDED="$(mktemp)"
     trap 'rm -f "$CLAUDE_EXPANDED"' EXIT
-    { cat "$WORKSPACE/AGENTS.md"; grep -vE '^@(\./)?AGENTS\.md[[:space:]]*$' "$WORKSPACE/CLAUDE.md"; } > "$CLAUDE"
-    [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
+    # primer_budget.py expands imports the way Claude Code does (in prose, not in
+    # code spans or fences). Without python3, only an import on its own line is seen.
+    if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
+        if python3 -I "$BSTACK_REPO/scripts/primer_budget.py" expand "$CLAUDE" --require-import AGENTS.md \
+                > "$CLAUDE_EXPANDED" 2>/dev/null; then
+            CLAUDE_IMPORTS_AGENTS=1
+        fi
+    elif grep -qE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; then
+        { cat "$WORKSPACE/AGENTS.md"; grep -vE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; } > "$CLAUDE_EXPANDED"
+        CLAUDE_IMPORTS_AGENTS=1
+    fi
+    if [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then
+        CLAUDE="$CLAUDE_EXPANDED"
+        [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
+    fi
 fi
 if [ -f "$CLAUDE" ]; then
     EXPECTED_COUNT=20
-    if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE"; then
+    # Through an import, the sentence may sit mid-line, as it does in an
+    # AGENTS.md written by an earlier template.
+    if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE" ||
+       { [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qiE "(twenty|20) irreducible building blocks" "$CLAUDE"; }; then
         ok "primitive count header reads Twenty/20"
     else
         ACTUAL=$(grep -oE "^(One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|[0-9]+) irreducible" "$CLAUDE" | head -1)
@@ -205,6 +219,10 @@ if [ -f "$CLAUDE" ]; then
     for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
         if grep -qE "^\| P$n \|" "$CLAUDE"; then
             ok "P$n row present"
+        elif [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qE "^### P$n(:| —)" "$CLAUDE"; then
+            # The imported AGENTS.md carries a section per primitive (the form §3
+            # also accepts); Claude Code loads that section, so the entry is there.
+            ok "P$n section present through the import"
         else
             gap "P$n row missing in primitives table" \
                 "add row to CLAUDE.md primitives table"
@@ -279,7 +297,8 @@ if [ -f "$AGENTS" ]; then
         elif awk -F'|' -v p="$prim" '
             # Map form: a table whose header names a Trigger column, and a row for
             # this primitive with text in that column.
-            function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+            function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+            !/^\|/ { col = 0 }    # the table ended; a later table is not this one
             /^\| *# *\|/ { col = 0; for (i = 2; i < NF; i++) if (trim($i) == "Trigger") col = i }
             col && trim($2) == p && trim($col) != "" { found = 1 }
             END { exit (found ? 0 : 1) }

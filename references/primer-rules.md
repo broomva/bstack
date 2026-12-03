@@ -4,7 +4,7 @@ The full rule for each of the twenty primitives: what it is, how it runs, the in
 
 Print one rule with `bstack primitive <Pn>` (or a short name, such as `bstack primitive snapshot`). `bstack primitive loop` prints how the primitives compose, and `bstack primitive precedence` the plugin-skill rule.
 
-The design record for each primitive is in [primitives.md](primitives.md); the machine-readable registry is [primitives.yaml](primitives.yaml). These sections were part of `AGENTS.md.template` until 0.58.0, when the primer was cut to fit the harness size limits recorded in [primer-chain.md](primer-chain.md).
+The design record for each primitive is in [primitives.md](primitives.md); the machine-readable registry is [primitives.yaml](primitives.yaml). These sections were part of `AGENTS.md.template` until 0.58.0, when the primer was cut to fit the harness size limits recorded in [primer-chain.md](primer-chain.md). They are as they stood there, apart from two references to "this file" that now name the primer.
 
 ## The rules
 
@@ -352,6 +352,18 @@ Scoring: anti-slop ≥7/10 to pass. No fixed number of rounds: `cross-review rou
 4. When tempted to skip P20 because "small PR" — threshold is *substantive* (>200 LOC OR public API OR multi-file OR governance). Trivial (typo, single-file doc) exempt.
 5. P20 sits between Empirical (P11) validation and Pipeline (P4) auto-merge — does not replace either.
 
+## Why enforcement strength varies
+
+The primer's Development Philosophy table names the primitive behind each principle. **Enforcement strength varies by principle, and that is the point.** P14/P15 are *hard predicates* — a checker reads the response for a dependency enumeration / state snapshot. P20 is an *independent-judgment* gate that blocks a merge below threshold. Both beat prose, because in neither case is the agent the one grading itself — but only the first kind is a literal yes/no predicate. The goal is to push each principle as far down the gradient toward a hard predicate as it will go.
+
+The governance stack, from invariants to setpoints:
+
+```
+CLAUDE.md            ← imports AGENTS.md; adds what applies to Claude Code alone
+AGENTS.md            ← the primer: principles, the primitives table, conventions
+.control/policy.yaml ← setpoints, gates, profiles (machine-readable)
+```
+
 ## How the primitives compose
 
 These twenty primitives compose into the full autonomous development loop:
@@ -376,7 +388,7 @@ User intent → Lens (P17) intake → Snapshot (P15) → Orchestrate (P19) mecha
 
 ## Plugin Skill Precedence
 
-Plugin skills (`superpowers:*`, `pr-review-toolkit:*`, `codex:*`, etc.) are **subordinate to bstack primitives**. Where they conflict, bstack wins. This is encoded in `superpowers:using-superpowers` itself: *"User's explicit instructions … highest priority. … If CLAUDE.md says X and a skill says Y, follow the user's instructions."* Reading CLAUDE.md → this file *is* that explicit instruction.
+Plugin skills (`superpowers:*`, `pr-review-toolkit:*`, `codex:*`, etc.) are **subordinate to bstack primitives**. Where they conflict, bstack wins. This is encoded in `superpowers:using-superpowers` itself: *"User's explicit instructions … highest priority. … If CLAUDE.md says X and a skill says Y, follow the user's instructions."* The workspace primer (`CLAUDE.md`, which imports `AGENTS.md`) *is* that explicit instruction.
 
 The most common collision: plugin skills that mandate user interaction before action — most notably `superpowers:brainstorming` (discovery interview), `superpowers:writing-plans` ("plan before touching code" even when the task is mechanical), and the meta-rule that prompts the agent to invoke a skill "even if 1% might apply." The bstack answer is **context-first, user-extract last**:
 

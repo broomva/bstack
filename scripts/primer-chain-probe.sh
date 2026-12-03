@@ -37,6 +37,19 @@ note inner-agents INNER-AGENTS "$ROOT/outer/inner/AGENTS.md"
 note inner-claude INNER-CLAUDE "$ROOT/outer/inner/CLAUDE.md"
 note imp-agents IMP-AGENTS "$ROOT/imp/AGENTS.md"
 printf '@AGENTS.md\n\nThe Claude-only marker word is ZEBRA-IMP-CLAUDE.\n' > "$ROOT/imp/CLAUDE.md"
+# Claude Code only: an import inside a sentence, a mention inside a code span, the
+# .claude folder, and rules with and without `paths:` frontmatter.
+mkdir -p "$ROOT/inline" "$ROOT/dotclaude/.claude/rules"
+git -C "$ROOT/inline" init -q
+git -C "$ROOT/dotclaude" init -q
+note inline-target INLINE-TARGET "$ROOT/inline/rules.md"
+note span-target SPAN-TARGET "$ROOT/inline/span.md"
+# shellcheck disable=SC2016  # the backticks are Markdown, written literally
+printf 'See @rules.md for the rules, and mention `@span.md` only in code.\n\nThe host marker word is ZEBRA-INLINE-HOST.\n' > "$ROOT/inline/CLAUDE.md"
+note dot-agents DOT-AGENTS "$ROOT/dotclaude/AGENTS.md"
+note dot-claude DOT-CLAUDE "$ROOT/dotclaude/.claude/CLAUDE.md"
+note rule-always RULE-ALWAYS "$ROOT/dotclaude/.claude/rules/always.md"
+printf -- '---\npaths:\n  - "src/**"\n---\nThe scoped marker word is ZEBRA-RULE-SCOPED.\n' > "$ROOT/dotclaude/.claude/rules/scoped.md"
 
 ask() {  # harness, folder -> the model's answer on stdout
     case "$1" in
@@ -72,7 +85,7 @@ for harness in "$@"; do
         continue
     fi
     folders="outer outer/sub outer/inner/deep"
-    [ "$harness" = "claude-code" ] && folders="$folders imp"
+    [ "$harness" = "claude-code" ] && folders="$folders imp inline dotclaude"
     for folder in $folders; do
         want="$(predicted "$harness" "$ROOT/$folder")"
         answer="$(ask "$harness" "$ROOT/$folder")"
