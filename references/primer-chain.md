@@ -33,7 +33,7 @@ Three consequences follow, and each one has cost a session its instructions:
 | Level | File | Holds | Loaded by |
 |---|---|---|---|
 | Machine | The harness's user-level file | The few rules that hold in every project on this machine | Every session of that harness |
-| Workspace | `AGENTS.md` at the workspace root, with a `CLAUDE.md` that imports it | The map: principles, the primitives table, where things are | Sessions started in the workspace, not in a nested repository |
+| Workspace | `AGENTS.md` at the workspace root, with a `CLAUDE.md` that imports it | The map: principles, the primitives table, where things are | Sessions started in the workspace. In a nested repository, Claude Code alone |
 | Project | `AGENTS.md` at the project's Git root, with a `CLAUDE.md` that imports it | Only what the project's code, tests and docs cannot say | Sessions started in the project |
 
 bstack writes the workspace level (`bstack bootstrap`). It does not write the machine level: a user-level file reaches every project on the machine, including ones bstack does not govern, so installing one is the owner's decision.

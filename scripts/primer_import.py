@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Print a primer file as Claude Code loads it, with its `@path` imports expanded.
+"""Print a primer file with its `@path` imports expanded, the way Claude Code expands them.
 
     primer_import.py FILE [--require-import NAME]
 
 A CLAUDE.md that holds `@AGENTS.md` is one text for every harness: Claude Code
 replaces the import with the file it names. `bstack doctor` uses this to read
-such a CLAUDE.md the way Claude Code does. The rules followed are the ones in
+such a CLAUDE.md with the imported text in place. It answers one question, what
+text an `@path` puts there; it does not model what Claude Code keeps of a file
+(its size limits) or asks before loading. The rules followed are the ones in
 references/primer-chain.md: an import is `@path` in prose, at the start of a
 line or after whitespace; not inside a code span or a fenced block; not a
 quoted path; four hops deep.

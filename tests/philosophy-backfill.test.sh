@@ -221,6 +221,30 @@ else
 fi
 rm -rf "$WS"
 
+# ── Test 7: an importing CLAUDE.md, read the way doctor reads it ─────────────
+echo ""
+echo "Test 7: an import inside a sentence is an import; a fenced example is not"
+WS="$(mktemp -d)"
+printf '# demo\n\n## Self-Meta\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/AGENTS.md"
+# An older CLAUDE.md that kept its headings and gained an import inside a sentence.
+printf '# demo\n\nThe rules are in @AGENTS.md for every harness.\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all >/dev/null 2>&1
+if [ "$(phil_count "$WS/AGENTS.md")" -eq 1 ] && [ "$(phil_count "$WS/CLAUDE.md")" -eq 0 ]; then
+    assert_pass "an importing CLAUDE.md is left alone: the section reaches it through AGENTS.md"
+else
+    assert_fail "importing CLAUDE.md (AGENTS=$(phil_count "$WS/AGENTS.md") CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 1 and 0)"
+fi
+# A CLAUDE.md that only shows the import in a code fence does not import.
+# shellcheck disable=SC2016  # the backticks are Markdown, written literally
+printf '# demo\n\n```\n@AGENTS.md\n```\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all >/dev/null 2>&1
+if [ "$(phil_count "$WS/CLAUDE.md")" -eq 1 ]; then
+    assert_pass "a fenced example of the import is not an import: the section is backfilled"
+else
+    assert_fail "fenced example taken for an import (CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 1)"
+fi
+rm -rf "$WS"
+
 # ── Summary ─────────────────────────────────────────────────────────────────
 echo ""
 echo "=== results: $PASS passed, $FAIL failed ==="

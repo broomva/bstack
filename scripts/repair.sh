@@ -147,7 +147,22 @@ backfill_philosophy_section() {
     [ -f "$tpl" ] || { echo "  [skip] $target philosophy — template missing: $template"; return; }
     grep -qE "^## Development Philosophy" "$tgt" && return     # already present (idempotent)
     # A CLAUDE.md that imports AGENTS.md gets the section through the import.
-    grep -qE '^@(\./)?AGENTS\.md[[:space:]]*$' "$tgt" && return
+    # primer_import.py is the one reader of imports, as in doctor: it imports
+    # (nothing to do), it does not (carry on), or that cannot be told (say so).
+    if [ "$target" != "AGENTS.md" ] && [ -f "$WORKSPACE_DIR/AGENTS.md" ]; then
+        if command -v python3 >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/primer_import.py" ]; then
+            local import_rc=0
+            python3 -I "$SCRIPT_DIR/primer_import.py" "$tgt" --require-import AGENTS.md >/dev/null 2>&1 || import_rc=$?
+            case "$import_rc" in
+                0) return ;;
+                3) ;;
+                *) echo "  [skip] $target philosophy — $target could not be read with its imports"; return ;;
+            esac
+        elif grep -qE '(^|[[:space:]])@[^[:space:]]*AGENTS\.md' "$tgt"; then
+            echo "  [skip] $target philosophy — python3 is needed to tell whether $target imports AGENTS.md"
+            return
+        fi
+    fi
     # BOTH source and destination must carry the anchor: the template needs it to
     # *bound* the extracted section (else awk runs heading→EOF and over-copies);
     # the target needs it to *locate* the insertion point. grep the files directly

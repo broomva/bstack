@@ -126,6 +126,12 @@ class Imports(Tree):
         self.write("r/CLAUDE.md", "```\ncode\n```\nSee @rules.md here.\n")
         self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["rules.md"])
 
+    def test_a_mention_of_a_folder_is_left_alone(self) -> None:
+        (self.root / "r/src").mkdir(parents=True)
+        path = self.write("r/CLAUDE.md", "The code is in @src and @src/ here.\n")
+        self.assertEqual(primer_import.expand(path), ("The code is in @src and @src/ here.\n", []))
+        self.assertEqual(self.run_script(str(path)).returncode, 0)
+
     def test_a_mention_that_names_no_file_is_left_alone(self) -> None:
         text = "Ask @someone or mail a@b.example about it.\n"
         self.write("r/CLAUDE.md", text)

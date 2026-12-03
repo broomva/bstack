@@ -169,9 +169,16 @@ section() {
 
 # ── 1. Governance files exist ───────────────────────────────────────────────
 section "1. Governance files"
+# A governance file that exists but cannot be read gets one gap here, by name.
+# Every later section asks `checkable` before it asserts anything about what a
+# file holds, so an unreadable file is never reported as missing its content.
+checkable() { [ -f "$1" ] && [ -r "$1" ]; }
 for f in CLAUDE.md AGENTS.md .control/policy.yaml; do
-    if [ -f "$WORKSPACE/$f" ]; then
+    if checkable "$WORKSPACE/$f"; then
         ok "$f"
+    elif [ -f "$WORKSPACE/$f" ]; then
+        gap "$f exists but cannot be read" \
+            "make it readable (chmod u+r), then run doctor again; nothing in it was checked"
     else
         gap "$f missing" "create or restore from upstream bstack template"
     fi
@@ -180,14 +187,18 @@ done
 # ── 2. CLAUDE.md primitives table ───────────────────────────────────────────
 section "2. CLAUDE.md primitives table"
 CLAUDE="$WORKSPACE/CLAUDE.md"
-# A CLAUDE.md whose own line `@AGENTS.md` imports the primer is the form Claude
+# A CLAUDE.md that imports the primer with `@AGENTS.md` is the form Claude
 # Code documents for a repo that keeps one text for every harness. Claude loads
 # the import expanded, so the checks on what CLAUDE.md says read that expansion.
 # Three outcomes are kept apart: it imports AGENTS.md (read the expansion), it
 # does not (read it as written), or that cannot be told (say so, check nothing).
 CLAUDE_IMPORTS_AGENTS=0
 CLAUDE_UNCHECKED=""   # why what CLAUDE.md says cannot be checked, when it cannot
-if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
+if checkable "$CLAUDE" && [ -f "$WORKSPACE/AGENTS.md" ] && ! checkable "$WORKSPACE/AGENTS.md"; then
+    # Whether CLAUDE.md imports AGENTS.md cannot be read off a file that cannot be read.
+    CLAUDE_UNCHECKED="AGENTS.md cannot be read, so what CLAUDE.md imports is unknown"
+    echo "  [skip] $CLAUDE_UNCHECKED; the primitives table in CLAUDE.md was not checked"
+elif checkable "$CLAUDE" && checkable "$WORKSPACE/AGENTS.md"; then
     CLAUDE_EXPANDED="$(mktemp)"
     CLAUDE_IMPORT_ERR="$(mktemp)"
     trap 'rm -f "$CLAUDE_EXPANDED" "$CLAUDE_IMPORT_ERR"' EXIT
@@ -200,10 +211,11 @@ if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
         case "$_import_rc" in
             0) CLAUDE_IMPORTS_AGENTS=1 ;;
             3) ;;   # no import of AGENTS.md: CLAUDE.md is checked as written
-            *) CLAUDE_UNCHECKED="$(head -n 1 "$CLAUDE_IMPORT_ERR")"
+            *) # The reader's own message is one line; of a traceback, the last line names the error.
+               CLAUDE_UNCHECKED="$(tail -n 1 "$CLAUDE_IMPORT_ERR")"
                CLAUDE_UNCHECKED="${CLAUDE_UNCHECKED:-primer_import.py exited $_import_rc}"
                gap "CLAUDE.md could not be read with its imports ($CLAUDE_UNCHECKED)" \
-                   "make that file readable, then run doctor again; the primitives table in CLAUDE.md was not checked" ;;
+                   "fix the path it names, or remove the @ before it if it is not an import, then run doctor again; the primitives table in CLAUDE.md was not checked" ;;
         esac
     elif grep -qE '(^|[[:space:]])@[^[:space:]]*AGENTS\.md' "$CLAUDE"; then
         CLAUDE_UNCHECKED="python3 is needed to tell whether CLAUDE.md imports AGENTS.md"
@@ -214,7 +226,7 @@ if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
         [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
     fi
 fi
-if [ -f "$CLAUDE" ] && [ -z "$CLAUDE_UNCHECKED" ]; then
+if checkable "$CLAUDE" && [ -z "$CLAUDE_UNCHECKED" ]; then
     EXPECTED_COUNT=20
     # Through an import, the sentence may sit mid-line, as it does in an
     # AGENTS.md written by an earlier template.
@@ -266,7 +278,7 @@ declare -a P_NAMES=(
     "P19: Orchestration-Mechanism Selection"
     "P20: Cross-Model Adversarial Review Gate"
 )
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     for entry in "${P_NAMES[@]}"; do
         prefix="${entry%%:*}"   # e.g. "P1"
         # Accept either:
@@ -294,7 +306,7 @@ section "4. AGENTS.md reflexive trigger rules"
 # P8 = Janitor (mechanism-only), P9 = Productive Wait (reasoning-enforced,
 # skill name `broomva/p9` matches primitive number).
 declare -a REFLEXIVE_PRIMS=(P6 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20)
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     for prim in "${REFLEXIVE_PRIMS[@]}"; do
         # Look for "P{n} is a reflex" OR "Reflexive Trigger Rule" in proximity to the prim section.
         # Accept either '### P{n}: Title' or '### P{n} — Label: Title' header format.
@@ -329,7 +341,7 @@ fi
 # GAP, never fails --strict (mirrors §12 Pillars / §13 dogfood convention).
 # `bstack repair` backfills it from the template.
 section "4b. AGENTS.md Development Philosophy (advisory)"
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     if grep -qE "^## Development Philosophy" "$AGENTS"; then
         ok "AGENTS.md has Development Philosophy section"
     else
@@ -348,7 +360,7 @@ fi
 # "never"/"not a" wording variants) OR the structural `**Retrieval discipline`
 # lead (catches a reflex reworded to drop the phrase).
 section "4c. AGENTS.md retrieval-discipline reflex (advisory)"
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     if grep -qF "substrate grep" "$AGENTS" || grep -qE "^\*\*Retrieval discipline" "$AGENTS"; then
         ok "AGENTS.md has P6 retrieval-discipline reflex (/kg for discovery)"
     else
@@ -360,7 +372,7 @@ fi
 # ── 5. policy.yaml required blocks ──────────────────────────────────────────
 section "5. .control/policy.yaml blocks"
 POL="$WORKSPACE/.control/policy.yaml"
-if [ -f "$POL" ]; then
+if checkable "$POL"; then
     for block in ci_watch ci_heal auto_merge; do
         if grep -qE "^${block}:" "$POL"; then
             ok "$block: block present"
@@ -514,7 +526,7 @@ if [ -f "$_CATALOG" ]; then
     # (P20 I1); regex validation handles empty/non-numeric stdout (P20 C3).
     _policy_file="$WORKSPACE/.control/policy.yaml"
     _stale_h=48
-    if [ -f "$_policy_file" ] && command -v python3 >/dev/null 2>&1; then
+    if checkable "$_policy_file" && command -v python3 >/dev/null 2>&1; then
         _raw=$(python3 -c '
 import sys
 try:
@@ -616,7 +628,7 @@ if [ -r "$index_registry" ]; then
 fi
 for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
-    [ -f "$fp" ] || continue
+    checkable "$fp" || continue
     if [ "$f" = "CLAUDE.md" ]; then
         # Through the import, CLAUDE.md's naming rule and index are AGENTS.md's:
         # they are checked once, below, against the file that holds them.
@@ -736,7 +748,7 @@ PYEOF
 
     # Validate workspace .control/policy.yaml against policy.v1.json (if both exist).
     POLICY_FILE="$WORKSPACE/.control/policy.yaml"
-    if [ -f "$POLICY_FILE" ] && [ -f "$SCHEMAS_DIR/policy.v1.json" ]; then
+    if checkable "$POLICY_FILE" && [ -f "$SCHEMAS_DIR/policy.v1.json" ]; then
         if python3 - "$POLICY_FILE" "$SCHEMAS_DIR" <<'PYEOF' 2>/dev/null
 import json, sys, yaml, jsonschema
 from pathlib import Path
@@ -770,8 +782,8 @@ fi
 echo ""
 echo "=== Section 11: gate enforcement type validation ==="
 POLICY_FOR_GATES="$WORKSPACE/.control/policy.yaml"
-if [ ! -f "$POLICY_FOR_GATES" ]; then
-    echo "  [skip] no policy.yaml at $POLICY_FOR_GATES"
+if ! checkable "$POLICY_FOR_GATES"; then
+    echo "  [skip] no readable policy.yaml at $POLICY_FOR_GATES"
 elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import yaml" 2>/dev/null; then
     echo "  [skip] python3 + PyYAML required for gate-enforcement lint ($(command -v python3 || echo 'no python3'))"
 else
@@ -918,7 +930,7 @@ fi
 # Verify a Dogfood Plan anchor exists at one of three accepted locations.
 DOGFOOD_PLAN_FOUND=0
 DOGFOOD_LOCATION=""
-if [ -f "$AGENTS" ] && grep -qiE '^## Dogfood Plan' "$AGENTS"; then
+if checkable "$AGENTS" && grep -qiE '^## Dogfood Plan' "$AGENTS"; then
     DOGFOOD_PLAN_FOUND=1
     DOGFOOD_LOCATION="AGENTS.md"
 elif [ -f "$WORKSPACE/docs/dogfood-plan.md" ]; then
@@ -928,6 +940,8 @@ fi
 
 if [ "$DOGFOOD_PLAN_FOUND" = "1" ]; then
     ok "Dogfood Plan section present at $DOGFOOD_LOCATION"
+elif [ -f "$AGENTS" ] && ! checkable "$AGENTS"; then
+    echo "  [skip] Dogfood Plan anchor not checked (AGENTS.md cannot be read)"
 else
     [ "$QUIET" = "0" ] && echo "  [info] no Dogfood Plan anchor in AGENTS.md or docs/dogfood-plan.md"
     [ "$QUIET" = "0" ] && echo "         → for substantive feature PRs, include plan in PR body OR run \`bstack onboard\` to stub one"

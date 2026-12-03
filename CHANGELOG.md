@@ -26,10 +26,11 @@ its trigger list.
 - **`references/primer-chain.md` and `primer-chain.json`** record which files each
   harness loads and what it keeps, and say for each statement whether a session
   confirmed it or it comes from documentation. `scripts/primer-chain-probe.sh`
-  re-measures them with real sessions against the results recorded in the script,
+  re-measures the probe-confirmed ones with real sessions against the results recorded in the script,
   bracketing Codex's size cut (not part of CI).
-- **`scripts/primer_import.py`** prints a primer as Claude Code loads it, with `@path`
-  imports expanded; doctor uses it to read an importing `CLAUDE.md`. bstack ships no
+- **`scripts/primer_import.py`** prints a primer with its `@path` imports expanded,
+  following Claude Code's import rules (not its size limits); doctor uses it to read
+  an importing `CLAUDE.md`. bstack ships no
   size check for a workspace's primer: a draft of one was withdrawn in review because
   it could not say truthfully what each harness loads in total. A test holds bstack's
   own template to the recorded limits.
@@ -37,10 +38,12 @@ its trigger list.
   loads it (§2); before, doctor checked the one-line stub and reported every row
   missing. The naming rule and index are then checked once, in `AGENTS.md` (§9).
   Through an import, an `AGENTS.md` in the earlier section form satisfies §2
-  as well, so a repaired or half-migrated workspace reports no false gaps. An import
-  that cannot be read is reported as one gap that names the file, and without
-  `python3` doctor says it cannot tell whether `CLAUDE.md` imports `AGENTS.md` and
-  checks nothing in it. A primitives table row counts as the primitive's entry (§3)
+  as well, so a repaired or half-migrated workspace reports no false gaps. A
+  governance file that exists but cannot be read is one gap in §1 that names it, and
+  no later section reports its content as missing; an import that cannot be read is
+  one gap that names the path. Without `python3`, a `CLAUDE.md` that mentions
+  `@AGENTS.md` is reported as not checked, because doctor cannot tell an import from
+  a mention of one. A primitives table row counts as the primitive's entry (§3)
   and its Trigger column as the rule (§4).
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.

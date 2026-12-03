@@ -91,6 +91,48 @@ fi
 chmod 644 "$BROOMVA_WORKSPACE/local-rules.md"
 rm -f "$BROOMVA_WORKSPACE/local-rules.md"
 
+# A reader that fails some other way (a crash, an unexpected status) is still a
+# reader error: one gap, and no row reported missing.
+reader_exits_70() {
+    # shellcheck disable=SC2317  # called by the child shell, through the exported function
+    python3() { case "$*" in *primer_import.py*) printf 'Traceback (most recent call last):\nboom: the reader broke\n' >&2; return 70 ;; esac; command python3 "$@"; }
+    export -f python3
+    bash "$ROOT/scripts/doctor.sh" 2>&1 || true
+}
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(reader_exits_70)"
+expect "a reader that exits with an unexpected status is a reader error" '[gap] CLAUDE.md could not be read with its imports (boom: the reader broke)'
+refuse "and no row is reported missing because of it" "row missing in primitives table|primitive count header off"
+
+# A governance file that exists but cannot be read: one gap that names it, and no
+# section reports its content as missing.
+false_gaps="row missing in primitives table|primitive count header off|AGENTS\.md missing|CLAUDE\.md missing|missing 'Reflexive Trigger Rule'|could not be read with its imports|block missing from policy\.yaml|no Dogfood Plan anchor"
+locked() {  # file, label
+    chmod 000 "$BROOMVA_WORKSPACE/$1"
+    if [ -r "$BROOMVA_WORKSPACE/$1" ]; then
+        pass "$2: skipped, this user can read any file"
+    else
+        out="$("${@:3}")"
+        expect "$2: one gap names the file" "[gap] $1 exists but cannot be read"
+        refuse "$2: nothing it holds is reported missing" "$false_gaps"
+        named="$(grep -cF "[gap] $1 " <<< "$out" || true)"
+        if [ "$named" = "1" ]; then pass "$2: the file is named in exactly one gap"; else miss "$2: the file is named in exactly one gap (saw $named)"; fi
+    fi
+    chmod 644 "$BROOMVA_WORKSPACE/$1"
+}
+plain_doctor() { bash "$ROOT/scripts/doctor.sh" 2>&1 || true; }
+mkdir -p "$BROOMVA_WORKSPACE/.control"
+printf 'ci_watch:\n  enabled: true\nci_heal:\n  enabled: true\nauto_merge:\n  enabled: false\n' > "$BROOMVA_WORKSPACE/.control/policy.yaml"
+locked AGENTS.md "unreadable AGENTS.md" plain_doctor
+expect "unreadable AGENTS.md: CLAUDE.md is marked unchecked, not faulted" '[skip] AGENTS.md cannot be read, so what CLAUDE.md imports is unknown'
+locked CLAUDE.md "unreadable CLAUDE.md" plain_doctor
+locked .control/policy.yaml "unreadable policy.yaml" plain_doctor
+out="$(plain_doctor)"
+expect "readable again: the policy blocks are checked" '[ok] auto_merge: block present'
+expect "readable again: the import is read" '[info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads'
+refuse "readable again: no gap in the primer sections" "$false_gaps"
+rm -rf "$BROOMVA_WORKSPACE/.control"
+
 # Without python3 doctor cannot tell an import from a mention of one. It says so
 # and checks nothing in CLAUDE.md, whichever of the two the file holds.
 without_python() {
@@ -108,6 +150,11 @@ printf '# demo\n\n```\n@AGENTS.md\n```\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
 out="$(without_python)"
 expect "no python3, a fenced example: reported as not checked" "$unchecked"
 refuse "no python3, a fenced example: not certified as an import" "CLAUDE\.md imports AGENTS\.md; checking|\[ok\] P20 row present"
+# shellcheck disable=SC2016  # the backticks are Markdown, written literally
+printf '# demo\n\nSee @./AGENTS.md for the rules.\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(without_python)"
+expect "no python3, an import inside a sentence: reported as not checked" "$unchecked"
+locked CLAUDE.md "no python3, unreadable CLAUDE.md" without_python
 printf '# demo\n\nSee the primer.\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
 out="$(without_python)"
 expect "no python3, no mention of an import: checked as written" '[gap] P20 row missing in primitives table'
