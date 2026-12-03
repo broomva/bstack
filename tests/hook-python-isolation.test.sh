@@ -345,6 +345,7 @@ EOF
     # the stream names every registration that ran.
     rm -rf "$T/broomva-$PASSNAME"
     local sl="BROOMVA_HOME=$T/broomva-$PASSNAME" slh="HOME=$T/home-sloops"
+    mkdir -p "$T/broomva-$PASSNAME"   # the hook writes only into an existing home (BRO-4316)
     run sloops_tool "$C_SLOOPS_TOOL" \
         '{"hook_event_name":"PostToolUse","session_id":"S-loops","cwd":"/nonexistent","tool_name":"CronCreate","tool_input":{"cron":"* * * * *","prompt":"tick","recurring":true},"tool_response":{"id":"c1","recurring":true}}' "$sl" "$slh"
     run sloops_stop "$C_SLOOPS" \

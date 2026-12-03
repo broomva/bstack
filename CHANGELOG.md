@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.57.0 — 2026-12-02
+
+### The plugin writes nothing on a machine outside the Broomva workspace (BRO-4316)
+
+`hooks/session-loops-hook.py` runs on every Stop, prompt, SessionEnd and Cron tool call.
+It used to create `~/.broomva` on any machine where a session scheduled a cron. It also
+named private client checkouts in its source. bstack is being listed on aitmpl.com, so
+people outside the workspace will install the plugin.
+
+- The hook writes only into a `BROOMVA_HOME` (default `~/.broomva`) that already exists.
+  It never creates it. A plain plugin install gets no files from this hook.
+- The private-scope roots (checkouts whose cron prompts are recorded as `scope: sri`
+  with no prompt text) are no longer in the hook. The hook reads them from
+  `<workspace>/.control/private-scope-roots.txt`, one per line: `~/` means the home
+  directory, and any other relative path is relative to the workspace. The workspace
+  comes from `BROOMVA_WORKSPACE` or the `workspace:` key of `~/.bstack/config.yaml`, as
+  before. Without that file no checkout is private.
+- Tests: `tests/session-loops-hook.test.sh` (62 checks) covers both behaviors and greps
+  the shipped hook for private path names.
+
+### Migration
+
+A workspace that relied on the old built-in roots must add
+`.control/private-scope-roots.txt` before upgrading (broomva/workspace does this in the
+same change). Otherwise cron prompts from those checkouts keep their 120-character
+prompt head on the local loop stream.
+
 ## 0.56.1 — 2026-12-01
 
 Doctor checks whether Git actually runs the installed pre-commit hook. Bootstrap preserves existing executable Git hooks and inherited hook configuration.

@@ -35,8 +35,14 @@ and write nothing: a session that never had a cron never creates a cache file.
 
 Never a secret: a prompt is recorded as prompt_sha256 plus prompt_head (its
 first 120 characters, "[redacted]" whole if the full prompt matches one of the
-writer's secret patterns). Under a Stimulus / SRI checkout the record says scope: sri
-and prompt_head is omitted.
+writer's secret patterns). Under a private-scope checkout (a root listed in
+<workspace>/.control/private-scope-roots.txt) the record says scope: sri and
+prompt_head is omitted. The roots live in the workspace, not here, so the public
+plugin ships no client paths (BRO-4316).
+
+Writes only into a BROOMVA_HOME that already exists: the hook never creates it,
+so a machine that installed the plugin without the Broomva workspace gets no
+files from it (BRO-4316).
 
 Never blocks: every path exits 0, and an error is one line on stderr.
 
@@ -64,9 +70,9 @@ DEADLINE_S = 3
 # Session and cron ids become a file name and part of an envelope subject.
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 AGENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+=-]{0,127}")
-# A Stimulus/SRI checkout (the linear-routing-gate rule, BRO-2089): relative to
-# HOME, plus <workspace>/work/stimulus.
-SRI_HOME_ROOTS = ("conductor/workspaces/sri", ".superconductor/worktrees/sri")
+# Private-scope roots: one per line in this workspace file. "~/" is HOME, any
+# other relative path is relative to the workspace (BRO-4316).
+SCOPE_ROOTS_FILE = os.path.join(".control", "private-scope-roots.txt")
 # git reads these from the environment ahead of -C.
 GIT_ENV = (
     "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
@@ -168,18 +174,40 @@ def load_writer():
     return module
 
 
+def scope_roots(ws):
+    """The absolute private-scope roots listed in the workspace, or [] without one."""
+    if not ws:
+        return []
+    try:
+        with open(os.path.join(ws, SCOPE_ROOTS_FILE), encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return []
+    home = os.path.expanduser("~")
+    roots = []
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("~/"):
+            path = os.path.join(home, line[2:])
+        else:
+            path = os.path.join(ws, line)
+        roots.append(os.path.normpath(path))
+    return roots
+
+
 def in_sri(cwd, ws):
-    """(whether cwd is a Stimulus/SRI checkout, whether that answer may be cached).
+    """(whether cwd is a private-scope checkout, whether that answer may be cached).
 
     Fails closed: when git cannot answer (missing, timed out), the cwd counts as
-    SRI for this call only, so a prompt head is withheld rather than leaked.
+    private for this call only, so a prompt head is withheld rather than leaked.
     """
     if not cwd:
         return False, True
-    home = os.path.expanduser("~")
-    roots = [os.path.join(home, r) for r in SRI_HOME_ROOTS]
-    if ws:
-        roots.append(os.path.join(ws, "work", "stimulus"))
+    roots = scope_roots(ws)
+    if not roots:
+        return False, True
     roots += [os.path.realpath(r) for r in roots]
 
     def under(path):
@@ -447,8 +475,9 @@ def main():
     sid = payload.get("session_id")
     if handler is None or not isinstance(sid, str) or not ID_RE.fullmatch(sid):
         return
-    if home_dir() is None:
-        return
+    home = home_dir()
+    if home is None or not os.path.isdir(home):
+        return  # no Broomva home on this machine: the plugin writes nothing
     # The cheapest exit first: a prompt or a tool call in a session with no cache.
     if handler is on_prompt or handler is on_end:
         if not os.path.exists(cache_path(sid)):

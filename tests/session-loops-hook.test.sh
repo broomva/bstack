@@ -32,6 +32,7 @@ unset PASEO_AGENT_ID CLAUDE_PID BROOMVA_HOME BROOMVA_WORKSPACE BSTACK_STATE_DIR 
 hook() {
     local bh="$1" input="$2"; shift 2
     [ -f "$input" ] && input="$(cat "$input")"
+    [ -e "$bh" ] || mkdir -p "$bh"   # the hook writes only into an existing home (BRO-4316)
     ( cd "$T/neutral" && printf '%s' "$input" | env HOME="$T/home" BROOMVA_HOME="$bh" "$@" \
         python3 -I "$HOOK" 2>> "$bh.stderr"; echo "$?" )
 }
@@ -129,20 +130,29 @@ check "a secret cut by the 120-character head is still redacted" \
 check "no fragment of it lands either" sh -c "! grep -q 'ghp_aaaa' '$(stream "$H4")'"
 check "the cache keeps no prompt text" sh -c "! grep -q 'tick: xxx' '$H4/cache/session-loops/'*.json"
 
-# ── 5. Stimulus / SRI: scope sri, no prompt head ─────────────────────────────
+# ── 5. Private scope: scope sri, no prompt head ──────────────────────────────
+# The roots come from <workspace>/.control/private-scope-roots.txt (BRO-4316).
+mkdir -p "$T/ws/.control"
+printf '# comment\n\n~/client/checkouts\nwork/client\n' > "$T/ws/.control/private-scope-roots.txt"
 H5="$T/h5"
-mkdir -p "$T/home/conductor/workspaces/sri/w1"
-hook "$H5" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/conductor/workspaces/sri/w1\"")" >/dev/null
+mkdir -p "$T/home/client/checkouts/w1"
+hook "$H5" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
 check "under an SRI root: scope sri" [ "$(field "$H5" 1 data.scope)" = '"sri"' ]
 check "under an SRI root: no prompt_head" [ "$(field "$H5" 1 data.prompt_head)" = null ]
 check "under an SRI root: the snapshot omits it too" sh -c "! grep -q prompt_head '$(stream "$H5")'"
 # A worktree of a Stimulus repo checked out elsewhere resolves through git.
-mkdir -p "$T/ws/work/stimulus" && git -C "$T/ws/work/stimulus" init -q sri && \
-    git -C "$T/ws/work/stimulus/sri" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && \
-    git -C "$T/ws/work/stimulus/sri" worktree add -q "$T/elsewhere-wt" 2>/dev/null
+mkdir -p "$T/ws/work/client" && git -C "$T/ws/work/client" init -q repo && \
+    git -C "$T/ws/work/client/repo" -c core.hooksPath=/dev/null -c user.email=t@t -c user.name=t commit -q --allow-empty -m init && \
+    git -C "$T/ws/work/client/repo" worktree add -q "$T/elsewhere-wt" 2>/dev/null
 H5b="$T/h5b"
 hook "$H5b" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/elsewhere-wt\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
-check "a worktree of <workspace>/work/stimulus anywhere: scope sri" [ "$(field "$H5b" 1 data.scope)" = '"sri"' ]
+check "a worktree of a workspace-relative root anywhere: scope sri" [ "$(field "$H5b" 1 data.scope)" = '"sri"' ]
+H5c="$T/h5c"
+hook "$H5c" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"")" BROOMVA_WORKSPACE="$T/nows" >/dev/null
+check "no roots file in the workspace: no private scope, prompt head kept" \
+    [ "$(field "$H5c" 1 data.scope)$(field "$H5c" 1 data.prompt_head | cut -c1-1)" = 'null"' ]
+check "the shipped hook names no private checkout path" \
+    sh -c "! grep -nE 'conductor/workspaces|superconductor|stimulus' '$HOOK'"
 
 # ── 6. never blocks, never writes on a bad input ─────────────────────────────
 H6="$T/h6"
@@ -151,9 +161,12 @@ check "a session id with a path in it is ignored" \
     [ "$(hook "$H6" "$(with "$FX/04-stop-one-cron.json" 'session_id="../../etc/x"')")$(lines "$H6")" = 00 ]
 check "a malformed cron entry is skipped, not fatal" \
     [ "$(hook "$H6" "$(with "$FX/04-stop-one-cron.json" 'session_crons=[{"id":"../x"},7,null]')")" = 0 ]
-: > "$T/h6file"   # BROOMVA_HOME is a file: every write fails
+mkdir -p "$T/h6file" && : > "$T/h6file/ledger" && : > "$T/h6file/cache"   # every write fails
 check "an unwritable home exits 0" [ "$(hook "$T/h6file" "$FX/04-stop-one-cron.json")" = 0 ]
 check "and says why on stderr" grep -q 'session-loops-hook:' "$T/h6file.stderr"
+# BRO-4316: a machine without a Broomva home (a plain plugin install) gets nothing.
+check "no BROOMVA_HOME: exits 0 and creates nothing" \
+    [ "$( (cd "$T/neutral" && printf '%s' "$(cat "$FX/04-stop-one-cron.json")" | env HOME="$T/bare" BROOMVA_HOME="$T/absent" python3 -I "$HOOK"; echo $?) )$(test -e "$T/absent" && echo made)$(test -e "$T/bare/.broomva" && echo made)" = 0 ]
 mkdir -p "$T/nowriter/hooks" && cp "$HOOK" "$T/nowriter/hooks/"
 check "a plugin root without the writer exits 0 and writes nothing" \
     [ "$( (cd "$T/neutral" && BROOMVA_HOME="$T/h6w" HOME="$T/home" python3 -I "$T/nowriter/hooks/session-loops-hook.py" < "$FX/04-stop-one-cron.json"; echo $?) )$(lines "$T/h6w")" = 00 ]
@@ -199,8 +212,8 @@ rc="$( (cd "$T/neutral" && env HOME="$T/home" BROOMVA_HOME=relhome python3 -I "$
 check "a relative BROOMVA_HOME writes nothing into the session's cwd" [ "$rc$(ls -A "$T/neutral")" = 0 ]
 # git missing: SRI cannot be ruled out, so no prompt head, and the answer is not cached.
 H7e="$T/h7e"
-mkdir -p "$T/nogit" "$T/plain-cwd" && ln -sf "$(command -v python3)" "$T/nogit/python3"
-( cd "$T/neutral" && env PATH="$T/nogit" HOME="$T/home" BROOMVA_HOME="$H7e" \
+mkdir -p "$T/nogit" "$T/plain-cwd" "$H7e" && ln -sf "$(command -v python3)" "$T/nogit/python3"
+( cd "$T/neutral" && env PATH="$T/nogit" HOME="$T/home" BROOMVA_HOME="$H7e" BROOMVA_WORKSPACE="$T/ws" \
     "$T/nogit/python3" -I "$HOOK" < <(with "$FX/04-stop-one-cron.json" "cwd=\"$T/plain-cwd\"") )
 check "git unavailable: the cron is recorded as sri, without a head" \
     [ "$(field "$H7e" 1 data.scope)$(field "$H7e" 1 data.prompt_head)" = '"sri"null' ]
