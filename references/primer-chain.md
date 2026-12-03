@@ -6,15 +6,15 @@ A primer is the instruction file a harness injects into every session: `AGENTS.m
 
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|
-| File name | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when none of them is found | `AGENTS.md` (`AGENTS.override.md` wins in its folder) | `AGENTS.md`, `GEMINI.md`, and the same two names under `.agents/` |
-| Rules folder | `.claude/rules/*.md`, unless the file has `paths:` frontmatter | None | `.agents/rules/*.md` with `trigger: always_on` |
+| Primer files | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when none of them is found | `AGENTS.md` (`AGENTS.override.md` wins in its folder) | `AGENTS.md`, `GEMINI.md`, and the same two names under `.agents/` |
 | Folders above the start folder | Every one, past a Git root | Up to the nearest Git root | Up to the nearest Git root |
 | Folders below the start folder | Loaded when the agent reads a file there | Never | Never |
-| How files combine | Concatenated; `@path` is expanded wherever it appears in prose, four levels deep | Concatenated, root first; nothing is expanded | All combined; `@[label](path)` is inlined |
-| What is kept | Whole files; the documented target is under 200 lines each | 32,768 bytes for the whole chain (`project_doc_max_bytes`) | 24,000 bytes per file, after includes |
-| User-level file | `~/.claude/CLAUDE.md`, `~/.claude/rules/` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md`, `~/.gemini/config/` |
+| How files combine | Concatenated; `@path` in prose is replaced by that file, four levels deep | Concatenated, root first; nothing is expanded | All combined |
+| What is kept | Whole files; the documented target is under 200 lines each | 32,768 bytes for the whole chain | 24,000 bytes per file |
+| Also loaded, and not counted here | `.claude/rules/` | Nothing | `.agents/rules/`, `@[label](path)` includes |
+| User-level file, never counted | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-Measured on 2026-12-03 with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI, by `scripts/primer-chain-probe.sh`. Each harness's entry in the JSON file says which of its rules a session confirmed and which are from its documentation alone; for Antigravity that includes the 24,000-byte cut, the `.agents/` locations and the include syntax.
+Measured on 2026-12-03 with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI, by `scripts/primer-chain-probe.sh`, which starts real sessions and asks each which marker words it was given. Each harness's entry in the JSON file says which of its rules a session confirmed and which are from its documentation alone. For Antigravity only the walk and the symlink were measured; its 24,000-byte cut and the `.agents/` locations are documented, not measured.
 
 Three consequences follow, and each one has cost a session its instructions:
 
@@ -38,20 +38,25 @@ bstack writes the workspace level (`bstack bootstrap`). It does not write the ma
 - **Fit the smallest limit.** Keep a primer under 200 lines and under 24,000 bytes, and keep a chain of nested primers under 32,768 bytes in total.
 - **Hold only what every session needs.** A procedure goes in a skill, a requirement that must always hold goes in a hook or a check, and reference text goes in a file the primer links to. For the primitives that is `references/primer-rules.md`, printed by `bstack primitive <Pn>`.
 
-## What the model leaves out
+## What is counted, and what is only detected
 
-`scripts/primer_budget.py` is a model of three programs it does not control. It counts what loads at session start and omits:
+`scripts/primer_budget.py` counts the primer files in the table, where sessions were seen to load them, with Claude Code's `@path` imports expanded.
 
-- anything a harness loads later: a nested `CLAUDE.md` read on demand, a path-scoped or `model_decision` rule, a skill;
-- Claude Code's managed policy file and `claudeMdExcludes`, and any `.claude/rules/` folder other than the start folder's and the user's (the documentation does not say whether folders above are read);
-- Antigravity's 20,000-token budget across all always-on rules, which it applies after the per-file cut;
-- every user-level file. It belongs to the machine's owner, not to a checkout, so it is outside the budget this script reports. Codex's `config.toml` is the exception: it is read (from `$CODEX_HOME`, else `~/.codex`) because `project_doc_max_bytes` changes the budget itself.
+A rules folder that holds Markdown (`.claude/rules/`, `.agents/rules/`) and an Antigravity `@[label](path)` include are **detected and not counted**. Which of those files a harness loads depends on frontmatter, nesting and registration rules that were not measured. When one is present, the result for that harness is `partial`: the size shown is a floor, the line says what was left out, and `--strict` exits 3, so a partial result is never reported as fitting.
+
+Also outside the count:
+
+- anything loaded after session start: a nested `CLAUDE.md` read on demand, a skill;
+- every user-level file, which belongs to the machine's owner and not to a checkout;
+- Claude Code's managed policy file and `claudeMdExcludes`;
+- Codex's `project_doc_fallback_filenames`. Its `project_doc_max_bytes` is read (from `$CODEX_HOME`, else `~/.codex`), because it changes the budget itself; the output says when the limit came from there. That setting is from Codex's documentation and needs Python 3.11 to read;
+- Antigravity's 20,000-token budget across always-on rules.
 
 ## Checking a checkout
 
 ```bash
 bstack doctor                                             # §35 reports the budget for each harness
-python3 -I scripts/primer_budget.py check --strict        # exit 1 when a harness would cut or drop text
+python3 -I scripts/primer_budget.py check --strict        # exit 1: text is cut or dropped; exit 3: a result is partial
 python3 -I scripts/primer_budget.py resolve --harness codex --cwd path/to/project
 bash scripts/primer-chain-probe.sh                        # ask the installed harnesses what they loaded
 ```

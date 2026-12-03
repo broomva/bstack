@@ -154,7 +154,7 @@ class Imports(Tree):
         path = self.write("r/CLAUDE.md", "The rules are in @rules.md.\nNext line.\n")
         entry = self.claude()
         self.assertEqual([Path(p).name for p in entry["imports"]], ["rules.md"])
-        text, _ = primer_budget.expand(path, "at-path", 4)
+        text, _ = primer_budget.expand(path, 4)
         self.assertEqual(text, "The rules are in RULES.\nNext line.\n")
 
     def test_a_code_span_a_fence_and_a_quoted_path_are_not_imports(self) -> None:
@@ -211,17 +211,12 @@ class Imports(Tree):
         self.write("r/a6.md", "hop 6\n")
         self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["a1.md", "a2.md", "a3.md", "a4.md"])
 
-    def test_antigravity_inlines_a_labelled_link_and_not_a_bare_mention(self) -> None:
+    def test_antigravity_expands_nothing(self) -> None:
         self.repo("r")
-        self.write("r/big.md", "---\ntrigger: manual\n---\n" + filler(30000))
-        self.write("r/AGENTS.md", "@[Rules](big.md)\n")
-        (entry,) = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
-        self.assertEqual(entry["bytes"], 30000 + 1)  # the include's frontmatter is stripped
-        self.assertEqual(self.level("r", "antigravity"), "over-limit")
+        self.write("r/big.md", filler(30000))
         self.write("r/AGENTS.md", "check @big.md first\n")
         (entry,) = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
-        self.assertNotIn("imports", entry)
-        self.assertEqual(self.level("r", "antigravity"), "ok")
+        self.assertEqual(entry["bytes"], len("check @big.md first\n"))
 
     def test_codex_expands_nothing(self) -> None:
         self.repo("r")
@@ -234,7 +229,7 @@ class Imports(Tree):
         return {f["harness"]: f["level"] for f in primer_budget.check(self.root / cwd, RULES, top=self.root)}[harness]
 
 
-class RuleFolders(Tree):
+class WhereTheFilesAre(Tree):
     def test_claude_code_reads_dot_claude_and_it_suppresses_the_agents_fallback(self) -> None:
         # Probed: with .claude/CLAUDE.md and AGENTS.md present, the session saw only the former.
         self.repo("r")
@@ -242,59 +237,139 @@ class RuleFolders(Tree):
         self.write("r/.claude/CLAUDE.md")
         self.assertEqual(self.loaded("claude-code", "r"), ["r/.claude/CLAUDE.md"])
 
-    def test_claude_code_loads_a_rule_without_paths_frontmatter(self) -> None:
-        # Probed: always.md was loaded at start, scoped.md (paths: src/**) was not.
+    def test_claude_code_reads_dot_claude_from_a_folder_above(self) -> None:
+        # Probed: started in sub/, the session saw the parent's .claude/CLAUDE.md and not sub/AGENTS.md.
         self.repo("r")
-        self.write("r/CLAUDE.md")
-        self.write("r/.claude/rules/always.md")
-        self.write("r/.claude/rules/scoped.md", "---\npaths:\n  - \"src/**\"\n---\nrule\n")
-        self.assertEqual(self.loaded("claude-code", "r"), ["r/CLAUDE.md", "r/.claude/rules/always.md"])
+        self.write("r/.claude/CLAUDE.md")
+        self.write("r/sub/AGENTS.md")
+        self.assertEqual(self.loaded("claude-code", "r/sub"), ["r/.claude/CLAUDE.md"])
 
-    def test_antigravity_loads_a_rule_only_when_it_is_always_on(self) -> None:
+    def test_the_user_level_claude_file_is_not_a_project_file(self) -> None:
+        # Round 3: for a repo under the home folder, the walk up reached ~/.claude/CLAUDE.md,
+        # counted it, and let it suppress the project's AGENTS.md. It is the owner's file.
+        self.repo("home/code/repo")
+        self.write("home/.claude/CLAUDE.md", "user\n")
+        self.write("home/code/repo/AGENTS.md", "line\n" * 201)
+        previous = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.root / "home")
+        self.addCleanup(lambda: os.environ.pop("HOME") if previous is None else os.environ.__setitem__("HOME", previous))
+        self.assertEqual(self.loaded("claude-code", "home/code/repo"), ["home/code/repo/AGENTS.md"])
+        (finding,) = [f for f in primer_budget.check(self.root / "home/code/repo", RULES, top=self.root) if f["harness"] == "claude-code"]
+        self.assertEqual(finding["level"], "over-target")
+
+    def test_antigravity_reads_the_dot_agents_copies_as_plain_files(self) -> None:
+        self.repo("r")
+        self.write("r/.agents/AGENTS.md")
+        self.assertEqual(self.loaded("antigravity", "r"), ["r/.agents/AGENTS.md"])
+
+
+class NotCounted(Tree):
+    """A rules folder or an Antigravity include is seen and never interpreted: the
+    result is `partial`, whatever the folder's files say about themselves."""
+
+    def finding(self, cwd: str, harness: str) -> dict:
+        return next(f for f in primer_budget.check(self.root / cwd, RULES, top=self.root) if f["harness"] == harness)
+
+    def test_a_rules_folder_makes_the_result_partial_and_is_not_counted(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md", filler(1000))
+        self.write("r/CLAUDE.md", filler(1000))
+        self.assertEqual(self.finding("r", "antigravity")["level"], "ok")
+        self.assertEqual(self.finding("r", "claude-code")["level"], "ok")
+        # Whatever its frontmatter says, and however deep it sits: 30 KB that is not counted.
+        self.write("r/.agents/rules/frontend/react.md", "---\ntrigger: always_on # every session\n---\n" + filler(30000))
+        self.write("r/.claude/rules/style.md", filler(30000))
+        for harness, folder in (("antigravity", ".agents/rules/"), ("claude-code", ".claude/rules/")):
+            with self.subTest(harness=harness):
+                finding = self.finding("r", harness)
+                self.assertEqual((finding["level"], finding["bytes"]), ("partial", 1000))
+                self.assertIn(f"Not counted: the rules folder {folder}", finding["detail"])
+                self.assertIn("floor", finding["detail"])
+        self.assertEqual(self.finding("r", "codex")["level"], "ok")
+
+    def test_an_empty_rules_folder_changes_nothing(self) -> None:
         self.repo("r")
         self.write("r/AGENTS.md")
-        self.write("r/.agents/rules/on.md", "---\ntrigger: always_on\n---\nrule\n")
-        self.write("r/.agents/rules/glob.md", "---\ntrigger: glob\nglobs: \"*.py\"\n---\nrule\n")
-        self.write("r/.agents/rules/none.md", "rule with no frontmatter\n")
-        self.assertEqual(self.loaded("antigravity", "r"), ["r/AGENTS.md", "r/.agents/rules/on.md"])
-
-    def test_antigravity_reads_frontmatter_with_crlf_line_endings_and_a_bom(self) -> None:
-        # Round 2: keeping the bytes on disk left a \r on every frontmatter line,
-        # and `trigger: always_on\r` matched nothing, so the rule vanished.
-        self.repo("r")
-        self.write("r/AGENTS.md")
-        body = filler(30000)
         (self.root / "r/.agents/rules").mkdir(parents=True)
-        for name, raw in (
-            ("lf.md", ("---\ntrigger: always_on\n---\n" + body).encode()),
-            ("crlf.md", ("---\r\ntrigger: always_on\r\n---\r\n" + body).encode()),
-            ("bom.md", b"\xef\xbb\xbf" + ("---\ntrigger: always_on\n---\n" + body).encode()),
-        ):
-            (self.root / "r/.agents/rules" / name).write_bytes(raw)
-        entries = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
-        self.assertEqual(sorted(Path(e["path"]).name for e in entries), ["AGENTS.md", "bom.md", "crlf.md", "lf.md"])
-        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
-        self.assertEqual(levels["antigravity"], "over-limit")
+        self.assertEqual(self.finding("r", "antigravity")["level"], "ok")
 
-    def test_claude_code_reads_paths_frontmatter_with_crlf_line_endings_and_a_bom(self) -> None:
+    def test_antigravity_checks_rules_folders_at_every_level_and_claude_code_at_the_start_folder(self) -> None:
         self.repo("r")
+        self.write("r/AGENTS.md")
         self.write("r/CLAUDE.md")
-        (self.root / "r/.claude/rules").mkdir(parents=True)
-        (self.root / "r/.claude/rules/crlf.md").write_bytes(b'---\r\npaths:\r\n  - "src/**"\r\n---\r\nrule\r\n')
-        (self.root / "r/.claude/rules/bom.md").write_bytes(b'\xef\xbb\xbf---\npaths:\n  - "src/**"\n---\nrule\n')
-        self.assertEqual(self.loaded("claude-code", "r"), ["r/CLAUDE.md"])
+        self.write("r/.agents/rules/a.md")
+        self.write("r/.claude/rules/a.md")
+        (self.root / "r/sub").mkdir()
+        self.assertEqual(self.finding("r/sub", "antigravity")["level"], "partial")
+        self.assertEqual(self.finding("r/sub", "claude-code")["level"], "ok")
 
-    def test_codex_reads_the_budget_and_extra_names_from_its_config(self) -> None:
+    def test_an_antigravity_include_makes_the_result_partial(self) -> None:
         self.repo("r")
-        self.write("r/TEAM.md", filler(40000))
-        self.assertEqual(self.loaded("codex", "r"), [])
-        self.write("codex-home/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\nproject_doc_max_bytes = 65536\n')
-        self.assertEqual(self.loaded("codex", "r"), ["r/TEAM.md"])
-        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
-        self.assertEqual(levels["codex"], "ok")
+        self.write("r/big.md", filler(30000))
+        self.write("r/AGENTS.md", "@[Rules](big.md)\n")
+        finding = self.finding("r", "antigravity")
+        self.assertEqual((finding["level"], finding["bytes"]), ("partial", len("@[Rules](big.md)\n")))
+        self.assertIn("`@[label](path)` includes in AGENTS.md", finding["detail"])
+        self.write("r/AGENTS.md", "Write `@[Rules](big.md)` to include a file.\n")   # in a code span: not an include
+        self.assertEqual(self.finding("r", "antigravity")["level"], "ok")
+
+    def test_over_limit_stays_over_limit_and_still_names_what_is_not_counted(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md", filler(30000))
+        self.write("r/.agents/rules/a.md")
+        finding = self.finding("r", "antigravity")
+        self.assertEqual(finding["level"], "over-limit")
+        self.assertIn("Not counted", finding["detail"])
+
+    def test_strict_exits_3_for_partial_and_1_for_over_limit(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md", filler(1000))
+        script = [sys.executable, "-I", str(REPO / "scripts" / "primer_budget.py"), "check", "--top", str(self.root),
+                  "--workspace", str(self.root / "r")]
+        self.assertEqual(subprocess.run([*script, "--strict"], capture_output=True).returncode, 0)
+        self.write("r/.agents/rules/a.md")
+        self.assertEqual(subprocess.run([*script, "--strict"], capture_output=True).returncode, 3)
+        self.assertEqual(subprocess.run(script, capture_output=True).returncode, 0)
+        self.write("r/AGENTS.md", filler(40000))
+        self.assertEqual(subprocess.run([*script, "--strict"], capture_output=True).returncode, 1)
+
+
+class CodexConfig(Tree):
+    def levels(self) -> dict:
+        return {f["harness"]: f for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
+
+    def test_project_doc_max_bytes_replaces_the_budget_and_the_output_says_so(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md", filler(40000))
+        self.assertEqual(self.levels()["codex"]["level"], "over-limit")
+        self.write("codex-home/config.toml", "project_doc_max_bytes = 65536\n")
+        finding = self.levels()["codex"]
+        self.assertEqual(finding["level"], "ok")
+        self.assertIn("65,536 bytes (project_doc_max_bytes in config.toml)", finding["detail"])
+        self.write("codex-home/config.toml", "project_doc_max_bytes = 20000\n")
+        self.write("r/AGENTS.md", filler(25000))
+        self.assertEqual(self.levels()["codex"]["level"], "over-limit")
+
+    def test_a_config_that_is_wrong_or_unreadable_falls_back_to_the_default(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md", filler(40000))
+        for text in ('project_doc_max_bytes = "65536"', "project_doc_max_bytes = 0", "project_doc_max_bytes = -5",
+                     "project_doc_max_bytes = true", "not toml at all ===", "project_doc_fallback_filenames = 5"):
+            with self.subTest(config=text):
+                self.write("codex-home/config.toml", text + "\n")
+                self.assertEqual(self.levels()["codex"]["level"], "over-limit")
+
+    def test_fallback_file_names_are_not_read(self) -> None:
+        self.repo("r")
+        self.write("r/TEAM.md", filler(1000))
         self.write("codex-home/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
-        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
-        self.assertEqual(levels["codex"], "over-limit")
+        self.assertEqual(self.loaded("codex", "r"), [])
+
+    def test_user_level_files_are_not_counted(self) -> None:
+        self.repo("r")
+        self.write("r/AGENTS.md")
+        self.write("codex-home/AGENTS.md")
+        self.assertEqual(self.loaded("codex", "r"), ["r/AGENTS.md"])
 
 
 class Check(Tree):

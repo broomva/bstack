@@ -50,6 +50,8 @@ done <<< "${entries// · /$'\n'}"
 echo "=== doctor on a bootstrapped workspace ==="
 export GIT_CEILING_DIRECTORIES="$TMP"
 export HOME="$TMP/home" BROOMVA_HOME="$TMP/home/.broomva" BROOMVA_WORKSPACE="$TMP/ws"
+# Codex's config.toml changes the budget doctor reports; never read the caller's.
+export CODEX_HOME="$HOME/.codex"
 export BSTACK_DOCTOR_HOME="$HOME" BSTACK_DOCTOR_USER_SETTINGS="$HOME/none.json"
 mkdir -p "$HOME" "$BROOMVA_WORKSPACE"
 git -C "$BROOMVA_WORKSPACE" init -q
@@ -117,6 +119,16 @@ refuse "an import named inside a code span is not read as an import" 'CLAUDE.md 
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
 expect "an empty Trigger cell is a gap, whatever a later table holds" "[gap] P20 section in AGENTS.md missing 'Reflexive Trigger Rule' subsection"
+
+# A rules folder is seen and not interpreted: the budget line says partial, not ok.
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
+mkdir -p "$BROOMVA_WORKSPACE/.agents/rules"
+printf 'a rule\n' > "$BROOMVA_WORKSPACE/.agents/rules/style.md"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+expect "a rules folder makes Antigravity's budget partial" '[info] primer budget (partial), antigravity: '
+refuse "a partial budget is never printed as ok" '\[ok\] primer budget, antigravity'
+expect "Codex, which has no rules folder, is still reported in full" '[ok] primer budget, codex: '
+rm -rf "$BROOMVA_WORKSPACE/.agents"
 
 # An oversized primer is reported, and never as a gap.
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"

@@ -10,19 +10,18 @@ replays them over a checkout.
     primer_budget.py check [--workspace DIR] [--strict]    every harness, against its limits
     primer_budget.py expand FILE [--require-import NAME]   FILE as Claude Code loads it
 
-`check` exits 1 only with --strict, and only when a harness would drop or cut
-text: Codex's shared chain budget or Antigravity's per-file cap. Claude Code's
-200-line figure is a target, reported and never failed on. Any command exits 2
-when a primer file exists and cannot be read. `expand --require-import` exits 3
-when FILE does not import NAME.
+What it counts is the primer files themselves, in the places real sessions were
+seen to load them, with Claude Code's `@path` imports expanded. It does not
+interpret a rules folder (`.claude/rules`, `.agents/rules`) or an Antigravity
+`@[label](path)` include: it reports that one is present, and the result for
+that harness is then `partial`, a floor and never a pass.
 
-Only the checkout's own files are counted. A harness's user-level file belongs
-to the machine's owner and is outside every checkout's budget; Codex's
-config.toml is read (from $CODEX_HOME, else ~/.codex) because it changes the
-budget itself.
-
-This is a model of the harnesses, held to them by scripts/primer-chain-probe.sh.
-references/primer-chain.md lists what it leaves out.
+`check --strict` exits 1 when a harness would cut or drop text (Codex's shared
+chain budget, Antigravity's per-file cap) and 3 when nothing is over a limit
+but a result is partial. Without --strict it exits 0. Claude Code's 200-line
+figure is a target, reported and never failed on. Any command exits 2 when a
+primer file exists and cannot be read. `expand --require-import` exits 3 when
+FILE does not import NAME.
 
 Standard library only; run with `python3 -I`.
 """
@@ -43,11 +42,8 @@ CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 # Claude Code: `@path` in prose, at the start of a line or after whitespace. A
 # quoted path is not an import; a space in a path is written `\ `.
 AT_PATH = re.compile(r"""(?<!\S)@((?:\\ |[^\s"'`])+)""")
-# Antigravity: only `@[label](path)` inlines a file; a bare `@file` is a mention.
-AT_LINK = re.compile(r"@\[[^\]\n]*\]\(([^)\n]+)\)")
-# Matched against the raw text, so the body keeps its bytes; a BOM and CRLF line
-# endings are allowed around the fences.
-FRONTMATTER = re.compile(r"\A\ufeff?---[ \t]*\r?\n(.*?\r?\n)?---[ \t]*(?:\r?\n|\Z)", re.S)
+# Antigravity inlines `@[label](path)`. Seen, reported, not followed.
+AT_LINK = re.compile(r"@\[[^\]\n]*\]\([^)\n]+\)")
 STALE_AFTER_DAYS = 180
 
 
@@ -87,18 +83,6 @@ def chain_dirs(cwd: Path, top: Path) -> list[Path]:
     return dirs[::-1]
 
 
-def frontmatter(text: str) -> tuple[str, str]:
-    """(YAML frontmatter with LF line endings, body as written).
-
-    The frontmatter is read for its keys, so its line endings are normalised; the
-    body is counted, so it is returned byte for byte. "" when the file has none.
-    """
-    match = FRONTMATTER.match(text)
-    if not match:
-        return "", text
-    return (match.group(1) or "").replace("\r\n", "\n"), text[match.end():]
-
-
 def import_target(raw: str, base: Path) -> tuple[Path, str] | None:
     """(the existing file an import path names, the punctuation that followed it), or None.
 
@@ -136,18 +120,32 @@ def fence_states(lines: list[str]) -> list[bool]:
     return states
 
 
-def expand(path: Path, syntax: str | None, depth: int, seen: frozenset = frozenset()) -> tuple[str, list[Path]]:
-    """Text of `path` with its imports inlined, and the files that were inlined.
+def prose(text: str) -> list[tuple[str, bool]]:
+    """`text` cut into pieces, each marked True when it is prose: outside every
+    fenced block and code span. Joined in order, the pieces are `text`."""
+    pieces = []
+    lines = text.splitlines(keepends=True)
+    for line, fenced in zip(lines, fence_states(lines)):
+        if fenced:
+            pieces.append((line, False))
+            continue
+        at = 0
+        for span in CODE_SPAN.finditer(line):
+            pieces += [(line[at:span.start()], True), (span.group(0), False)]
+            at = span.end()
+        pieces.append((line[at:], True))
+    return pieces
 
-    `syntax` is the harness's import form: "at-path" (Claude Code: `@path` in
-    prose, outside code spans and fences), "at-link" (Antigravity:
-    `@[label](path)`, the included file's frontmatter stripped) or None. A cycle,
-    a missing target or the depth limit leaves the reference as written.
+
+def expand(path: Path, depth: int, seen: frozenset = frozenset()) -> tuple[str, list[Path]]:
+    """Text of `path` as Claude Code loads it: each `@path` in prose replaced by that
+    file's text, `depth` hops deep. Returns the text and the files that were inlined.
+
+    A cycle, a missing target or the depth limit leaves the reference as written.
     """
     text = read(path)
-    if syntax is None or depth <= 0:
+    if depth <= 0:
         return text, []
-    pattern = AT_PATH if syntax == "at-path" else AT_LINK
     seen = seen | {path.resolve()}
     imported: list[Path] = []
 
@@ -156,60 +154,41 @@ def expand(path: Path, syntax: str | None, depth: int, seen: frozenset = frozens
         if found is None or found[0].resolve() in seen:
             return match.group(0)
         target, trailing = found
-        body, nested = expand(target, syntax, depth - 1, seen)
-        if syntax == "at-link":
-            body = frontmatter(body)[1]
+        body, nested = expand(target, depth - 1, seen)
         imported.extend([target, *nested])
         return body + trailing
 
-    def outside_spans(line: str) -> str:
-        parts, at = [], 0
-        for span in CODE_SPAN.finditer(line):
-            parts += [pattern.sub(inline, line[at:span.start()]), span.group(0)]
-            at = span.end()
-        return "".join(parts) + pattern.sub(inline, line[at:])
-
-    lines = text.splitlines(keepends=True)
-    out = [line if fenced else outside_spans(line) for line, fenced in zip(lines, fence_states(lines))]
-    return "".join(out), imported
+    return "".join(AT_PATH.sub(inline, piece) if is_prose else piece for piece, is_prose in prose(text)), imported
 
 
-def rule_applies(path: Path, harness: str) -> bool:
-    """Whether a file in a rules folder is loaded at session start.
+def codex_budget(default: int) -> tuple[int, str]:
+    """Codex's chain budget and where the figure came from.
 
-    Claude Code loads a rule with no `paths:` frontmatter; Antigravity loads one
-    whose frontmatter says `trigger: always_on` and discards one with no trigger.
+    `project_doc_max_bytes` in config.toml (under $CODEX_HOME, else ~/.codex)
+    replaces the default. That is from Codex's documentation; no session measured it.
     """
-    head = frontmatter(read(path))[0]
-    if harness == "claude-code":
-        return not re.search(r"^paths[ \t]*:", head, re.M)
-    return bool(re.search(r"""^trigger[ \t]*:[ \t]*["']?always_on["']?[ \t]*$""", head, re.M))
-
-
-def codex_home() -> Path:
-    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
-
-
-def codex_config(home: Path | None = None) -> dict:
-    """`project_doc_max_bytes` and `project_doc_fallback_filenames` from Codex's config.toml."""
-    config = (home or codex_home()) / "config.toml"
+    config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
     if not config.is_file():
-        return {}
+        return default, "the default"
     try:
         import tomllib
-        data = tomllib.loads(read(config))
-    except Exception:  # an unparseable config changes nothing here; Codex reports it itself
-        return {}
-    return {k: data[k] for k in ("project_doc_max_bytes", "project_doc_fallback_filenames") if k in data}
+    except ImportError:  # Python older than 3.11
+        return default, "the default; config.toml was not read, which needs Python 3.11"
+    try:
+        value = tomllib.loads(read(config)).get("project_doc_max_bytes")
+    except (OSError, ValueError):  # unreadable or not TOML: Codex reports that itself
+        value = None
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value, "project_doc_max_bytes in config.toml"
+    return default, "the default"
 
 
-def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None, codex: Path | None = None) -> list[dict]:
+def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None) -> list[dict]:
     """The checkout's primer files `harness` loads for a session started in `cwd`, in load order.
 
-    Each entry: path, bytes and lines of what the file contributes (imports
-    expanded), and `imports` when it pulled other files in. `top` bounds the
-    ancestor walk of a filesystem-root harness, and `codex` names Codex's home
-    folder; both are for tests.
+    Each entry: path, bytes and lines of what the file contributes (Claude Code's
+    imports expanded), and `imports` when it pulled other files in. `top` bounds
+    the ancestor walk of a filesystem-root harness, for tests.
     """
     rule = rules[harness]
     cwd = cwd.resolve()
@@ -218,15 +197,18 @@ def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None, codex
         dirs = chain_dirs(cwd, root) if root else [cwd]
     else:
         dirs = chain_dirs(cwd, (top or Path(cwd.anchor)).resolve())
-    imports = rule.get("imports") or {}
-    syntax, depth = imports.get("syntax"), imports.get("max_depth", 0)
+    depth = (rule.get("imports") or {}).get("max_depth", 0)
+    # The user-level file is the machine owner's: outside every checkout's budget,
+    # and by Claude Code's documentation it does not stand in for a project CLAUDE.md.
+    user_level = {(Path.home() / name).resolve() for name in rule.get("user_files", [])}
     entries, seen = [], set()
 
     def add(path: Path) -> bool:
-        if not path.is_file() or path.resolve() in seen or path.stat().st_size == 0:
+        real = path.resolve()
+        if not path.is_file() or real in seen or real in user_level or path.stat().st_size == 0:
             return False
-        seen.add(path.resolve())
-        text, imported = expand(path, syntax, depth)
+        seen.add(real)
+        text, imported = expand(path, depth)
         entry = {"path": str(path), "bytes": size(text), "lines": text.count("\n")}
         if imported:
             entry["imports"] = [str(p) for p in imported]
@@ -234,78 +216,90 @@ def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None, codex
         entries.append(entry)
         return True
 
-    def add_rules(folder: Path) -> None:
-        if folder.is_dir():
-            for path in sorted(folder.rglob("*.md")):
-                if path.is_file() and rule_applies(path, harness):
-                    add(path)
-
-    names = list(rule["files"])
-    if harness == "codex":
-        names += [n for n in codex_config(codex).get("project_doc_fallback_filenames", []) if isinstance(n, str)]
-
-    found_primary = False
+    found = False
     for folder in dirs:
-        for name in names:
+        for name in rule["files"]:
             if add(folder / name):
-                found_primary = True
-                if harness == "codex":  # at most one file per folder
+                found = True
+                if rule.get("one_per_folder"):
                     break
-        # Claude Code's docs name the project's own rules folder only; Antigravity's name every level.
-        if harness != "claude-code" or folder == cwd:
-            for name in rule.get("rule_dirs", []):
-                add_rules(folder / name)
-    if not found_primary:
+    if not found:
         for folder in dirs:
             for name in rule.get("fallback_files", []):
                 add(folder / name)
     return entries
 
 
-def limits_for(harness: str, rules: dict, codex: Path | None = None) -> dict:
-    limits = dict(rules[harness]["limits"])
-    override = codex_config(codex).get("project_doc_max_bytes") if harness == "codex" else None
-    if isinstance(override, int) and not isinstance(override, bool) and override > 0:
-        limits["chain_bytes"] = override
-    return limits
+def uncounted(harness: str, cwd: Path, rules: dict, entries: list[dict]) -> list[str]:
+    """What is present that the harness may load and this script does not count.
+
+    Presence only: a rules folder holding Markdown, or include syntax in a
+    counted file. Whether the harness loads it depends on frontmatter and
+    registration rules this script does not interpret.
+    """
+    rule = rules[harness]
+    cwd = cwd.resolve()
+    root = git_root(cwd)
+    folders = [cwd] if rule["ancestors"] != "git-root" else (chain_dirs(cwd, root) if root else [cwd])
+    notes = []
+    for folder in folders:
+        for name in rule.get("uncounted_dirs", []):
+            if (folder / name).is_dir() and any((folder / name).rglob("*.md")):
+                notes.append(f"the rules folder {name}/")
+    if rule.get("uncounted_includes"):
+        for entry in entries:
+            if any(AT_LINK.search(piece) for piece, is_prose in prose(read(Path(entry["path"]))) if is_prose):
+                notes.append(f"`@[label](path)` includes in {Path(entry['path']).name}")
+    return list(dict.fromkeys(notes))
 
 
-def check(workspace: Path, rules: dict, top: Path | None = None, codex: Path | None = None) -> list[dict]:
+def check(workspace: Path, rules: dict, top: Path | None = None) -> list[dict]:
     """One finding per harness for a session started at `workspace`.
 
-    level: ok, over-target (advice only) or over-limit (text is cut or dropped).
+    level: ok, over-target (advice only), partial (something present is not
+    counted, so the size is a floor) or over-limit (text is cut or dropped).
     """
     findings = []
-    for harness in rules:
-        entries = resolve(harness, workspace, rules, top=top, codex=codex)
-        limits = limits_for(harness, rules, codex)
+    for harness, rule in rules.items():
+        entries = resolve(harness, workspace, rules, top=top)
+        limits = dict(rule["limits"])
+        source = "the default"
+        if "chain_bytes" in limits:
+            limits["chain_bytes"], source = codex_budget(limits["chain_bytes"])
         total = sum(e["bytes"] for e in entries)
-        finding = {"harness": harness, "files": entries, "bytes": total, "level": "ok", "detail": ""}
+        missing = uncounted(harness, workspace, rules, entries)
+        finding = {"harness": harness, "files": entries, "bytes": total, "uncounted": missing, "level": "ok", "detail": ""}
         if not entries:
             finding["detail"] = "loads no primer file here"
         elif "chain_bytes" in limits and total > limits["chain_bytes"]:
             finding["level"] = "over-limit"
             finding["detail"] = (
-                f"{total:,} bytes across {len(entries)} file(s); the chain shares {limits['chain_bytes']:,} bytes, "
-                "so the end of the last file is cut and any file after it is dropped. "
-                "Move reference text out of the primer into a file it links to."
+                f"{total:,} bytes across {len(entries)} file(s); the chain shares {limits['chain_bytes']:,} bytes "
+                f"({source}), so the end of the last file is cut and any file after it is dropped. "
+                "Move reference text out of the primer into a file it links to"
             )
         elif "file_bytes" in limits and any(e["bytes"] > limits["file_bytes"] for e in entries):
             worst = max(entries, key=lambda e: e["bytes"])
             finding["level"] = "over-limit"
             finding["detail"] = (
-                f"{Path(worst['path']).name} is {worst['bytes']:,} bytes with its includes; each file is cut at "
-                f"{limits['file_bytes']:,} bytes. Move reference text out of the primer into a file it links to."
+                f"{Path(worst['path']).name} is {worst['bytes']:,} bytes; the documented cut is at "
+                f"{limits['file_bytes']:,} bytes per file. Move reference text out of the primer into a file it links to"
             )
         elif "target_lines_per_file" in limits and any(e["lines"] > limits["target_lines_per_file"] for e in entries):
             worst = max(entries, key=lambda e: e["lines"])
             finding["level"] = "over-target"
             finding["detail"] = (
                 f"{Path(worst['path']).name} loads {worst['lines']} lines; the documented target is under "
-                f"{limits['target_lines_per_file']} per file, and longer files are followed less closely."
+                f"{limits['target_lines_per_file']} per file, and longer files are followed less closely"
             )
-        if finding["level"] == "ok" and entries:
+        else:
             finding["detail"] = f"{total:,} bytes in {len(entries)} file(s)"
+            if source != "the default":
+                finding["detail"] += f"; the limit is {limits['chain_bytes']:,} bytes ({source})"
+        if missing:
+            if finding["level"] in ("ok", "over-target"):
+                finding["level"] = "partial"
+            finding["detail"] += f". Not counted: {'; '.join(missing)}. The harness may load more, so this size is a floor"
         findings.append(finding)
     return findings
 
@@ -340,7 +334,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.choices["resolve"].add_argument("--harness", required=True)
     sub.choices["resolve"].add_argument("--cwd", type=Path, default=Path.cwd())
     sub.choices["check"].add_argument("--workspace", type=Path, default=Path.cwd())
-    sub.choices["check"].add_argument("--strict", action="store_true", help="exit 1 when a harness would cut or drop text")
+    sub.choices["check"].add_argument("--strict", action="store_true",
+                                      help="exit 1 when a harness would cut or drop text, 3 when a result is only partial")
     sub.choices["check"].add_argument("--doctor", action="store_true", help="one 'level<TAB>message' line per finding")
     sub.choices["check"].add_argument("--today", type=datetime.date.fromisoformat, default=datetime.date.today(),
                                       help=argparse.SUPPRESS)
@@ -353,8 +348,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "expand":
-            imports = rules["claude-code"]["imports"]
-            text, imported = expand(args.file, imports["syntax"], imports["max_depth"])
+            text, imported = expand(args.file, rules["claude-code"]["imports"]["max_depth"])
             wanted = (args.file.parent / args.require_import).resolve() if args.require_import else None
             if wanted and wanted not in {p.resolve() for p in imported}:
                 return 3
@@ -385,7 +379,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{f['level']}\t{line}" if args.doctor else f"[{f['level']}] {line}")
         if notice:
             print(f"stale\t{notice}" if args.doctor else f"[stale] {notice}")
-    return 1 if args.strict and any(f["level"] == "over-limit" for f in findings) else 0
+    if args.strict and any(f["level"] == "over-limit" for f in findings):
+        return 1
+    if args.strict and any(f["level"] == "partial" for f in findings):
+        return 3
+    return 0
 
 
 if __name__ == "__main__":

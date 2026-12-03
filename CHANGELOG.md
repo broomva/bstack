@@ -12,7 +12,7 @@ file; Claude Code's documented target is under 200 lines. The same measurements 
 that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
 its trigger list.
 
-- **`AGENTS.md.template` is the map** (116 lines, 13,596 bytes): the philosophy, one
+- **`AGENTS.md.template` is the map** (116 lines, 13,636 bytes): the philosophy, one
   table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
   rules moved to `references/primer-rules.md` as they stood (two references to "this
   file" now name the primer), with the composition loop, the plugin-skill detail,
@@ -26,7 +26,10 @@ its trigger list.
 - **`references/primer-chain.md` and `primer-chain.json`** record which files each
   harness loads and what it keeps. `scripts/primer_budget.py` replays those rules
   over a checkout, and `scripts/primer-chain-probe.sh` re-measures them against the
-  installed CLIs (it starts real sessions; not part of CI).
+  installed CLIs (it starts real sessions; not part of CI). The script counts the
+  primer files and Claude Code's imports. A rules folder or an Antigravity include
+  is detected and not interpreted: the result is then `partial`, a floor, and never
+  reported as fitting.
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
   loads it (§2, §9); before, doctor checked the one-line stub and reported every row
   missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2

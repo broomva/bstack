@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "verified": "2026-12-03",
-  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `user_files` and `user_rule_dirs` name each harness's user-level locations for reference; the script does not count them.",
+  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `files` are counted. `uncounted_dirs` and `uncounted_includes` are only detected: when one is present the result is `partial`. `user_files` names the harness's user-level file, which is never counted.",
   "harnesses": {
     "claude-code": {
       "files": [
@@ -12,19 +12,16 @@
       "fallback_files": [
         "AGENTS.md"
       ],
-      "rule_dirs": [
+      "uncounted_dirs": [
         ".claude/rules"
       ],
       "user_files": [
         ".claude/CLAUDE.md"
       ],
-      "user_rule_dirs": [
-        ".claude/rules"
-      ],
       "ancestors": "filesystem-root",
       "below_cwd": "on-demand",
       "imports": {
-        "syntax": "at-path",
+        "syntax": "@path",
         "max_depth": 4
       },
       "limits": {
@@ -35,7 +32,7 @@
         "probe": {
           "tool": "Claude Code 2.1.332",
           "date": "2026-12-03",
-          "result": "confirmed: ancestors load past a nested Git root; a nested file loads when a file beside it is read; `@path` is expanded on its own line and inside a sentence, and not inside a code span; `.claude/CLAUDE.md` loads and suppresses the AGENTS.md fallback; a rule in `.claude/rules/` loads at start unless it has `paths:` frontmatter"
+          "result": "confirmed by sessions: CLAUDE.md and .claude/CLAUDE.md load from the start folder and from every folder above it, past a nested Git root; either one suppresses the AGENTS.md fallback; a nested file loads when a file beside it is read; `@path` is expanded on its own line and inside a sentence, and not inside a code span. Also seen and not counted: a rule in .claude/rules/ loads at start unless it has `paths:` frontmatter. From the documentation: four import hops, and ~/.claude/CLAUDE.md does not count as a project file"
         }
       }
     },
@@ -44,6 +41,7 @@
         "AGENTS.override.md",
         "AGENTS.md"
       ],
+      "one_per_folder": true,
       "fallback_files": [],
       "user_files": [
         ".codex/AGENTS.override.md",
@@ -51,7 +49,6 @@
       ],
       "ancestors": "git-root",
       "below_cwd": "never",
-      "imports": null,
       "limits": {
         "chain_bytes": 32768
       },
@@ -60,7 +57,7 @@
         "probe": {
           "tool": "codex-cli 0.171.0",
           "date": "2026-12-03",
-          "result": "confirmed: the walk stops at the nearest Git root; 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it; nothing below the start folder loads. From the documentation: `project_doc_max_bytes` and `project_doc_fallback_filenames` in config.toml change the budget and the names"
+          "result": "confirmed by sessions: the walk stops at the nearest Git root; 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it; nothing below the start folder loads. From the documentation: `project_doc_max_bytes` in config.toml replaces the budget (read by the script); `project_doc_fallback_filenames` adds file names (not read)"
         }
       }
     },
@@ -72,25 +69,17 @@
         ".agents/GEMINI.md"
       ],
       "fallback_files": [],
-      "rule_dirs": [
+      "uncounted_dirs": [
         ".agents/rules",
         ".agent/rules"
       ],
+      "uncounted_includes": true,
       "user_files": [
         ".gemini/AGENTS.md",
-        ".gemini/GEMINI.md",
-        ".gemini/config/AGENTS.md",
-        ".gemini/config/GEMINI.md"
-      ],
-      "user_rule_dirs": [
-        ".gemini/config/rules"
+        ".gemini/GEMINI.md"
       ],
       "ancestors": "git-root",
       "below_cwd": "never",
-      "imports": {
-        "syntax": "at-link",
-        "max_depth": 4
-      },
       "limits": {
         "file_bytes": 24000
       },
@@ -99,7 +88,7 @@
         "probe": {
           "tool": "agy (Antigravity CLI)",
           "date": "2026-12-03",
-          "result": "confirmed: the walk stops at the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. From the documentation, not measured: the 24,000-byte cut (applied after `@[label](path)` includes are expanded), the `.agents/` locations, and rules loading only with `trigger: always_on`. The include depth of 4 is an assumption; the documentation gives none"
+          "result": "confirmed by sessions: AGENTS.md loads from the start folder up to the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. From the documentation, not measured: the 24,000-byte cut per file, the .agents/ copies of the two names, rules folders and their `trigger:` frontmatter, and `@[label](path)` includes; the last two are detected and not counted"
         }
       }
     }
