@@ -1,9 +1,8 @@
 {
-  "count": 81,
+  "count": 80,
   "readers": [
     ".github/workflows/ci.yml",
     "assets/templates/AGENTS.md.template",
-    "assets/templates/CLAUDE.md.template",
     "assets/templates/METALAYER.md.template",
     "assets/templates/arcs.yaml.template",
     "assets/templates/gh-workflow-l3-stability.yml.template",

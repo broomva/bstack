@@ -41,9 +41,9 @@ its trigger list.
   as well, so a repaired or half-migrated workspace reports no false gaps. A
   governance file that exists but cannot be read is one gap in §1 that names it, and
   no later section reports its content as missing; an import that cannot be read is
-  one gap that names the path. Without `python3`, a `CLAUDE.md` that mentions
-  `@AGENTS.md` is reported as not checked, because doctor cannot tell an import from
-  a mention of one. A primitives table row counts as the primitive's entry (§3)
+  one gap that names the path. Without `python3`, a `CLAUDE.md` with
+  `@AGENTS.md` at the start of a line or after a space is reported as not checked,
+  because doctor cannot tell an import from a fenced example of one. A primitives table row counts as the primitive's entry (§3)
   and its Trigger column as the rule (§4).
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.

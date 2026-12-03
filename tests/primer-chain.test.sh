@@ -106,7 +106,8 @@ refuse "and no row is reported missing because of it" "row missing in primitives
 
 # A governance file that exists but cannot be read: one gap that names it, and no
 # section reports its content as missing.
-false_gaps="row missing in primitives table|primitive count header off|AGENTS\.md missing|CLAUDE\.md missing|missing 'Reflexive Trigger Rule'|could not be read with its imports|block missing from policy\.yaml|no Dogfood Plan anchor"
+false_gaps="row missing in primitives table|primitive count header off|AGENTS\.md missing|CLAUDE\.md missing|missing 'Reflexive Trigger Rule'|could not be read with its imports|block missing from policy\.yaml|no Dogfood Plan anchor|has no Development Philosophy|has no P6 retrieval|Permission denied"
+plain_doctor() { bash "$ROOT/scripts/doctor.sh" 2>&1 || true; }
 locked() {  # file, label
     chmod 000 "$BROOMVA_WORKSPACE/$1"
     if [ -r "$BROOMVA_WORKSPACE/$1" ]; then
@@ -120,18 +121,26 @@ locked() {  # file, label
     fi
     chmod 644 "$BROOMVA_WORKSPACE/$1"
 }
-plain_doctor() { bash "$ROOT/scripts/doctor.sh" 2>&1 || true; }
-mkdir -p "$BROOMVA_WORKSPACE/.control"
-printf 'ci_watch:\n  enabled: true\nci_heal:\n  enabled: true\nauto_merge:\n  enabled: false\n' > "$BROOMVA_WORKSPACE/.control/policy.yaml"
+# The policy file goes where doctor itself says it is missing, so this test names
+# no folder of its own.
+out="$(plain_doctor)"
+policy_rel="$(sed -n 's/^  \[gap\] \(.*policy\.yaml\) missing$/\1/p' <<< "$out")"
+case "$policy_rel" in
+    */policy.yaml) pass "doctor names the policy file it looks for" ;;
+    *) miss "doctor names the policy file it looks for (saw '$policy_rel')" ;;
+esac
+mkdir -p "$BROOMVA_WORKSPACE/${policy_rel%/*}"
+printf 'ci_watch:\n  enabled: true\nci_heal:\n  enabled: true\nauto_merge:\n  enabled: false\n' > "$BROOMVA_WORKSPACE/$policy_rel"
 locked AGENTS.md "unreadable AGENTS.md" plain_doctor
 expect "unreadable AGENTS.md: CLAUDE.md is marked unchecked, not faulted" '[skip] AGENTS.md cannot be read, so what CLAUDE.md imports is unknown'
 locked CLAUDE.md "unreadable CLAUDE.md" plain_doctor
-locked .control/policy.yaml "unreadable policy.yaml" plain_doctor
+locked "$policy_rel" "unreadable policy.yaml" plain_doctor
 out="$(plain_doctor)"
 expect "readable again: the policy blocks are checked" '[ok] auto_merge: block present'
 expect "readable again: the import is read" '[info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads'
 refuse "readable again: no gap in the primer sections" "$false_gaps"
-rm -rf "$BROOMVA_WORKSPACE/.control"
+rm -f "$BROOMVA_WORKSPACE/$policy_rel"
+rmdir "$BROOMVA_WORKSPACE/${policy_rel%/*}"
 
 # Without python3 doctor cannot tell an import from a mention of one. It says so
 # and checks nothing in CLAUDE.md, whichever of the two the file holds.
