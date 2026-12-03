@@ -162,9 +162,11 @@ def workspace():
         if any(os.environ.get(k) for k in bp.WORKSPACE_ENV):
             return str(bp.workspace_root())
         configured = configured_workspace()
+        if configured is UNKNOWN:
+            return UNKNOWN
         if configured is not None:
             root = bp._expand(configured)
-            if not root.is_absolute():
+            if not root.is_absolute() or bp._is_home(root):
                 return UNKNOWN
             return str(bp._norm(root))
         root = bp.workspace_root()
@@ -174,16 +176,22 @@ def workspace():
 
 
 def configured_workspace():
-    """The last `workspace:` value in ~/.bstack/config.yaml (bstack-config's rule), or None."""
+    """The last `workspace:` value in ~/.bstack/config.yaml (bstack-config's rule).
+
+    None when there is no config file; UNKNOWN when one may exist but cannot be
+    read (a relative BSTACK_STATE_DIR, an unreadable or undecodable file).
+    """
     state = os.environ.get("BSTACK_STATE_DIR") or "~/.bstack"
     state = os.path.expanduser(state)
     if not os.path.isabs(state):
-        return None
+        return UNKNOWN
     try:
         with open(os.path.join(state, "config.yaml"), encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
+    except (OSError, ValueError):
+        return UNKNOWN
     found = None
     for line in lines:
         if line.startswith("workspace:"):
@@ -253,8 +261,9 @@ def scope_roots(ws):
             lines = f.read().splitlines()
     except (OSError, ValueError):
         return UNKNOWN, None
-    home = os.path.expanduser("~")
-    if not os.path.isabs(home):
+    try:
+        home = str(bp._home())
+    except ValueError:
         return UNKNOWN, None
     roots = []
     for line in lines:
@@ -273,7 +282,7 @@ def scope_roots(ws):
     return roots, "%s:%d:%d" % (path, st.st_mtime_ns, st.st_size)
 
 
-def in_sri(cwd, ws):
+def in_sri(cwd, ws, scoped=None):
     """(whether cwd is a private-scope checkout, cache token or None).
 
     Fails closed: when the roots cannot be known (an unreadable file, a workspace
@@ -283,7 +292,7 @@ def in_sri(cwd, ws):
     """
     if not cwd:
         return False, None
-    roots, token = scope_roots(ws)
+    roots, token = scoped if scoped is not None else scope_roots(ws)
     if roots is UNKNOWN:
         return True, None
     if not roots:
@@ -305,7 +314,8 @@ def in_sri(cwd, ws):
         p = subprocess.run(
             ["git", "-C", cwd, "rev-parse", "--git-common-dir"],
             capture_output=True, text=True, timeout=2,
-            env={k: v for k, v in os.environ.items() if k not in GIT_ENV},
+            env=dict({k: v for k, v in os.environ.items() if k not in GIT_ENV and k != "LANGUAGE"},
+                     LC_ALL="C"),
         )
     except Exception:
         return True, None
@@ -380,12 +390,14 @@ class Session:
         # added, edited or removed since then drops it (BRO-4316).
         if self._sri is None:
             ws = workspace()
-            known = (self.cache or {}).get("sri") or {}
-            _, token = scope_roots(ws) if self.cwd else (None, None)
+            known = (self.cache or {}).get("sri")
+            known = known if isinstance(known, dict) else {}
+            scoped = scope_roots(ws) if self.cwd else ([], None)
+            token = scoped[1]
             if token is not None and known.get("cwd") == self.cwd and known.get("roots") == token:
                 self._sri = bool(known.get("private"))
             else:
-                self._sri, token = in_sri(self.cwd, ws)
+                self._sri, token = in_sri(self.cwd, ws, scoped)
                 if self.cache is not None:
                     if token is not None and self.cwd:
                         self.cache["sri"] = {"cwd": self.cwd, "roots": token, "private": self._sri}

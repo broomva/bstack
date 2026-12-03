@@ -19,18 +19,22 @@ people outside the workspace will install the plugin.
   directory, any other relative path is relative to the workspace.
 - The workspace is found from `BROOMVA_WORKSPACE`, `MAESTRO_WORKSPACE` or
   `BSTACK_WORKSPACE`, else the `workspace:` key of `~/.bstack/config.yaml` (`~`
-  expanded, an inline comment dropped), else `~/broomva`.
-- Fails closed: a roots file that exists but cannot be read, a workspace that is set
-  but cannot be resolved, or a git error other than "not a git repository" marks
+  expanded, an inline comment dropped, a home directory refused), else `~/broomva`.
+  `~` in a root is the account's home through the same reader, so an empty `HOME`
+  never turns `~/x` into `/x`.
+- Fails closed: a roots file or config.yaml that exists but cannot be read, a
+  workspace that is set but cannot be resolved, a `~user` root, or a git error other
+  than "not a git repository" (git runs with `LC_ALL=C`, so any locale) marks
   the checkout private for that call, uncached. A cached answer is kept only with
   the roots file's fingerprint (path, mtime, size), so adding a root takes effect in
   running sessions.
 - A relative `HOME` is refused as well as a relative `BROOMVA_HOME`.
 - Client names and ticket keys are gone from shipped code, tests and fixtures. The
-  new `tests/no-private-names.test.sh` checks the tracked tree by SHA-256 of each word,
-  so it does not spell the names; `CHANGELOG.md` and `specs/` are history and not
-  scanned.
-- Tests: `tests/session-loops-hook.test.sh` (82 checks) covers each rule above.
+  new `tests/no-private-names.test.sh` hashes every window of each line's letters and
+  digits, so it finds a name inside a longer identifier without spelling it, and it
+  refuses the client tracker's ticket keys; `CHANGELOG.md` and `specs/` are history
+  and not scanned.
+- Tests: `tests/session-loops-hook.test.sh` (91 checks) covers each rule above.
 
 ### Migration
 

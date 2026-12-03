@@ -26,7 +26,7 @@ T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 T="$(cd "$T" && pwd -P)"
 mkdir -p "$T/neutral" "$T/home"
 # The ambient session must not leak its own ids or homes into a case.
-unset PASEO_AGENT_ID CLAUDE_PID BROOMVA_HOME BROOMVA_WORKSPACE BSTACK_STATE_DIR CLAUDE_PLUGIN_ROOT
+unset PASEO_AGENT_ID CLAUDE_PID BROOMVA_HOME BROOMVA_WORKSPACE MAESTRO_WORKSPACE BSTACK_WORKSPACE BSTACK_STATE_DIR CLAUDE_PLUGIN_ROOT
 
 # hook HOMEDIR FIXTURE-OR-JSON [VAR=value ...] — one event; prints the exit code
 hook() {
@@ -215,6 +215,46 @@ stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
 hook "$H" "$(with "$FX/05-prompt-cron-fire.json" "cwd=\"$T/home/client/checkouts/w1\"")" BROOMVA_WORKSPACE="$T/ws" >/dev/null
 check "a cron fire under a private root: scope sri" \
     [ "$(python3 -I -c 'import json,sys; e=[json.loads(l) for l in open(sys.argv[1])][-1]; print(e["type"], e["data"].get("scope"), "prompt_head" in e["data"])' "$(stream "$H")")" = "loop.run.started sri False" ]
+
+# ── 5b. P20 round 2 (BRO-4316): the cases the second review found untested ───
+# The legacy layout, named by the path reader rather than spelled here.
+LEGACY="$(python3 -I -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("bp", sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)
+print(m.REPO_LEGACY_DIR)' "$REPO/scripts/broomva_paths.py")"
+mkdir -p "$T/wsleg/$LEGACY" && printf '~/client/checkouts\n' > "$T/wsleg/$LEGACY/private-scope-roots.txt"
+H="$T/h5b-leg"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/wsleg"
+check "the legacy repo layout is read too" [ "$(scope_head "$H")" = "$PRIV" ]
+# git: a failure other than "not a git repository" fails closed; a translated
+# "not a git repository" does not, because git runs with LC_ALL=C.
+mkdir -p "$T/shim-dubious" "$T/shim-l10n" "$T/plain-git"
+printf '#!/bin/sh\necho "fatal: detected dubious ownership in repository" >&2\nexit 128\n' > "$T/shim-dubious/git"
+printf '#!/bin/sh\nif [ "$LC_ALL" = C ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2\nelse echo "fatal: no es un repositorio git" >&2; fi\nexit 128\n' > "$T/shim-l10n/git"
+chmod +x "$T/shim-dubious/git" "$T/shim-l10n/git"
+H="$T/h5b-dub"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/ws" PATH="$T/shim-dubious:$PATH"
+check "a git error other than 'not a git repository': fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-l10n"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/ws" PATH="$T/shim-l10n:$PATH" LANG=es_ES.UTF-8 LANGUAGE=es
+check "a non-English locale still recognises 'not a git repository'" [ "$(scope_head "$H")" = "$OPEN" ]
+# An empty HOME: ~ is the account's home, never "/" (a root under / would not be private).
+H="$T/h5b-nohome"; stop_in "$H" "/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws" HOME=
+check "an empty HOME does not turn ~/x into /x" [ "$(scope_head "$H")" = "$OPEN" ]
+# Lines and config the reader cannot place fail closed.
+roots "$T/wsuser" '~someone/checkouts\n'
+H="$T/h5b-user"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wsuser"
+check "a ~user root is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-relstate"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR=relstate
+check "a relative BSTACK_STATE_DIR: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-unread" && printf 'workspace: %s\n' "$T/ws" > "$T/state-unread/config.yaml" && chmod 000 "$T/state-unread/config.yaml"
+H="$T/h5b-cfgunread"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-unread"
+chmod 644 "$T/state-unread/config.yaml"
+check "an unreadable config.yaml: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-home" && printf 'workspace: ~\n' > "$T/state-home/config.yaml"
+H="$T/h5b-cfghome"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-home"
+check "workspace: ~ (a home directory) is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# A malformed cached answer is ignored, not fatal.
+H="$T/h5b-badcache"; mkdir -p "$H/cache/session-loops"
+printf '{"crons": {}, "sri": ["not", "a", "dict"]}' > "$H/cache/session-loops/53305082-37ff-47ed-b9aa-1b33ec806891.json"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+check "a malformed cached sri entry: the event is still written, scope sri" [ "$(scope_head "$H")" = "$PRIV" ]
 
 # ── 6. never blocks, never writes on a bad input ─────────────────────────────
 H6="$T/h6"
