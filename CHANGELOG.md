@@ -2,25 +2,29 @@
 
 ## 0.57.1 — 2026-12-03
 
-### session-loops hook: config and roots-file edges (BRO-4321)
+### session-loops hook: config and roots-file edges fail closed (BRO-4321)
 
-Minor findings from the 0.57.0 review (P20 round 4), each with a test that fails
-when the fix is reverted:
+Findings from the 0.57.0 review (P20 round 4) and the first review of this change,
+each with a test that fails when the fix is reverted:
 
-- `~/.bstack/config.yaml` is read exactly as `bstack-config get` reads it: the last
-  `workspace:` line, its first value field. A value that starts with `#` counts as
-  unset. Paths with spaces were never supported there, which removes the quoted-`#`
-  case.
-- A line in `private-scope-roots.txt` may carry an inline `# comment`. Before, the
-  comment became part of the root, so that checkout silently stopped matching.
-- A root that is the home directory is refused and fails closed, uncached. It would
-  have marked every session private without saying why.
-- New tests also cover two `workspace:` lines (the last wins), a configured
-  workspace that no longer exists (no fallback to `~/broomva`), a symlinked roots
-  file (the path reader refuses it, which fails closed) and a cached `"private": 0`.
-- `tests/no-private-names.test.sh` reads files with `errors="replace"`, so a file
-  that is not valid UTF-8 is still scanned. Its self-test plants one.
-- `tests/session-loops-hook.test.sh`: 103 checks.
+- `workspace:` in `~/.bstack/config.yaml` is read as YAML reads it: surrounding quotes
+  are dropped, a `#` after whitespace starts a comment, and spaces inside the path
+  are kept (`bstack-config set` writes the value verbatim). An empty or comment-only
+  value is unset. An unterminated quote, or text after the closing quote that is not
+  a comment, fails closed.
+- A configured workspace (env var or `config.yaml`) that does not exist fails closed.
+  It is a misconfiguration, and its roots may apply. Only the unconfigured default,
+  `~/broomva`, may be absent and mean "no workspace".
+- In `private-scope-roots.txt` a whole-line `#` is a comment. A line containing
+  whitespace followed by `#` fails closed, uncached: it could be a comment after a
+  root or a path containing ` #`, and either guess can make a private checkout
+  public.
+- A root that is the home directory fails closed, uncached.
+- New tests also cover two `workspace:` lines (the last wins), a symlinked roots file
+  (refused by the path reader: fail closed) and a cached `"private": 0`.
+- `tests/no-private-names.test.sh` reads files with `errors="replace"`, so a file that
+  is not valid UTF-8 is still scanned. Its self-test plants one.
+- `tests/session-loops-hook.test.sh`: 116 checks.
 
 ## 0.57.0 — 2026-12-02
 
