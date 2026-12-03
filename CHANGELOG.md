@@ -2,9 +2,9 @@
 
 ## 0.58.0 — 2026-12-03
 
-### The primer fits every harness: one table row per primitive, and a budget check (BRO-4351)
+### The primer fits every harness: one table row per primitive, and a record of what each harness loads (BRO-4351)
 
-A primer is injected into every session, and each harness cuts what does not fit.
+A primer is injected into every session, and Codex and Antigravity cut what does not fit.
 `AGENTS.md.template` was 44,166 bytes and 540 lines. Measured with real sessions:
 Codex cut the chain of `AGENTS.md` files between 31,000 and 34,500 bytes (its documented
 budget is 32,768), so the template's last quarter never reached the model; Antigravity documents a cut at 24,000 bytes per
@@ -12,7 +12,7 @@ file; Claude Code's documented target is under 200 lines. The same measurements 
 that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
 its trigger list.
 
-- **`AGENTS.md.template` is the map** (116 lines, 13,636 bytes): the philosophy, one
+- **`AGENTS.md.template` is the map** (116 lines, 13,614 bytes): the philosophy, one
   table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
   rules moved to `references/primer-rules.md` as they stood (two references to "this
   file" now name the primer), with the composition loop, the plugin-skill detail,
@@ -28,30 +28,29 @@ its trigger list.
   confirmed it or it comes from documentation. `scripts/primer-chain-probe.sh`
   re-measures them with real sessions against the results recorded in the script,
   bracketing Codex's size cut (not part of CI).
-- **`scripts/primer_budget.py check`** measures the primer files in one folder
-  against the limits for their names. It states facts about those files and does not
-  claim to know everything a harness loads; every report says what it did not read.
+- **`scripts/primer_import.py`** prints a primer as Claude Code loads it, with `@path`
+  imports expanded; doctor uses it to read an importing `CLAUDE.md`. bstack ships no
+  size check for a workspace's primer: a draft of one was withdrawn in review because
+  it could not say truthfully what each harness loads in total. A test holds bstack's
+  own template to the recorded limits.
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
   loads it (§2, §9); before, doctor checked the one-line stub and reported every row
   missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2
   as well, so a repaired or half-migrated workspace reports no false gaps. A
   primitives table row counts as the primitive's entry (§3) and its Trigger column as
-  the rule (§4). New §35 reports each primer file at the workspace root against the
-  limits, and says when the recorded limits are more than 180 days old; it is
-  information, never a pass and never a gap.
+  the rule (§4).
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.
 - `tests/primer-chain.test.sh` fails if the shipped template outgrows a limit, and
-  covers the size check, `bstack primitive` and doctor's two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
+  covers import expansion, `bstack primitive` and doctor's two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
 
 ### Migration
 
 Existing primers are not rewritten: bootstrap never overwrites `AGENTS.md` or
-`CLAUDE.md`, and doctor accepts the earlier `### Pn` section form as before. Run
-`bstack doctor` and read §35 to see whether a primer file at the workspace root is over a
-recorded limit. To
-adopt the new shape, replace the `### Pn` sections with the template's table and
-make `CLAUDE.md` an import of `AGENTS.md`.
+`CLAUDE.md`, and doctor accepts the earlier `### Pn` section form as before. A primer
+written by an earlier bootstrap is about 44 KB: compare `wc -c AGENTS.md` with the
+limits in `references/primer-chain.md`. To adopt the new shape, replace the `### Pn`
+sections with the template's table and make `CLAUDE.md` an import of `AGENTS.md`.
 
 ## 0.57.2 — 2026-12-03
 

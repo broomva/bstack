@@ -44,16 +44,15 @@ bstack writes the workspace level (`bstack bootstrap`). It does not write the ma
 - **Fit the smallest limit.** Keep a primer under 200 lines and under 24,000 bytes, and keep a chain of nested primers under 32,768 bytes in total.
 - **Hold only what every session needs.** A procedure goes in a skill, a requirement that must always hold goes in a hook or a check, and reference text goes in a file the primer links to. For the primitives that is `references/primer-rules.md`, printed by `bstack primitive <Pn>`.
 
-## What the check measures
+## Checking a primer
 
 ```bash
-bstack doctor                                         # §35 reports each primer file at the workspace root
-python3 -I scripts/primer_budget.py check --strict    # exit 1 when a file here is over a limit that cuts text
-bash scripts/primer-chain-probe.sh                    # ask the installed harnesses what they loaded
+wc -l -c AGENTS.md                      # the two numbers the rules above are about
+bash scripts/primer-chain-probe.sh      # ask the installed harnesses what they loaded
 ```
 
-`scripts/primer_budget.py check` measures the primer files in one folder: each file's size on disk, `CLAUDE.md` with its `@path` imports expanded, against the limits for a file of that name. It reports facts about those files, such as "`AGENTS.md` is 44,166 bytes: Codex cuts the AGENTS.md chain at 32,768 bytes".
+bstack ships no size check for a workspace's primer: it cannot say truthfully what each harness loads in total, and the cells above marked as documentation were not measured. What bstack does check is its own output: `tests/test_primer_import.py` fails if the template `bstack bootstrap` installs passes any limit above.
 
-It does not work out what a harness loads in total. Apart from a file a `CLAUDE.md` imports, it reads nothing from the folders above or below, no rules folder, no include, and no harness configuration, and every report says so. A file that fits here can still be cut when files above it share Codex's budget. That is why doctor prints the result as information and never as a pass, and why the first rule above asks for a chain total and not only a file size.
+For your own primer, compare `wc` with the limits in the table, and remember that Codex's limit is for the whole chain: a file that fits can still be cut when files in the folders above it share the budget.
 
-The limits are measurements of other people's software, and nothing can watch three vendors' release notes, so they carry a date. Once `verified` in `primer-chain.json` is more than 180 days old, doctor §35 and `check` say the limits are stale, and RELEASE.md has the maintainer run the probe before a release. The probe compares each session with the result recorded in the script, so a harness that has changed shows as a MISMATCH. It brackets Codex's cut: a marker shortly before the documented 32,768 bytes must be seen and one shortly after must not.
+The limits are measurements of other people's software, so they carry a date: `verified` in `primer-chain.json`. RELEASE.md has the maintainer re-run the probe once that date is more than 180 days old. The probe compares each session with the result recorded in the script, so a harness that has changed shows as a MISMATCH. It brackets Codex's cut: a marker shortly before the documented 32,768 bytes must be seen and one shortly after must not.

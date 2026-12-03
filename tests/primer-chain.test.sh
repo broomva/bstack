@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The primer chain: which primer files each harness loads, whether the shipped
-# template fits every limit, `bstack primitive`, and doctor on the import form.
+# The primer chain: Claude Code's import expansion, the shipped template's size,
+# `bstack primitive`, and doctor on the import form and the table form.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY \
       GIT_ALTERNATE_OBJECT_DIRECTORIES BSTACK_WORKSPACE BROOMVA_WORKSPACE CDPATH
@@ -13,8 +13,8 @@ pass() { printf '  PASS  %s\n' "$1"; }
 miss() { printf '  FAIL  %s\n' "$1"; fail=1; }
 check() { if "${@:2}" > /dev/null 2>&1; then pass "$1"; else miss "$1"; fi; }
 
-echo "=== primer_budget.py ==="
-python3 -I "$ROOT/tests/test_primer_budget.py" || fail=1
+echo "=== primer_import.py and the template's size ==="
+python3 -I "$ROOT/tests/test_primer_import.py" || fail=1
 
 echo "=== bstack primitive ==="
 primitive="$ROOT/bin/bstack-primitive"
@@ -65,10 +65,6 @@ expect "a table row counts as the primitive entry" '[ok] row P20 present (map fo
 expect "the Trigger column counts as the rule" '[ok] P20 has a trigger in the primitives table (map form)'
 expect "the index is found through the import" '[ok] CLAUDE.md Short-name index has 20 entries'
 refuse "no primitive row, section or trigger is reported missing" "row missing in primitives table|AGENTS\.md missing '### P|missing 'Reflexive Trigger Rule'"
-expect "the budget names AGENTS.md and the limits it is under" "[info] primer budget: AGENTS.md is "
-expect "the budget measures CLAUDE.md with its import" "[info] primer budget: CLAUDE.md is "
-expect "the budget says what it did not examine" "[info] primer budget: Checked: the primer files in this folder only."
-refuse "the budget is information, never a pass" '\[ok\] primer budget'
 
 # A table without a Trigger column must not satisfy the trigger check.
 sed -E 's/^\| # \| Primitive \| Purpose \| Invariant \| Trigger \|$/| # | Primitive | Purpose | Invariant | When |/' \
@@ -118,32 +114,6 @@ refuse "an import named inside a code span is not read as an import" 'CLAUDE.md 
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
 expect "an empty Trigger cell is a gap, whatever a later table holds" "[gap] P20 section in AGENTS.md missing 'Reflexive Trigger Rule' subsection"
-
-# A primer the check cannot read: doctor shows the check's own message, not silence.
-sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
-chmod 000 "$BROOMVA_WORKSPACE/AGENTS.md"
-if [ -r "$BROOMVA_WORKSPACE/AGENTS.md" ]; then
-    pass "unreadable primer: skipped (this user can read any file)"
-else
-    out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
-    expect "an unreadable primer is named as the reason nothing was checked" '[info] primer budget: not checked (primer_budget: cannot read '
-    refuse "an unreadable primer is never reported as fitting" '\[ok\] primer budget'
-fi
-chmod 644 "$BROOMVA_WORKSPACE/AGENTS.md"
-
-# An oversized primer is reported, and never as a gap.
-sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
-before="$(bash "$ROOT/scripts/doctor.sh" 2>&1 | sed -n 's/.* \([0-9]*\) gap(s).*/\1/p')"
-python3 -I -c 'import sys; sys.stdout.write("- padding line that says nothing.\n" * 1400)' >> "$BROOMVA_WORKSPACE/AGENTS.md"
-out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
-after="$(sed -n 's/.* \([0-9]*\) gap(s).*/\1/p' <<< "$out")"
-expect "an oversized primer is reported with the limit it passed" '[info] primer budget (over-limit): AGENTS.md is '
-expect "the report names Codex's cut" 'Codex cuts the AGENTS.md chain at 32,768 bytes'
-expect "the report names Antigravity's cut" 'Antigravity documents a cut per file at 24,000 bytes'
-quiet="$(bash "$ROOT/scripts/doctor.sh" --quiet 2>&1 || true)"
-if grep -Fq '[info] primer budget (over-limit): AGENTS.md is ' <<< "$quiet"; then pass "an oversized primer is still reported with --quiet"; else miss "an oversized primer is still reported with --quiet"; fi
-if grep -Fq '[info] primer budget: Checked: the primer files in this folder only.' <<< "$quiet"; then pass "--quiet keeps the line that says what was not read"; else miss "--quiet keeps the line that says what was not read"; fi
-if [ -n "$before" ] && [ "$before" = "$after" ]; then pass "the budget report adds no gap ($before before and after)"; else miss "the budget report adds no gap (before: $before, after: $after)"; fi
 
 echo ""
 if [ "$fail" = "0" ]; then echo "primer-chain: all passed"; else echo "primer-chain: FAILED"; fi

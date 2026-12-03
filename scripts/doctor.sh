@@ -48,11 +48,9 @@
 #      .control/policy.yaml must have a `pattern`, `enforcement.spec`, or
 #      `measurement`. Advisory gates exempt. Catches gates declared
 #      "blocking" with no mechanism behind them (Gap 4.2.1).
-#  35. Primer budget (advisory) — the primer files at the workspace root,
-#      measured against the size each harness keeps (references/primer-chain.md).
-#      A CLAUDE.md that imports AGENTS.md is read expanded in §2 and §9; a
-#      primitives table row counts as the entry in §3, and its Trigger column
-#      as the rule in §4.
+#      A CLAUDE.md that imports AGENTS.md is read expanded in §2 and §9
+#      (references/primer-chain.md); a primitives table row counts as the
+#      entry in §3, and its Trigger column as the rule in §4.
 #
 # Usage:
 #   bash scripts/doctor.sh               # full report
@@ -187,10 +185,10 @@ CLAUDE_IMPORTS_AGENTS=0
 if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
     CLAUDE_EXPANDED="$(mktemp)"
     trap 'rm -f "$CLAUDE_EXPANDED"' EXIT
-    # primer_budget.py expands imports the way Claude Code does (in prose, not in
+    # primer_import.py expands imports the way Claude Code does (in prose, not in
     # code spans or fences). Without python3, only an import on its own line is seen.
-    if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
-        if python3 -I "$BSTACK_REPO/scripts/primer_budget.py" expand "$CLAUDE" --require-import AGENTS.md \
+    if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_import.py" ]; then
+        if python3 -I "$BSTACK_REPO/scripts/primer_import.py" "$CLAUDE" --require-import AGENTS.md \
                 > "$CLAUDE_EXPANDED" 2>/dev/null; then
             CLAUDE_IMPORTS_AGENTS=1
         fi
@@ -2324,36 +2322,6 @@ if [ "$QUIET" = "0" ]; then
         absent) echo "  [info] rule registry: none" ;;
         *) echo "  [info] rule registry: not checked (python3 could not run the check)" ;;
     esac
-fi
-
-# ── 35. Primer budget (advisory) ────────────────────────────────────────────
-# The primer is injected into every session and each harness cuts text past
-# its own limit (references/primer-chain.md). This measures the primer files
-# at the workspace root against those limits. It states facts about those
-# files and does not claim to know everything a harness loads, so every line
-# is information: never a pass, never a gap, never a --strict failure.
-section "35. Primer budget (advisory)"
-if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
-    # stderr is kept: when the check cannot read a file it says which, on a line
-    # without a tab, and that line is shown as the reason nothing was checked.
-    _primer_out="$(python3 -I "$BSTACK_REPO/scripts/primer_budget.py" check --workspace "$WORKSPACE" --doctor 2>&1 || true)"
-    if [ -z "$_primer_out" ]; then
-        echo "  [info] primer budget: not checked (the check produced no output)"
-    fi
-    while IFS= read -r _line; do
-        [ -n "$_line" ] || continue
-        _level="${_line%%$'\t'*}"
-        _message="${_line#*$'\t'}"
-        if [ "$_level" = "$_line" ]; then
-            echo "  [info] primer budget: not checked ($_line)"
-        elif [ "$_level" = "over-limit" ] || [ "$_level" = "over-target" ] || [ "$_level" = "stale" ]; then
-            echo "  [info] primer budget ($_level): $_message"
-        else
-            echo "  [info] primer budget: $_message"
-        fi
-    done <<< "$_primer_out"
-else
-    echo "  [info] primer budget: not checked (python3 or scripts/primer_budget.py is missing)"
 fi
 
 # ── summary ─────────────────────────────────────────────────────────────────

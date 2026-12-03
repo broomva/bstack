@@ -6,7 +6,7 @@ This file is the agent primer for this workspace: the map every session loads. C
 
 **If you are an agent reading this**: you are part of a self-improving system. Your session is captured, indexed, and used to improve future agents.
 
-Keep this file short. It is injected into every session and each harness cuts or drops text past its limit (`bstack doctor` reports the budget). Put a procedure in a skill, a hard requirement in a hook or a check, and reference material in a file this one links to.
+Keep this file short. It is injected into every session, and a harness cuts or drops text past its limit: stay under 200 lines and 24,000 bytes. Put a procedure in a skill, a hard requirement in a hook or a check, and reference material in a file this one links to.
 
 ## Development Philosophy
 
@@ -94,7 +94,7 @@ Plugin disciplines that do not conflict (test-driven development, systematic deb
 ## Harness Commands
 
 ```bash
-bstack doctor             # Verify primitive contract compliance and the primer budget
+bstack doctor             # Verify primitive contract compliance
 bstack repair             # Fix specific gaps surfaced by doctor
 bstack primitive <Pn>     # Print one primitive's full rule
 bstack status             # Installed-vs-missing skills and harness health
