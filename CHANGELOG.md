@@ -12,7 +12,7 @@ file; Claude Code's documented target is under 200 lines. The same measurements 
 that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
 its trigger list.
 
-- **`AGENTS.md.template` is the map** (116 lines, 13,543 bytes): the philosophy, one
+- **`AGENTS.md.template` is the map** (116 lines, 13,596 bytes): the philosophy, one
   table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
   rules moved to `references/primer-rules.md` as they stood (two references to "this
   file" now name the primer), with the composition loop, the plugin-skill detail,
