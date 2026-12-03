@@ -274,6 +274,37 @@ printf '{"crons": {}, "sri": ["not", "a", "dict"]}' > "$H/cache/session-loops/53
 stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
 check "a malformed cached sri entry: the event is still written, scope sri" [ "$(scope_head "$H")" = "$PRIV" ]
 
+# ── 5c. BRO-4321: config and roots-line edges from the P20 round-4 review ─────
+# config.yaml is read as `bstack-config get` reads it: the last workspace: line wins.
+mkdir -p "$T/ws-noroots" "$T/state-two" && printf 'workspace: %s\nworkspace: ~/wsc\n' "$T/ws-noroots" > "$T/state-two/config.yaml"
+H="$T/h5c-two"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-two"
+check "two workspace: lines in config.yaml: the last one wins" [ "$(scope_head "$H")" = "$PRIV" ]
+# A configured workspace that does not exist is "no workspace", like the env vars.
+mkdir -p "$T/state-gone" && printf 'workspace: %s\n' "$T/no-such-ws" > "$T/state-gone/config.yaml"
+mkdir -p "$T/home3/client/checkouts/w1" && roots "$T/home3/broomva" '~/client/checkouts\n'
+H="$T/h5c-gone"; stop_in "$H" "$T/home3/client/checkouts/w1" HOME="$T/home3" BSTACK_STATE_DIR="$T/state-gone"
+check "a configured workspace that is gone: no workspace, ~/broomva not consulted" [ "$(scope_head "$H")" = "$OPEN" ]
+# Roots lines: an inline comment is dropped; a root that is the home directory is refused.
+roots "$T/wsinline" '~/client/checkouts   # added for the client\n'
+H="$T/h5c-inline"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/wsinline"
+check "an inline # comment on a roots line is dropped" [ "$(scope_head "$H")" = "$PRIV" ]
+roots "$T/wshome" '~\n'
+H="$T/h5c-homeroot"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wshome"
+check "a root that is the home directory: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+check "and that answer is not cached" sh -c "! grep -q '\"private\"' '$H/cache/session-loops/'*.json"
+# The path reader refuses a symlinked roots file; that refusal fails closed.
+mkdir -p "$T/wslink/.broomva" && printf '~/client/checkouts\n' > "$T/real-roots.txt" && ln -s "$T/real-roots.txt" "$T/wslink/.broomva/private-scope-roots.txt"
+H="$T/h5c-link"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wslink"
+check "a symlinked roots file is refused by the path reader: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# A cached answer whose 'private' is not a boolean (0) is recomputed, not read as public.
+H="$T/h5c-zero"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+python3 -I -c 'import json,sys,glob
+p = glob.glob(sys.argv[1] + "/cache/session-loops/*.json")[0]; c = json.load(open(p)); c["sri"]["private"] = 0; json.dump(c, open(p, "w"))' "$H"
+hook "$H" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"" \
+    'session_crons=[{"id":"n4","schedule":"* * * * *","recurring":true,"prompt":"fourth prompt"}]')" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "a cached 'private': 0 is recomputed, not read as public" sh -c "! grep -q 'fourth prompt' '$(stream "$H")'"
+
 # ── 6. never blocks, never writes on a bad input ─────────────────────────────
 H6="$T/h6"
 check "malformed JSON exits 0" [ "$(hook "$H6" 'not json')" = 0 ]

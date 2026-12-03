@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.57.1 — 2026-12-03
+
+### session-loops hook: config and roots-file edges (BRO-4321)
+
+Minor findings from the 0.57.0 review (P20 round 4), each with a test that fails
+when the fix is reverted:
+
+- `~/.bstack/config.yaml` is read exactly as `bstack-config get` reads it: the last
+  `workspace:` line, its first value field. A value that starts with `#` counts as
+  unset. Paths with spaces were never supported there, which removes the quoted-`#`
+  case.
+- A line in `private-scope-roots.txt` may carry an inline `# comment`. Before, the
+  comment became part of the root, so that checkout silently stopped matching.
+- A root that is the home directory is refused and fails closed, uncached. It would
+  have marked every session private without saying why.
+- New tests also cover two `workspace:` lines (the last wins), a configured
+  workspace that no longer exists (no fallback to `~/broomva`), a symlinked roots
+  file (the path reader refuses it, which fails closed) and a cached `"private": 0`.
+- `tests/no-private-names.test.sh` reads files with `errors="replace"`, so a file
+  that is not valid UTF-8 is still scanned. Its self-test plants one.
+- `tests/session-loops-hook.test.sh`: 103 checks.
+
 ## 0.57.0 — 2026-12-02
 
 ### The plugin writes nothing on a machine outside the Broomva workspace (BRO-4316)

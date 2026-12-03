@@ -234,11 +234,11 @@ def configured_workspace(bp):
         return read
     lines = read[0]
     found = None
-    for line in lines:
+    for line in lines:  # bstack-config get: grep ^workspace: | tail -1 | awk '{print $2}'
         if line.startswith("workspace:"):
-            value = line[len("workspace:"):]
-            value = re.sub(r"\s+#.*$", "", value).strip().strip("'\"")
-            found = value or None
+            fields = line.split()
+            value = fields[1] if len(fields) > 1 else ""
+            found = None if not value or value.startswith("#") else value
     return found
 
 
@@ -299,11 +299,11 @@ def scope_roots(ws):
     lines, token = read
     roots = []
     for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#"):
+        line = re.sub(r"(^|\s)#.*$", "", line).strip()
+        if not line:
             continue
         root = expand(bp, line, base=ws)
-        if root is UNKNOWN:
+        if root is UNKNOWN or bp._is_home(bp.Path(root)):
             return UNKNOWN, None
         roots.append(root)
     return roots, token
