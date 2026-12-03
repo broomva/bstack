@@ -46,6 +46,17 @@ note inline-target INLINE-TARGET "$ROOT/inline/rules.md"
 note span-target SPAN-TARGET "$ROOT/inline/span.md"
 # shellcheck disable=SC2016  # the backticks are Markdown, written literally
 printf 'See @rules.md for the rules, and mention `@span.md` only in code.\n\nThe host marker word is ZEBRA-INLINE-HOST.\n' > "$ROOT/inline/CLAUDE.md"
+# CLAUDE.local.md beside CLAUDE.md, and AGENTS.override.md in place of AGENTS.md.
+mkdir -p "$ROOT/local" "$ROOT/override/sub" "$ROOT/agentsonly"
+git -C "$ROOT/agentsonly" init -q
+note only-agents ONLY-AGENTS "$ROOT/agentsonly/AGENTS.md"   # Claude Code's fallback when no CLAUDE.md exists
+git -C "$ROOT/local" init -q
+git -C "$ROOT/override" init -q
+note local-claude LOCAL-CLAUDE "$ROOT/local/CLAUDE.md"
+note local-local LOCAL-LOCAL "$ROOT/local/CLAUDE.local.md"
+note ovr-agents OVR-AGENTS "$ROOT/override/AGENTS.md"
+note ovr-override OVR-OVERRIDE "$ROOT/override/AGENTS.override.md"
+note ovr-sub OVR-SUB "$ROOT/override/sub/AGENTS.md"
 mkdir -p "$ROOT/dotclaude/sub"
 note dot-sub-agents DOT-SUB-AGENTS "$ROOT/dotclaude/sub/AGENTS.md"
 note dot-agents DOT-AGENTS "$ROOT/dotclaude/AGENTS.md"
@@ -85,7 +96,8 @@ for harness in "$@"; do
         continue
     fi
     folders="outer outer/sub outer/inner/deep"
-    [ "$harness" = "claude-code" ] && folders="$folders imp inline dotclaude dotclaude/sub"
+    [ "$harness" = "claude-code" ] && folders="$folders imp inline dotclaude dotclaude/sub local agentsonly"
+    [ "$harness" = "codex" ] && folders="$folders override/sub"
     for folder in $folders; do
         want="$(predicted "$harness" "$ROOT/$folder")"
         answer="$(ask "$harness" "$ROOT/$folder")"

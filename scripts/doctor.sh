@@ -2333,13 +2333,19 @@ fi
 # advice in this release: never a gap, never fails --strict.
 section "35. Primer budget (advisory)"
 if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
-    _primer_out="$(python3 -I "$BSTACK_REPO/scripts/primer_budget.py" check --workspace "$WORKSPACE" --doctor 2>/dev/null || true)"
+    # stderr is kept: when the check cannot read a file it says which, on a line
+    # without a tab, and that line is shown as the reason nothing was checked.
+    _primer_out="$(python3 -I "$BSTACK_REPO/scripts/primer_budget.py" check --workspace "$WORKSPACE" --doctor 2>&1 || true)"
     if [ -z "$_primer_out" ]; then
         echo "  [info] primer budget: not checked (the check produced no output)"
     fi
-    while IFS=$'\t' read -r _level _message; do
-        [ -n "$_level" ] || continue
-        if [ "$_level" = "ok" ]; then
+    while IFS= read -r _line; do
+        [ -n "$_line" ] || continue
+        _level="${_line%%$'\t'*}"
+        _message="${_line#*$'\t'}"
+        if [ "$_level" = "$_line" ]; then
+            echo "  [info] primer budget: not checked ($_line)"
+        elif [ "$_level" = "ok" ]; then
             ok "primer budget, $_message"
         else
             echo "  [info] primer budget ($_level), $_message"

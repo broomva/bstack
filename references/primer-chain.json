@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "verified": "2026-12-03",
-  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `files` are counted. `uncounted_dirs` and `uncounted_includes` are only detected: when one is present the result is `partial`. `user_files` names the harness's user-level file, which is never counted.",
+  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `files` are counted. `uncounted_dirs` and `uncounted_includes` are only detected: when one is present the result is `partial`. `user_files` names the harness's user-level file, which is never counted. `below_cwd` and `imports.syntax` describe the harness and are not read by the script.",
   "harnesses": {
     "claude-code": {
       "files": [
@@ -32,7 +32,7 @@
         "probe": {
           "tool": "Claude Code 2.1.332",
           "date": "2026-12-03",
-          "result": "confirmed by sessions: CLAUDE.md and .claude/CLAUDE.md load from the start folder and from every folder above it, past a nested Git root; either one suppresses the AGENTS.md fallback; a nested file loads when a file beside it is read; `@path` is expanded on its own line and inside a sentence, and not inside a code span. Also seen and not counted: a rule in .claude/rules/ loads at start unless it has `paths:` frontmatter. From the documentation: four import hops, and ~/.claude/CLAUDE.md does not count as a project file"
+          "result": "confirmed by the probe's sessions: CLAUDE.md and .claude/CLAUDE.md load from the start folder and from every folder above it, past a nested Git root; CLAUDE.local.md loads beside CLAUDE.md; any of them suppresses the AGENTS.md fallback; `@path` is expanded on its own line and inside a sentence, and not inside a code span. From the documentation: four import hops; ~/.claude/CLAUDE.md does not count as a project file; a nested file loads when a file beside it is read; .claude/rules/ loads at start, which the script detects and does not count"
         }
       }
     },
@@ -57,7 +57,7 @@
         "probe": {
           "tool": "codex-cli 0.171.0",
           "date": "2026-12-03",
-          "result": "confirmed by sessions: the walk stops at the nearest Git root; 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it; nothing below the start folder loads. From the documentation: `project_doc_max_bytes` in config.toml replaces the budget (read by the script); `project_doc_fallback_filenames` adds file names (not read)"
+          "result": "confirmed by the probe's sessions: AGENTS.md files load from the nearest Git root down to the start folder and nothing below it; AGENTS.override.md replaces AGENTS.md in its own folder. Confirmed by one-off sessions on the same date, not in the probe: 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it. From the documentation: `project_doc_max_bytes` in config.toml replaces the budget (read by the script); `project_doc_fallback_filenames` adds file names (detected, not counted)"
         }
       }
     },
@@ -88,7 +88,7 @@
         "probe": {
           "tool": "agy (Antigravity CLI)",
           "date": "2026-12-03",
-          "result": "confirmed by sessions: AGENTS.md loads from the start folder up to the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. From the documentation, not measured: the 24,000-byte cut per file, the .agents/ copies of the two names, rules folders and their `trigger:` frontmatter, and `@[label](path)` includes; the last two are detected and not counted"
+          "result": "confirmed by one-off sessions on 2026-12-03, before the CLI's login expired: AGENTS.md loads from the start folder up to the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. From the documentation, not measured: the 24,000-byte cut per file, the .agents/ copies of the two names, rules folders and `@[label](path)` includes; the last two are detected and not counted"
         }
       }
     }

@@ -14,7 +14,7 @@ A primer is the instruction file a harness injects into every session: `AGENTS.m
 | Also loaded, and not counted here | `.claude/rules/` | Nothing | `.agents/rules/`, `@[label](path)` includes |
 | User-level file, never counted | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-Measured on 2026-12-03 with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI, by `scripts/primer-chain-probe.sh`, which starts real sessions and asks each which marker words it was given. Each harness's entry in the JSON file says which of its rules a session confirmed and which are from its documentation alone. For Antigravity only the walk and the symlink were measured; its 24,000-byte cut and the `.agents/` locations are documented, not measured.
+Measured on 2026-12-03 with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI. `scripts/primer-chain-probe.sh` starts real sessions and asks each which marker words it was given. For Claude Code and Codex, a session confirmed every primer-file location in the table. For Antigravity, sessions confirmed `AGENTS.md`, the walk to the Git root and that a symlinked `GEMINI.md` loads once; its `.agents/` copies and its 24,000-byte cut are from its documentation. Each harness's entry in the JSON file gives the detail, including which facts came from one-off sessions outside the probe.
 
 Three consequences follow, and each one has cost a session its instructions:
 
@@ -40,17 +40,22 @@ bstack writes the workspace level (`bstack bootstrap`). It does not write the ma
 
 ## What is counted, and what is only detected
 
-`scripts/primer_budget.py` counts the primer files in the table, where sessions were seen to load them, with Claude Code's `@path` imports expanded.
+`scripts/primer_budget.py` counts the primer files in the table, with Claude Code's `@path` imports expanded. It does not interpret anything else a harness may load. Three things are **detected and not counted**:
 
-A rules folder that holds Markdown (`.claude/rules/`, `.agents/rules/`) and an Antigravity `@[label](path)` include are **detected and not counted**. Which of those files a harness loads depends on frontmatter, nesting and registration rules that were not measured. When one is present, the result for that harness is `partial`: the size shown is a floor, the line says what was left out, and `--strict` exits 3, so a partial result is never reported as fitting.
+- a rules folder that holds Markdown (`.claude/rules/`, `.agents/rules/`, `.agent/rules/`), in any folder the harness walks and through linked folders;
+- an Antigravity `@[label](path)` include in a counted file;
+- extra file names in Codex's `project_doc_fallback_filenames`.
 
-Also outside the count:
+Which of those files a harness loads depends on frontmatter, nesting and registration rules that were not measured. When one is present, the result for that harness is `partial`: the size shown is a floor, the line says what was left out, and `--strict` exits 3. A harness that finds no primer file is reported as `none`. Only `ok` means the counted files are all the script knows of and they fit.
+
+Outside the count altogether:
 
 - anything loaded after session start: a nested `CLAUDE.md` read on demand, a skill;
 - every user-level file, which belongs to the machine's owner and not to a checkout;
 - Claude Code's managed policy file and `claudeMdExcludes`;
-- Codex's `project_doc_fallback_filenames`. Its `project_doc_max_bytes` is read (from `$CODEX_HOME`, else `~/.codex`), because it changes the budget itself; the output says when the limit came from there. That setting is from Codex's documentation and needs Python 3.11 to read;
 - Antigravity's 20,000-token budget across always-on rules.
+
+Codex's `project_doc_max_bytes` is read (from `$CODEX_HOME`, else `~/.codex`), because it changes the budget itself. The output says when the limit came from there and when a value was ignored. That setting is from Codex's documentation and needs Python 3.11 to read.
 
 ## Checking a checkout
 

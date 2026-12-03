@@ -10,17 +10,22 @@ replays them over a checkout.
     primer_budget.py check [--workspace DIR] [--strict]    every harness, against its limits
     primer_budget.py expand FILE [--require-import NAME]   FILE as Claude Code loads it
 
-What it counts is the primer files themselves, in the places real sessions were
-seen to load them, with Claude Code's `@path` imports expanded. It does not
-interpret a rules folder (`.claude/rules`, `.agents/rules`) or an Antigravity
-`@[label](path)` include: it reports that one is present, and the result for
-that harness is then `partial`, a floor and never a pass.
+What it counts is the primer files themselves, with Claude Code's `@path`
+imports expanded. references/primer-chain.json says, per harness, which of
+those locations a real session confirmed and which are from documentation.
+
+It does not interpret what else a harness may load: a rules folder
+(`.claude/rules`, `.agents/rules`, `.agent/rules`), an Antigravity
+`@[label](path)` include, or the extra file names in Codex's
+`project_doc_fallback_filenames`. It reports that one is present, and the
+result for that harness is then `partial`: a floor, never a pass. A harness
+that finds no primer file at all is `none`, which is not a pass either.
 
 `check --strict` exits 1 when a harness would cut or drop text (Codex's shared
 chain budget, Antigravity's per-file cap) and 3 when nothing is over a limit
 but a result is partial. Without --strict it exits 0. Claude Code's 200-line
-figure is a target, reported and never failed on. Any command exits 2 when a
-primer file exists and cannot be read. `expand --require-import` exits 3 when
+figure is a target, reported and never failed on. Any command exits 2 when the
+folder it was given does not exist or a primer file cannot be read. `expand --require-import` exits 3 when
 FILE does not import NAME.
 
 Standard library only; run with `python3 -I`.
@@ -161,26 +166,55 @@ def expand(path: Path, depth: int, seen: frozenset = frozenset()) -> tuple[str, 
     return "".join(AT_PATH.sub(inline, piece) if is_prose else piece for piece, is_prose in prose(text)), imported
 
 
-def codex_budget(default: int) -> tuple[int, str]:
-    """Codex's chain budget and where the figure came from.
+def codex_config(default: int) -> tuple[int, str, bool]:
+    """(Codex's chain budget, where the figure came from, whether extra file names are configured).
 
     `project_doc_max_bytes` in config.toml (under $CODEX_HOME, else ~/.codex)
-    replaces the default. That is from Codex's documentation; no session measured it.
+    replaces the default, and `project_doc_fallback_filenames` adds file names
+    this script does not look for. Both are from Codex's documentation; no
+    session measured them.
     """
     config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "config.toml"
     if not config.is_file():
-        return default, "the default"
+        return default, "the default", False
     try:
         import tomllib
     except ImportError:  # Python older than 3.11
-        return default, "the default; config.toml was not read, which needs Python 3.11"
+        return default, "the default; config.toml was not read, which needs Python 3.11", False
     try:
-        value = tomllib.loads(read(config)).get("project_doc_max_bytes")
+        data = tomllib.loads(read(config))
     except (OSError, ValueError):  # unreadable or not TOML: Codex reports that itself
-        value = None
+        return default, "the default; config.toml could not be read", False
+    names = bool(data.get("project_doc_fallback_filenames"))
+    value = data.get("project_doc_max_bytes")
+    if value is None:
+        return default, "the default", names
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value, "project_doc_max_bytes in config.toml"
-    return default, "the default"
+        return value, "project_doc_max_bytes in config.toml", names
+    return default, f"the default; project_doc_max_bytes = {value!r} in config.toml is not a positive whole number", names
+
+
+def has_markdown(folder: Path) -> bool:
+    """Whether `folder` holds a Markdown file at any depth, following linked folders
+    (Claude Code documents sharing rules through symlinks)."""
+    seen = set()
+    for current, subfolders, files in os.walk(folder, followlinks=True):
+        real = os.path.realpath(current)
+        if real in seen:
+            subfolders[:] = []
+            continue
+        seen.add(real)
+        if any(name.lower().endswith(".md") for name in files):
+            return True
+    return False
+
+
+def walk_dirs(rule: dict, cwd: Path, top: Path | None) -> list[Path]:
+    """The folders a harness reads primer files from, outermost first."""
+    if rule["ancestors"] == "git-root":
+        root = git_root(cwd)
+        return chain_dirs(cwd, root) if root else [cwd]
+    return chain_dirs(cwd, (top or Path(cwd.anchor)).resolve())
 
 
 def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None) -> list[dict]:
@@ -192,11 +226,7 @@ def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None) -> li
     """
     rule = rules[harness]
     cwd = cwd.resolve()
-    if rule["ancestors"] == "git-root":
-        root = git_root(cwd)
-        dirs = chain_dirs(cwd, root) if root else [cwd]
-    else:
-        dirs = chain_dirs(cwd, (top or Path(cwd.anchor)).resolve())
+    dirs = walk_dirs(rule, cwd, top)
     depth = (rule.get("imports") or {}).get("max_depth", 0)
     # The user-level file is the machine owner's: outside every checkout's budget,
     # and by Claude Code's documentation it does not stand in for a project CLAUDE.md.
@@ -230,21 +260,18 @@ def resolve(harness: str, cwd: Path, rules: dict, top: Path | None = None) -> li
     return entries
 
 
-def uncounted(harness: str, cwd: Path, rules: dict, entries: list[dict]) -> list[str]:
+def uncounted(harness: str, cwd: Path, rules: dict, entries: list[dict], top: Path | None = None) -> list[str]:
     """What is present that the harness may load and this script does not count.
 
-    Presence only: a rules folder holding Markdown, or include syntax in a
-    counted file. Whether the harness loads it depends on frontmatter and
-    registration rules this script does not interpret.
+    Presence only: a rules folder holding Markdown in any folder the harness
+    walks, or include syntax in a counted file. Whether the harness loads it
+    depends on frontmatter and registration rules this script does not interpret.
     """
     rule = rules[harness]
-    cwd = cwd.resolve()
-    root = git_root(cwd)
-    folders = [cwd] if rule["ancestors"] != "git-root" else (chain_dirs(cwd, root) if root else [cwd])
     notes = []
-    for folder in folders:
+    for folder in walk_dirs(rule, cwd.resolve(), top):
         for name in rule.get("uncounted_dirs", []):
-            if (folder / name).is_dir() and any((folder / name).rglob("*.md")):
+            if (folder / name).is_dir() and has_markdown(folder / name):
                 notes.append(f"the rules folder {name}/")
     if rule.get("uncounted_includes"):
         for entry in entries:
@@ -256,21 +283,25 @@ def uncounted(harness: str, cwd: Path, rules: dict, entries: list[dict]) -> list
 def check(workspace: Path, rules: dict, top: Path | None = None) -> list[dict]:
     """One finding per harness for a session started at `workspace`.
 
-    level: ok, over-target (advice only), partial (something present is not
-    counted, so the size is a floor) or over-limit (text is cut or dropped).
+    level: ok, over-target (advice only), none (the harness finds no primer
+    file), partial (something present is not counted, so the size is a floor)
+    or over-limit (text is cut or dropped).
     """
     findings = []
     for harness, rule in rules.items():
         entries = resolve(harness, workspace, rules, top=top)
         limits = dict(rule["limits"])
         source = "the default"
+        missing = uncounted(harness, workspace, rules, entries, top=top)
         if "chain_bytes" in limits:
-            limits["chain_bytes"], source = codex_budget(limits["chain_bytes"])
+            limits["chain_bytes"], source, extra_names = codex_config(limits["chain_bytes"])
+            if extra_names:
+                missing.append("files named by project_doc_fallback_filenames in config.toml")
         total = sum(e["bytes"] for e in entries)
-        missing = uncounted(harness, workspace, rules, entries)
         finding = {"harness": harness, "files": entries, "bytes": total, "uncounted": missing, "level": "ok", "detail": ""}
         if not entries:
-            finding["detail"] = "loads no primer file here"
+            finding["level"] = "none"
+            finding["detail"] = "finds no primer file here"
         elif "chain_bytes" in limits and total > limits["chain_bytes"]:
             finding["level"] = "over-limit"
             finding["detail"] = (
@@ -297,7 +328,7 @@ def check(workspace: Path, rules: dict, top: Path | None = None) -> list[dict]:
             if source != "the default":
                 finding["detail"] += f"; the limit is {limits['chain_bytes']:,} bytes ({source})"
         if missing:
-            if finding["level"] in ("ok", "over-target"):
+            if finding["level"] in ("ok", "over-target", "none"):
                 finding["level"] = "partial"
             finding["detail"] += f". Not counted: {'; '.join(missing)}. The harness may load more, so this size is a floor"
         findings.append(finding)
@@ -365,6 +396,9 @@ def main(argv: list[str] | None = None) -> int:
                 for e in entries:
                     print(f"{e['bytes']:>8,} bytes  {e['lines']:>5} lines  {e['path']}")
             return 0
+        if not args.workspace.is_dir():
+            print(f"primer_budget: {args.workspace} is not a folder", file=sys.stderr)
+            return 2
         findings = check(args.workspace.resolve(), rules, top=args.top)
     except OSError as exc:
         print(f"primer_budget: cannot read {exc.filename or 'a primer file'}: {exc.strerror or exc}", file=sys.stderr)

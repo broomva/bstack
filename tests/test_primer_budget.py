@@ -293,7 +293,9 @@ class NotCounted(Tree):
         (self.root / "r/.agents/rules").mkdir(parents=True)
         self.assertEqual(self.finding("r", "antigravity")["level"], "ok")
 
-    def test_antigravity_checks_rules_folders_at_every_level_and_claude_code_at_the_start_folder(self) -> None:
+    def test_a_rules_folder_in_a_folder_above_is_seen_by_both(self) -> None:
+        # Fresh round 1: Claude Code's rules were looked for in the start folder only, so a
+        # session started in a subfolder printed ok. A session there does load the parent's rules.
         self.repo("r")
         self.write("r/AGENTS.md")
         self.write("r/CLAUDE.md")
@@ -301,7 +303,53 @@ class NotCounted(Tree):
         self.write("r/.claude/rules/a.md")
         (self.root / "r/sub").mkdir()
         self.assertEqual(self.finding("r/sub", "antigravity")["level"], "partial")
-        self.assertEqual(self.finding("r/sub", "claude-code")["level"], "ok")
+        self.assertEqual(self.finding("r/sub", "claude-code")["level"], "partial")
+        script = [sys.executable, "-I", str(REPO / "scripts" / "primer_budget.py"), "check", "--top", str(self.root),
+                  "--workspace", str(self.root / "r/sub"), "--strict"]
+        self.assertEqual(subprocess.run(script, capture_output=True).returncode, 3)
+
+    def test_rules_behind_a_linked_folder_and_with_an_upper_case_suffix_are_seen(self) -> None:
+        self.repo("r")
+        self.write("r/CLAUDE.md")
+        self.write("shared/team.md")
+        (self.root / "r/.claude/rules").mkdir(parents=True)
+        self.assertEqual(self.finding("r", "claude-code")["level"], "ok")
+        (self.root / "r/.claude/rules/shared").symlink_to(self.root / "shared", target_is_directory=True)
+        self.assertEqual(self.finding("r", "claude-code")["level"], "partial")
+        (self.root / "r/.claude/rules/shared").unlink()
+        self.write("r/.claude/rules/STYLE.MD")
+        self.assertEqual(self.finding("r", "claude-code")["level"], "partial")
+
+    def test_a_linked_folder_that_loops_back_ends(self) -> None:
+        self.repo("r")
+        self.write("r/CLAUDE.md")
+        (self.root / "r/.claude/rules").mkdir(parents=True)
+        (self.root / "r/.claude/rules/loop").symlink_to(self.root / "r/.claude/rules", target_is_directory=True)
+        self.assertEqual(self.finding("r", "claude-code")["level"], "ok")
+
+    def test_a_primer_over_the_line_target_with_a_rules_folder_is_partial(self) -> None:
+        # Over the target is advice; with rules present the truthful level is partial.
+        self.repo("r")
+        self.write("r/CLAUDE.md", "line\n" * 250)
+        self.assertEqual(self.finding("r", "claude-code")["level"], "over-target")
+        self.write("r/.claude/rules/a.md")
+        finding = self.finding("r", "claude-code")
+        self.assertEqual(finding["level"], "partial")
+        self.assertIn("loads 250 lines", finding["detail"])
+
+    def test_a_harness_that_finds_no_primer_is_none_and_never_ok(self) -> None:
+        self.repo("r")
+        self.write("r/CLAUDE.md")
+        finding = self.finding("r", "codex")
+        self.assertEqual((finding["level"], finding["detail"]), ("none", "finds no primer file here"))
+        self.write("r/.agents/rules/a.md")
+        self.assertEqual(self.finding("r", "antigravity")["level"], "partial")
+
+    def test_a_workspace_that_does_not_exist_exits_2(self) -> None:
+        script = [sys.executable, "-I", str(REPO / "scripts" / "primer_budget.py"), "check", "--workspace", str(self.root / "nowhere")]
+        result = subprocess.run(script, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("is not a folder", result.stderr)
 
     def test_an_antigravity_include_makes_the_result_partial(self) -> None:
         self.repo("r")
@@ -350,20 +398,40 @@ class CodexConfig(Tree):
         self.write("r/AGENTS.md", filler(25000))
         self.assertEqual(self.levels()["codex"]["level"], "over-limit")
 
-    def test_a_config_that_is_wrong_or_unreadable_falls_back_to_the_default(self) -> None:
+    def test_a_budget_that_is_not_a_positive_whole_number_is_ignored_and_the_output_says_so(self) -> None:
+        # 33,000 bytes: over the default 32,768. Each bad value below would, if it
+        # were taken as the budget, either pass this file or fail it for another reason.
         self.repo("r")
-        self.write("r/AGENTS.md", filler(40000))
-        for text in ('project_doc_max_bytes = "65536"', "project_doc_max_bytes = 0", "project_doc_max_bytes = -5",
-                     "project_doc_max_bytes = true", "not toml at all ===", "project_doc_fallback_filenames = 5"):
-            with self.subTest(config=text):
-                self.write("codex-home/config.toml", text + "\n")
-                self.assertEqual(self.levels()["codex"]["level"], "over-limit")
+        self.write("r/AGENTS.md", filler(33000))
+        for text in ('"65536"', "0", "-5", "true", "65536.5"):
+            with self.subTest(value=text):
+                self.write("codex-home/config.toml", f"project_doc_max_bytes = {text}\n")
+                finding = self.levels()["codex"]
+                self.assertEqual(finding["level"], "over-limit")
+                self.assertIn("shares 32,768 bytes", finding["detail"])
+                self.assertIn("is not a positive whole number", finding["detail"])
 
-    def test_fallback_file_names_are_not_read(self) -> None:
+    def test_a_config_that_is_not_toml_falls_back_and_says_so(self) -> None:
         self.repo("r")
-        self.write("r/TEAM.md", filler(1000))
+        self.write("r/AGENTS.md", filler(33000))
+        self.write("codex-home/config.toml", "not toml at all ===\n")
+        finding = self.levels()["codex"]
+        self.assertEqual(finding["level"], "over-limit")
+        self.assertIn("config.toml could not be read", finding["detail"])
+
+    def test_fallback_file_names_are_not_read_and_make_the_result_partial(self) -> None:
+        # Fresh round 1: with TEAM.md configured and present, the script printed
+        # "ok: loads no primer file here" while Codex would load 40 KB.
+        self.repo("r")
+        self.write("r/TEAM.md", filler(40001))
+        self.assertEqual(self.levels()["codex"]["level"], "none")
         self.write("codex-home/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
         self.assertEqual(self.loaded("codex", "r"), [])
+        finding = self.levels()["codex"]
+        self.assertEqual(finding["level"], "partial")
+        self.assertIn("project_doc_fallback_filenames", finding["detail"])
+        self.write("codex-home/config.toml", "project_doc_fallback_filenames = []\n")
+        self.assertEqual(self.levels()["codex"]["level"], "none")
 
     def test_user_level_files_are_not_counted(self) -> None:
         self.repo("r")

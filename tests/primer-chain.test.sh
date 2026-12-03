@@ -130,6 +130,18 @@ refuse "a partial budget is never printed as ok" '\[ok\] primer budget, antigrav
 expect "Codex, which has no rules folder, is still reported in full" '[ok] primer budget, codex: '
 rm -rf "$BROOMVA_WORKSPACE/.agents"
 
+# A primer the check cannot read: doctor shows the check's own message, not silence.
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
+chmod 000 "$BROOMVA_WORKSPACE/AGENTS.md"
+if [ -r "$BROOMVA_WORKSPACE/AGENTS.md" ]; then
+    pass "unreadable primer: skipped (this user can read any file)"
+else
+    out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+    expect "an unreadable primer is named as the reason nothing was checked" '[info] primer budget: not checked (primer_budget: cannot read '
+    refuse "an unreadable primer is never reported as fitting" '\[ok\] primer budget'
+fi
+chmod 644 "$BROOMVA_WORKSPACE/AGENTS.md"
+
 # An oversized primer is reported, and never as a gap.
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
 before="$(bash "$ROOT/scripts/doctor.sh" 2>&1 | sed -n 's/.* \([0-9]*\) gap(s).*/\1/p')"

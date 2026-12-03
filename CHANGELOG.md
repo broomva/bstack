@@ -27,9 +27,10 @@ its trigger list.
   harness loads and what it keeps. `scripts/primer_budget.py` replays those rules
   over a checkout, and `scripts/primer-chain-probe.sh` re-measures them against the
   installed CLIs (it starts real sessions; not part of CI). The script counts the
-  primer files and Claude Code's imports. A rules folder or an Antigravity include
-  is detected and not interpreted: the result is then `partial`, a floor, and never
-  reported as fitting.
+  primer files and Claude Code's imports. A rules folder, an Antigravity include or
+  Codex's fallback file names are detected and not interpreted: the result is then
+  `partial`, a floor, and never reported as fitting. A harness that finds no primer
+  file is `none`.
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
   loads it (§2, §9); before, doctor checked the one-line stub and reported every row
   missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2
