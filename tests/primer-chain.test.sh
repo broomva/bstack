@@ -67,9 +67,10 @@ expect "a table row counts as the primitive entry" '[ok] row P20 present (map fo
 expect "the Trigger column counts as the rule" '[ok] P20 has a trigger in the primitives table (map form)'
 expect "the index is found through the import" '[ok] CLAUDE.md Short-name index has 20 entries'
 refuse "no primitive row, section or trigger is reported missing" "row missing in primitives table|AGENTS\.md missing '### P|missing 'Reflexive Trigger Rule'"
-for harness in claude-code codex antigravity; do
-    expect "the budget is reported for $harness" "[ok] primer budget, $harness: "
-done
+expect "the budget names AGENTS.md and the limits it is under" "[info] primer budget: AGENTS.md is "
+expect "the budget measures CLAUDE.md with its import" "[info] primer budget: CLAUDE.md is "
+expect "the budget says what it did not examine" "[info] primer budget: Checked: the primer files in this folder only."
+refuse "the budget is information, never a pass" '\[ok\] primer budget'
 
 # A table without a Trigger column must not satisfy the trigger check.
 sed -E 's/^\| # \| Primitive \| Purpose \| Invariant \| Trigger \|$/| # | Primitive | Purpose | Invariant | When |/' \
@@ -120,16 +121,6 @@ sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > 
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
 expect "an empty Trigger cell is a gap, whatever a later table holds" "[gap] P20 section in AGENTS.md missing 'Reflexive Trigger Rule' subsection"
 
-# A rules folder is seen and not interpreted: the budget line says partial, not ok.
-sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
-mkdir -p "$BROOMVA_WORKSPACE/.agents/rules"
-printf 'a rule\n' > "$BROOMVA_WORKSPACE/.agents/rules/style.md"
-out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
-expect "a rules folder makes Antigravity's budget partial" '[info] primer budget (partial), antigravity: '
-refuse "a partial budget is never printed as ok" '\[ok\] primer budget, antigravity'
-expect "Codex, which has no rules folder, is still reported in full" '[ok] primer budget, codex: '
-rm -rf "$BROOMVA_WORKSPACE/.agents"
-
 # A primer the check cannot read: doctor shows the check's own message, not silence.
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" > "$BROOMVA_WORKSPACE/AGENTS.md"
 chmod 000 "$BROOMVA_WORKSPACE/AGENTS.md"
@@ -148,8 +139,11 @@ before="$(bash "$ROOT/scripts/doctor.sh" 2>&1 | sed -n 's/.* \([0-9]*\) gap(s).*
 python3 -I -c 'import sys; sys.stdout.write("- padding line that says nothing.\n" * 1400)' >> "$BROOMVA_WORKSPACE/AGENTS.md"
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
 after="$(sed -n 's/.* \([0-9]*\) gap(s).*/\1/p' <<< "$out")"
-expect "an oversized primer is reported for Codex" '[info] primer budget (over-limit), codex: '
-expect "an oversized primer is reported for Antigravity" '[info] primer budget (over-limit), antigravity: '
+expect "an oversized primer is reported with the limit it passed" '[info] primer budget (over-limit): AGENTS.md is '
+expect "the report names Codex's cut" 'Codex cuts the AGENTS.md chain at 32,768 bytes'
+expect "the report names Antigravity's cut" 'Antigravity documents a cut per file at 24,000 bytes'
+quiet="$(bash "$ROOT/scripts/doctor.sh" --quiet 2>&1 || true)"
+if grep -Fq '[info] primer budget (over-limit): AGENTS.md is ' <<< "$quiet"; then pass "an oversized primer is still reported with --quiet"; else miss "an oversized primer is still reported with --quiet"; fi
 if [ -n "$before" ] && [ "$before" = "$after" ]; then pass "the budget report adds no gap ($before before and after)"; else miss "the budget report adds no gap (before: $before, after: $after)"; fi
 
 echo ""

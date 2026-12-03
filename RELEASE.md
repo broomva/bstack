@@ -32,7 +32,7 @@ Use this checklist for every release. The CI workflow `validate-release.yml` enf
    - `VERSION` bumped to the new `X.Y.Z`
    - `CHANGELOG.md` prepended with `## X.Y.Z — YYYY-MM-DD` section
    - Any breaking changes documented under a `### Migration` subheading
-2. **Validate locally** — `bash scripts/doctor.sh --quiet`, `shellcheck scripts/*.sh bin/*`, `jq -e . assets/templates/*.snippet`. If doctor §35 says the harness limits are stale (`verified` in `references/primer-chain.json` is over 180 days old), run `bash scripts/primer-chain-probe.sh` with each CLI logged in, correct the file where a harness changed, and set `verified` to today. Only a maintainer can do this; installs receive it with the release.
+2. **Validate locally** — `bash scripts/doctor.sh --quiet`, `shellcheck scripts/*.sh bin/*`, `jq -e . assets/templates/*.snippet`. If doctor §35 says the harness limits are stale (`verified` in `references/primer-chain.json` is over 180 days old), run `bash scripts/primer-chain-probe.sh` with each CLI logged in. On a MISMATCH, correct `references/primer-chain.md`, the JSON and the expectation in the script. Then set `verified` to today. Only a maintainer can do this; installs receive it with the release.
 3. **CI passes** — `ci.yml` (lint) + `validate-release.yml` (version/changelog match).
 4. **Reviewer approves** — at least one human or `pr-review-toolkit:code-reviewer` agent verdict.
 5. **Merge to main** (squash).

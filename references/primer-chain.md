@@ -1,20 +1,26 @@
 # The primer chain
 
-A primer is the instruction file a harness injects into every session: `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`. This file is the contract for which primer files a session receives and how much of them survives. The rules are data in [primer-chain.json](primer-chain.json); `scripts/primer_budget.py` replays them over a checkout, and `tests/primer-chain.test.sh` holds them to what was measured.
+A primer is the instruction file a harness injects into every session: `AGENTS.md`, `CLAUDE.md` or `GEMINI.md`. This file records which primer files each harness loads and how much of one it keeps, and sets the rules bstack's own primers follow. The record behind it is [primer-chain.json](primer-chain.json).
 
 ## What each harness loads
 
 | | Claude Code | Codex | Antigravity |
 |---|---|---|---|
-| Primer files | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`; `AGENTS.md` only when none of them is found | `AGENTS.md` (`AGENTS.override.md` wins in its folder) | `AGENTS.md`, `GEMINI.md`, and the same two names under `.agents/` |
+| Primer files | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`. With none of them, `AGENTS.md` or `.claude/AGENTS.md` | `AGENTS.md`; `AGENTS.override.md` replaces it in its folder | `AGENTS.md`, `GEMINI.md`, and the same two names under `.agents/` |
 | Folders above the start folder | Every one, past a Git root | Up to the nearest Git root | Up to the nearest Git root |
 | Folders below the start folder | Loaded when the agent reads a file there | Never | Never |
-| How files combine | Concatenated; `@path` in prose is replaced by that file, four levels deep | Concatenated, root first; nothing is expanded | All combined |
+| How files combine | Concatenated; `@path` in prose is replaced by that file, four levels deep | Concatenated, root first; no import syntax is documented | All combined |
 | What is kept | Whole files; the documented target is under 200 lines each | 32,768 bytes for the whole chain | 24,000 bytes per file |
-| Also loaded, and not counted here | `.claude/rules/` | Nothing | `.agents/rules/`, `@[label](path)` includes |
-| User-level file, never counted | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
+| Also loaded | `.claude/rules/` | Names set in `config.toml` | `.agents/rules/`, `@[label](path)` includes |
+| User-level file | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-Measured on 2026-12-03 with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI. `scripts/primer-chain-probe.sh` starts real sessions and asks each which marker words it was given. For Claude Code and Codex, a session confirmed every primer-file location in the table. For Antigravity, sessions confirmed `AGENTS.md`, the walk to the Git root and that a symlinked `GEMINI.md` loads once; its `.agents/` copies and its 24,000-byte cut are from its documentation. Each harness's entry in the JSON file gives the detail, including which facts came from one-off sessions outside the probe.
+**How much of this was measured.** `scripts/primer-chain-probe.sh` starts real sessions, with a marker word in each primer file, and asks each session which words it was given. On 2026-12-03, with Claude Code 2.1.332 and codex-cli 0.171.0, 16 sessions matched what the script records:
+
+- for Claude Code and Codex, which primer files load and from which folders above the start folder (the first two rows), and that nothing below the start folder is loaded at session start;
+- Claude Code's `@path` expansion, on its own line and inside a sentence, and not inside a code span;
+- Codex's cut, which fell between 31,000 and 34,500 bytes.
+
+Seen in one-off sessions the same day, and not part of the probe: Claude Code loading a nested primer once the agent read a file beside it, and Codex not doing so; Codex's budget being shared along the chain; and Antigravity's first two rows, before its CLI's login expired. From documentation alone: Antigravity's 24,000-byte cut and `.agents/` names, which the probe will report the first time it runs logged in; Claude Code's 200 lines and four levels; and the last two rows. The JSON file lists each statement under the heading that says how it is known.
 
 Three consequences follow, and each one has cost a session its instructions:
 
@@ -38,32 +44,16 @@ bstack writes the workspace level (`bstack bootstrap`). It does not write the ma
 - **Fit the smallest limit.** Keep a primer under 200 lines and under 24,000 bytes, and keep a chain of nested primers under 32,768 bytes in total.
 - **Hold only what every session needs.** A procedure goes in a skill, a requirement that must always hold goes in a hook or a check, and reference text goes in a file the primer links to. For the primitives that is `references/primer-rules.md`, printed by `bstack primitive <Pn>`.
 
-## What is counted, and what is only detected
-
-`scripts/primer_budget.py` counts the primer files in the table, with Claude Code's `@path` imports expanded. It does not interpret anything else a harness may load. Three things are **detected and not counted**:
-
-- a rules folder that holds Markdown (`.claude/rules/`, `.agents/rules/`, `.agent/rules/`), in any folder the harness walks and through linked folders;
-- an Antigravity `@[label](path)` include in a counted file;
-- extra file names in Codex's `project_doc_fallback_filenames`.
-
-Which of those files a harness loads depends on frontmatter, nesting and registration rules that were not measured. When one is present, the result for that harness is `partial`: the size shown is a floor, the line says what was left out, and `--strict` exits 3. A harness that finds no primer file is reported as `none`. Only `ok` means the counted files are all the script knows of and they fit.
-
-Outside the count altogether:
-
-- anything loaded after session start: a nested `CLAUDE.md` read on demand, a skill;
-- every user-level file, which belongs to the machine's owner and not to a checkout;
-- Claude Code's managed policy file and `claudeMdExcludes`;
-- Antigravity's 20,000-token budget across always-on rules.
-
-Codex's `project_doc_max_bytes` is read (from `$CODEX_HOME`, else `~/.codex`), because it changes the budget itself. The output says when the limit came from there and when a value was ignored. That setting is from Codex's documentation and needs Python 3.11 to read.
-
-## Checking a checkout
+## What the check measures
 
 ```bash
-bstack doctor                                             # §35 reports the budget for each harness
-python3 -I scripts/primer_budget.py check --strict        # exit 1: text is cut or dropped; exit 3: a result is partial
-python3 -I scripts/primer_budget.py resolve --harness codex --cwd path/to/project
-bash scripts/primer-chain-probe.sh                        # ask the installed harnesses what they loaded
+bstack doctor                                         # §35 reports each primer file at the workspace root
+python3 -I scripts/primer_budget.py check --strict    # exit 1 when a file here is over a limit that cuts text
+bash scripts/primer-chain-probe.sh                    # ask the installed harnesses what they loaded
 ```
 
-Doctor's report is advice: it never counts as a gap. The probe starts real sessions, so it needs each CLI logged in and is not part of CI. Nothing can watch three vendors' release notes, so the measurements carry a date: 180 days after `verified` in `primer-chain.json`, doctor §35 and `check` say the limits are stale; RELEASE.md has the maintainer re-run the probe before a release once that happens. When a harness changes its rules, run the probe, update `primer-chain.json`, and the test will fail until `primer_budget.py` agrees.
+`scripts/primer_budget.py check` measures the primer files in one folder: each file's size on disk, `CLAUDE.md` with its `@path` imports expanded, against the limits for a file of that name. It reports facts about those files, such as "`AGENTS.md` is 44,166 bytes: Codex cuts the AGENTS.md chain at 32,768 bytes".
+
+It does not work out what a harness loads in total. It reads nothing from the folders above or below, no rules folder, no include, and no harness configuration, and every report ends by saying so. A file that fits here can still be cut when files above it share Codex's budget. That is why doctor prints the result as information and never as a pass, and why the first rule above asks for a chain total and not only a file size.
+
+The limits are measurements of other people's software, and nothing can watch three vendors' release notes, so they carry a date. Once `verified` in `primer-chain.json` is 180 days old, doctor §35 and `check` say the limits are stale, and RELEASE.md has the maintainer run the probe before a release. The probe compares each session with the result recorded in the script, so a harness that has changed shows as a MISMATCH. It brackets the two cuts: a marker shortly before each documented cut must be seen and one shortly after must not.

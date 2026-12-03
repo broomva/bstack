@@ -48,11 +48,11 @@
 #      .control/policy.yaml must have a `pattern`, `enforcement.spec`, or
 #      `measurement`. Advisory gates exempt. Catches gates declared
 #      "blocking" with no mechanism behind them (Gap 4.2.1).
-#  35. Primer budget (advisory) — what each harness loads for a session started
-#      at the workspace root, against that harness's size limit
-#      (references/primer-chain.md). A CLAUDE.md that imports AGENTS.md is read
-#      expanded in §2 and §9; a primitives table row counts as the entry in §3,
-#      and its Trigger column as the rule in §4.
+#  35. Primer budget (advisory) — the primer files at the workspace root,
+#      measured against the size each harness keeps (references/primer-chain.md).
+#      A CLAUDE.md that imports AGENTS.md is read expanded in §2 and §9; a
+#      primitives table row counts as the entry in §3, and its Trigger column
+#      as the rule in §4.
 #
 # Usage:
 #   bash scripts/doctor.sh               # full report
@@ -2327,10 +2327,11 @@ if [ "$QUIET" = "0" ]; then
 fi
 
 # ── 35. Primer budget (advisory) ────────────────────────────────────────────
-# The primer is injected into every session, and each harness loads a different
-# set of files and cuts text past its own limit (references/primer-chain.md).
-# This reports what a session started at the workspace root receives. It is
-# advice in this release: never a gap, never fails --strict.
+# The primer is injected into every session and each harness cuts text past
+# its own limit (references/primer-chain.md). This measures the primer files
+# at the workspace root against those limits. It states facts about those
+# files and does not claim to know everything a harness loads, so every line
+# is information: never a pass, never a gap, never a --strict failure.
 section "35. Primer budget (advisory)"
 if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
     # stderr is kept: when the check cannot read a file it says which, on a line
@@ -2345,15 +2346,16 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budge
         _message="${_line#*$'\t'}"
         if [ "$_level" = "$_line" ]; then
             echo "  [info] primer budget: not checked ($_line)"
-        elif [ "$_level" = "ok" ]; then
-            ok "primer budget, $_message"
-        else
-            echo "  [info] primer budget ($_level), $_message"
+        elif [ "$_level" = "over-limit" ] || [ "$_level" = "over-target" ] || [ "$_level" = "stale" ]; then
+            echo "  [info] primer budget ($_level): $_message"
+        elif [ "$QUIET" = "0" ]; then
+            echo "  [info] primer budget: $_message"
         fi
     done <<< "$_primer_out"
 else
     echo "  [info] primer budget: not checked (python3 or scripts/primer_budget.py is missing)"
 fi
+
 # ── summary ─────────────────────────────────────────────────────────────────
 echo ""
 TOTAL=$((PASSES + GAPS))

@@ -1,96 +1,126 @@
 {
-  "schema": 1,
+  "schema": 2,
   "verified": "2026-12-03",
-  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `files` are counted. `uncounted_dirs` and `uncounted_includes` are only detected: when one is present the result is `partial`. `user_files` names the harness's user-level file, which is never counted. `below_cwd` and `imports.syntax` describe the harness and are not read by the script.",
+  "note": "The sizes agent harnesses keep of a primer file, and what each harness was seen or is documented to load. scripts/primer_budget.py reads `files`: each primer file name, the byte limits that cut it and the line target that applies to it. `harnesses` is the record behind references/primer-chain.md and is not read by any script; scripts/primer-chain-probe.sh re-measures it against the installed CLIs.",
+  "files": {
+    "AGENTS.md": {
+      "cut_bytes": [
+        {
+          "bytes": 32768,
+          "harness": "Codex",
+          "what": "cuts the AGENTS.md chain"
+        },
+        {
+          "bytes": 24000,
+          "harness": "Antigravity",
+          "what": "documents a cut per file"
+        }
+      ],
+      "target_lines": 200
+    },
+    "AGENTS.override.md": {
+      "cut_bytes": [
+        {
+          "bytes": 32768,
+          "harness": "Codex",
+          "what": "cuts the AGENTS.md chain"
+        }
+      ]
+    },
+    "GEMINI.md": {
+      "cut_bytes": [
+        {
+          "bytes": 24000,
+          "harness": "Antigravity",
+          "what": "documents a cut per file"
+        }
+      ]
+    },
+    ".agents/AGENTS.md": {
+      "cut_bytes": [
+        {
+          "bytes": 24000,
+          "harness": "Antigravity",
+          "what": "documents a cut per file"
+        }
+      ]
+    },
+    ".agents/GEMINI.md": {
+      "cut_bytes": [
+        {
+          "bytes": 24000,
+          "harness": "Antigravity",
+          "what": "documents a cut per file"
+        }
+      ]
+    },
+    "CLAUDE.md": {
+      "expand": true,
+      "target_lines": 200
+    },
+    ".claude/CLAUDE.md": {
+      "expand": true,
+      "target_lines": 200
+    },
+    "CLAUDE.local.md": {
+      "expand": true,
+      "target_lines": 200
+    }
+  },
   "harnesses": {
     "claude-code": {
-      "files": [
-        "CLAUDE.md",
-        ".claude/CLAUDE.md",
-        "CLAUDE.local.md"
+      "source": "https://code.claude.com/docs/en/memory",
+      "tool": "Claude Code 2.1.332",
+      "confirmed_by_the_probe": [
+        "CLAUDE.md loads from the start folder and from every folder above it, past a nested Git root",
+        "nothing below the start folder is loaded at session start",
+        ".claude/CLAUDE.md loads from the start folder and from the folder above it",
+        "CLAUDE.local.md loads beside CLAUDE.md",
+        "with no CLAUDE.md, AGENTS.md is loaded; so is .claude/AGENTS.md",
+        "a CLAUDE.md, a .claude/CLAUDE.md or a CLAUDE.local.md suppresses that AGENTS.md fallback",
+        "`@path` is expanded on its own line and inside a sentence, and not inside a code span"
       ],
-      "fallback_files": [
-        "AGENTS.md"
+      "seen_once_outside_the_probe": [
+        "a nested CLAUDE.md loaded once the agent read a file beside it"
       ],
-      "uncounted_dirs": [
-        ".claude/rules"
-      ],
-      "user_files": [
-        ".claude/CLAUDE.md"
-      ],
-      "ancestors": "filesystem-root",
-      "below_cwd": "on-demand",
-      "imports": {
-        "syntax": "@path",
-        "max_depth": 4
-      },
-      "limits": {
-        "target_lines_per_file": 200
-      },
-      "evidence": {
-        "source": "https://code.claude.com/docs/en/memory",
-        "probe": {
-          "tool": "Claude Code 2.1.332",
-          "date": "2026-12-03",
-          "result": "confirmed by the probe's sessions: CLAUDE.md and .claude/CLAUDE.md load from the start folder and from every folder above it, past a nested Git root; CLAUDE.local.md loads beside CLAUDE.md; any of them suppresses the AGENTS.md fallback; `@path` is expanded on its own line and inside a sentence, and not inside a code span. From the documentation: four import hops; ~/.claude/CLAUDE.md does not count as a project file; a nested file loads when a file beside it is read; .claude/rules/ loads at start, which the script detects and does not count"
-        }
-      }
+      "from_documentation": [
+        "the target is under 200 lines per file; nothing is cut",
+        "imports nest four hops deep",
+        "~/.claude/CLAUDE.md is the user's file and does not suppress the fallback",
+        ".claude/rules/*.md loads at start unless it has `paths:` frontmatter"
+      ]
     },
     "codex": {
-      "files": [
-        "AGENTS.override.md",
-        "AGENTS.md"
+      "source": "https://developers.openai.com/codex/guides/agents-md",
+      "tool": "codex-cli 0.171.0",
+      "confirmed_by_the_probe": [
+        "AGENTS.md files load from the nearest Git root down to the start folder, and nothing below it",
+        "AGENTS.override.md replaces AGENTS.md in its own folder",
+        "the chain is cut between 31,000 and 34,500 bytes"
       ],
-      "one_per_folder": true,
-      "fallback_files": [],
-      "user_files": [
-        ".codex/AGENTS.override.md",
-        ".codex/AGENTS.md"
+      "seen_once_outside_the_probe": [
+        "the 32,768 bytes are shared by the whole chain: with a 21,426-byte root file, a nested file was cut near its 11,000th byte; with a 44 KB root file, a nested file did not load at all",
+        "after the agent read a file in a subfolder, that subfolder's AGENTS.md was still not loaded",
+        "reported from a capture of the CLI's requests during review: a path that is a link to a file already in the chain is counted again; a trusted project's .codex/config.toml can set project_doc_fallback_filenames"
       ],
-      "ancestors": "git-root",
-      "below_cwd": "never",
-      "limits": {
-        "chain_bytes": 32768
-      },
-      "evidence": {
-        "source": "https://developers.openai.com/codex/guides/agents-md",
-        "probe": {
-          "tool": "codex-cli 0.171.0",
-          "date": "2026-12-03",
-          "result": "confirmed by the probe's sessions: AGENTS.md files load from the nearest Git root down to the start folder and nothing below it; AGENTS.override.md replaces AGENTS.md in its own folder. Confirmed by one-off sessions on the same date, not in the probe: 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it. From the documentation: `project_doc_max_bytes` in config.toml replaces the budget (read by the script); `project_doc_fallback_filenames` adds file names (detected, not counted)"
-        }
-      }
+      "from_documentation": [
+        "the budget is 32,768 bytes unless project_doc_max_bytes in config.toml changes it",
+        "project_doc_fallback_filenames adds file names to look for"
+      ]
     },
     "antigravity": {
-      "files": [
-        "AGENTS.md",
-        "GEMINI.md",
-        ".agents/AGENTS.md",
-        ".agents/GEMINI.md"
+      "source": "https://antigravity.google/docs/rules/",
+      "tool": "agy (Antigravity CLI)",
+      "confirmed_by_the_probe": [],
+      "seen_once_outside_the_probe": [
+        "on 2026-12-03, before the CLI's login expired: AGENTS.md loads from the start folder up to the nearest Git root, and a GEMINI.md that is a link to AGENTS.md is not loaded twice"
       ],
-      "fallback_files": [],
-      "uncounted_dirs": [
-        ".agents/rules",
-        ".agent/rules"
-      ],
-      "uncounted_includes": true,
-      "user_files": [
-        ".gemini/AGENTS.md",
-        ".gemini/GEMINI.md"
-      ],
-      "ancestors": "git-root",
-      "below_cwd": "never",
-      "limits": {
-        "file_bytes": 24000
-      },
-      "evidence": {
-        "source": "https://antigravity.google/docs/rules/",
-        "probe": {
-          "tool": "agy (Antigravity CLI)",
-          "date": "2026-12-03",
-          "result": "confirmed by one-off sessions on 2026-12-03, before the CLI's login expired: AGENTS.md loads from the start folder up to the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. From the documentation, not measured: the 24,000-byte cut per file, the .agents/ copies of the two names, rules folders and `@[label](path)` includes; the last two are detected and not counted"
-        }
-      }
+      "from_documentation": [
+        "each file is cut at 24,000 bytes, after `@[label](path)` includes are expanded",
+        "AGENTS.md and GEMINI.md are also read from .agents/",
+        ".agents/rules/*.md loads according to its `trigger:` frontmatter",
+        "always-on rules share a 20,000-token budget"
+      ]
     }
   }
 }

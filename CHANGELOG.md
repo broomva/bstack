@@ -24,25 +24,25 @@ its trigger list.
 - **`CLAUDE.md.template` is `@AGENTS.md`** plus the Claude Code hooks table. One text
   serves every harness, so the two files cannot drift.
 - **`references/primer-chain.md` and `primer-chain.json`** record which files each
-  harness loads and what it keeps. `scripts/primer_budget.py` replays those rules
-  over a checkout, and `scripts/primer-chain-probe.sh` re-measures them against the
-  installed CLIs (it starts real sessions; not part of CI). The script counts the
-  primer files and Claude Code's imports. A rules folder, an Antigravity include or
-  Codex's fallback file names are detected and not interpreted: the result is then
-  `partial`, a floor, and never reported as fitting. A harness that finds no primer
-  file is `none`.
+  harness loads and what it keeps, and say for each statement whether a session
+  confirmed it or it comes from documentation. `scripts/primer-chain-probe.sh`
+  re-measures them with real sessions against the results recorded in the script,
+  bracketing the two size cuts (not part of CI).
+- **`scripts/primer_budget.py check`** measures the primer files in one folder
+  against the limits for their names. It states facts about those files and does not
+  claim to know everything a harness loads; every report says what it did not read.
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
   loads it (§2, §9); before, doctor checked the one-line stub and reported every row
   missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2
   as well, so a repaired or half-migrated workspace reports no false gaps. A
   primitives table row counts as the primitive's entry (§3) and its Trigger column as
-  the rule (§4). New §35 reports the budget per harness, and says when the recorded
-  limits are more than 180 days old; it is advice and never a gap.
+  the rule (§4). New §35 reports each primer file at the workspace root against the
+  limits, and says when the recorded limits are more than 180 days old; it is
+  information, never a pass and never a gap.
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.
-- `tests/primer-chain.test.sh` pins the resolver to the measured load sets, fails if
-  the shipped template outgrows a limit, and covers `bstack primitive` and doctor's
-  two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
+- `tests/primer-chain.test.sh` fails if the shipped template outgrows a limit, and
+  covers the size check, `bstack primitive` and doctor's two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
 
 ### Migration
 
