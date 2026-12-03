@@ -353,6 +353,22 @@ check "a comment after the closing quote is allowed (the quoted workspace applie
 mkdir -p "$T/state-sq" && printf "workspace: '%s/ws-open'\n" "$T" > "$T/state-sq/config.yaml"
 H="$T/h5d-sq"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-sq"
 check "single quotes are dropped too" [ "$(scope_head "$H")" = "$OPEN" ]
+# ...and the quoted workspace's roots really apply (not merely "read as unset").
+mkdir -p "$T/state-qc2" && printf 'workspace: "%s/home/wsc"   # main\n' "$T" > "$T/state-qc2/config.yaml"
+H="$T/h5d-qc2"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-qc2"
+check "a quoted workspace followed by a comment applies its roots" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-sq2" && printf "workspace: '%s/home/wsc'\n" "$T" > "$T/state-sq2/config.yaml"
+H="$T/h5d-sq2"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-sq2"
+check "a single-quoted workspace applies its roots" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-glued" && printf 'workspace: "%s/ws-open"#junk\n' "$T" > "$T/state-glued/config.yaml"
+H="$T/h5d-glued"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-glued"
+check "a # glued to the closing quote is malformed: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# A valid symlinked config.yaml (a dotfiles manager) is read like the file it points to.
+mkdir -p "$T/dotfiles" "$T/state-link" && printf 'workspace: %s/home/wsc\n' "$T" > "$T/dotfiles/bstack.yaml" && ln -s "$T/dotfiles/bstack.yaml" "$T/state-link/config.yaml"
+H="$T/h5d-link-open"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-link"
+check "a valid config.yaml symlink is read: an ordinary checkout stays public" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5d-link-priv"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-link"
+check "and its workspace's roots apply" [ "$(scope_head "$H")" = "$PRIV" ]
 mkdir -p "$T/home/client/tabbed/w1" && roots "$T/wstab" '~/client/tabbed\t# note\n'
 H="$T/h5d-tab"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE="$T/wstab"
 check "a tab before # on a roots line fails closed too" [ "$(scope_head "$H")" = "$PRIV" ]

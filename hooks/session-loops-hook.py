@@ -250,8 +250,11 @@ def configured_workspace(bp):
         value = line[len("workspace:"):].strip()
         if value[:1] in ("'", '"'):
             end = value.find(value[0], 1)
-            rest = value[end + 1:].strip() if end > 0 else None
-            if rest is None or (rest and not rest.startswith("#")):
+            tail = value[end + 1:] if end > 0 else None
+            rest = tail.strip() if tail is not None else None
+            # Only a comment may follow the closing quote, and YAML starts one only
+            # after whitespace: '"/ws"#x' is malformed, not "/ws" plus a comment.
+            if rest is None or (rest and not (rest.startswith("#") and tail[:1].isspace())):
                 found = UNKNOWN
                 continue
             value = value[1:end]

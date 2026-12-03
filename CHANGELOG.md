@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.57.2 — 2026-12-03
+
+### session-loops hook: the review's last minors (BRO-4321)
+
+- A `#` glued to a closing quote (`workspace: "/ws"#x`) is malformed YAML and fails
+  closed; a comment needs whitespace before it.
+- Tests now prove a quoted workspace's roots apply (double quotes with a trailing
+  comment, and single quotes), not merely that the line is not misread as a path,
+  and that a valid symlinked `config.yaml` (a dotfiles manager) is read like the file
+  it points to. 0.57.1's entry said every fail-closed case had a public companion;
+  that was not yet true, and is reworded there.
+- `tests/session-loops-hook.test.sh`: 128 checks.
+
 ## 0.57.1 — 2026-12-03
 
 ### session-loops hook: config and roots-file edges fail closed (BRO-4321)
@@ -24,9 +37,9 @@ each with a test that fails when the fix is reverted:
   closed instead of reading as absent.
 - New tests also cover two `workspace:` lines (the last wins), single quotes, a
   comment after a closing quote, a tab before `#`, a symlinked roots file (refused by
-  the path reader: fail closed) and a cached `"private": 0`. Each fail-closed case
-  has a companion whose correct answer is public, so a misread cannot hide behind
-  failing closed.
+  the path reader: fail closed) and a cached `"private": 0`. Most fail-closed cases
+  have a companion whose correct answer is public; 0.57.2 adds the ones this entry
+  claimed and lacked.
 - `config.yaml` forms that `bstack-config` never writes (a value on the next line,
   quoted keys, flow mappings, YAML escapes inside quotes) are not parsed; they are
   tracked separately.
