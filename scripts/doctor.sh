@@ -2348,7 +2348,7 @@ if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budge
             echo "  [info] primer budget: not checked ($_line)"
         elif [ "$_level" = "over-limit" ] || [ "$_level" = "over-target" ] || [ "$_level" = "stale" ]; then
             echo "  [info] primer budget ($_level): $_message"
-        elif [ "$QUIET" = "0" ]; then
+        else
             echo "  [info] primer budget: $_message"
         fi
     done <<< "$_primer_out"

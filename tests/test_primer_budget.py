@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """primer_budget.py: Claude Code's import expansion, and the size check.
 
-The import cases were each put to a real session by scripts/primer-chain-probe.sh.
-The size check states facts about named files, so its tests are arithmetic on
-files of known size.
+scripts/primer-chain-probe.sh puts three of the import cases to a real session: an
+import on its own line, one inside a sentence, and a mention inside a code span.
+The rest follow Claude Code's documentation. The size check states facts about
+named files, so its tests are arithmetic on files of known size.
 """
 from __future__ import annotations
 
@@ -139,7 +140,7 @@ class Measure(Tree):
         found = self.findings()
         self.assertEqual(list(found), ["AGENTS.md", "CLAUDE.md"])
         self.assertEqual((found["AGENTS.md"]["bytes"], found["AGENTS.md"]["level"]), (13000, "fits"))
-        self.assertIn("under Codex's 32,768 and Antigravity's 24,000", found["AGENTS.md"]["detail"])
+        self.assertIn("within Codex's 32,768 and Antigravity's 24,000", found["AGENTS.md"]["detail"])
         self.assertEqual(found["CLAUDE.md"]["bytes"], 13000 + len("\n\nclaude only\n"))
         self.assertIn("with its imports", found["CLAUDE.md"]["detail"])
 
@@ -176,10 +177,21 @@ class Measure(Tree):
         self.write("r/CLAUDE.md", "@AGENTS.md\n" + "more\n" * 49)
         self.assertEqual(self.findings()["CLAUDE.md"]["level"], "fits")
 
-    def test_a_name_that_links_to_a_measured_file_is_not_measured_twice(self) -> None:
-        self.write("r/AGENTS.md", filler(1000))
-        (self.root / "r/GEMINI.md").symlink_to("AGENTS.md")
-        self.assertEqual(list(self.findings()), ["AGENTS.md"])
+    def test_a_name_that_links_to_another_is_still_held_to_its_own_limits(self) -> None:
+        # Round 3: a GEMINI.md linked to a 30,000-byte AGENTS.override.md was skipped as
+        # "already measured", so Antigravity's 24,000-byte cut was never applied to it.
+        self.write("r/AGENTS.override.md", filler(30000))
+        (self.root / "r/GEMINI.md").symlink_to("AGENTS.override.md")
+        found = self.findings()
+        self.assertEqual({name: f["level"] for name, f in found.items()},
+                         {"AGENTS.override.md": "fits", "GEMINI.md": "over-limit"})
+        self.assertEqual(self.run_check("--strict").returncode, 1)
+
+    def test_an_over_limit_line_keeps_the_line_count(self) -> None:
+        self.write("r/AGENTS.md", ("x" * 199 + "\n") * 250)
+        finding = self.findings()["AGENTS.md"]
+        self.assertEqual(finding["level"], "over-limit")
+        self.assertIn("50,000 bytes and 250 lines", finding["detail"])
 
     def test_bytes_are_the_bytes_on_disk(self) -> None:
         # CRLF line endings are two bytes each; a text-mode read would count one.
@@ -221,6 +233,17 @@ class Command(Tree):
         result = self.run_check(rel="nowhere")
         self.assertEqual(result.returncode, 2)
         self.assertIn("is not a folder", result.stderr)
+
+    def test_a_folder_that_cannot_be_read_exits_2_and_is_not_reported_as_empty(self) -> None:
+        self.write("r/AGENTS.md", "rule\n")
+        folder = self.root / "r"
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o755)
+        if os.access(folder, os.R_OK):
+            self.skipTest("running as a user who can read any folder")
+        result = self.run_check()
+        self.assertEqual(result.returncode, 2, result)
+        self.assertIn("cannot read the folder", result.stderr)
 
     def test_an_unreadable_primer_exits_2_and_says_which_file(self) -> None:
         path = self.write("r/AGENTS.md", "rule\n")

@@ -50,8 +50,6 @@ done <<< "${entries// · /$'\n'}"
 echo "=== doctor on a bootstrapped workspace ==="
 export GIT_CEILING_DIRECTORIES="$TMP"
 export HOME="$TMP/home" BROOMVA_HOME="$TMP/home/.broomva" BROOMVA_WORKSPACE="$TMP/ws"
-# Codex's config.toml changes the budget doctor reports; never read the caller's.
-export CODEX_HOME="$HOME/.codex"
 export BSTACK_DOCTOR_HOME="$HOME" BSTACK_DOCTOR_USER_SETTINGS="$HOME/none.json"
 mkdir -p "$HOME" "$BROOMVA_WORKSPACE"
 git -C "$BROOMVA_WORKSPACE" init -q
@@ -144,6 +142,7 @@ expect "the report names Codex's cut" 'Codex cuts the AGENTS.md chain at 32,768 
 expect "the report names Antigravity's cut" 'Antigravity documents a cut per file at 24,000 bytes'
 quiet="$(bash "$ROOT/scripts/doctor.sh" --quiet 2>&1 || true)"
 if grep -Fq '[info] primer budget (over-limit): AGENTS.md is ' <<< "$quiet"; then pass "an oversized primer is still reported with --quiet"; else miss "an oversized primer is still reported with --quiet"; fi
+if grep -Fq '[info] primer budget: Checked: the primer files in this folder only.' <<< "$quiet"; then pass "--quiet keeps the line that says what was not read"; else miss "--quiet keeps the line that says what was not read"; fi
 if [ -n "$before" ] && [ "$before" = "$after" ]; then pass "the budget report adds no gap ($before before and after)"; else miss "the budget report adds no gap (before: $before, after: $after)"; fi
 
 echo ""

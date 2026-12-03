@@ -17,7 +17,7 @@ references/primer-chain.md describes what the harnesses were seen to do.
 
 `check --strict` exits 1 when a file in DIR is over a limit that cuts or drops
 text. Claude Code's 200-line figure is a target, reported and never failed on.
-Exit 2: DIR is not a folder, or a primer file in it cannot be read.
+Exit 2: DIR is not a folder or cannot be read, or a primer file in it cannot be read.
 `expand --require-import` exits 3 when FILE does not import NAME.
 
 Standard library only; run with `python3 -I`.
@@ -144,17 +144,17 @@ def measure(workspace: Path, files: dict) -> list[dict]:
 
     `files` maps a file name to its limits (references/primer-chain.json):
     `cut_bytes`, a list of {bytes, harness, what}, and `target_lines`. A file
-    marked `expand` is measured as Claude Code loads it, imports included. A
-    name that is a link to a file already measured is skipped.
+    marked `expand` is measured as Claude Code loads it, imports included. Each
+    name is measured on its own, against its own limits, also when it is a link
+    to another name.
 
     level: fits, over-target (advice only) or over-limit (a harness cuts or drops text).
     """
-    findings, seen = [], set()
+    findings = []
     for name, limits in files.items():
         path = workspace / name
-        if not path.is_file() or path.resolve() in seen:
+        if not path.is_file():
             continue
-        seen.add(path.resolve())
         text, imported = expand(path) if limits.get("expand") else (read(path), [])
         finding = {"file": name, "bytes": size(text), "lines": text.count("\n"), "level": "fits",
                    "imports": [str(p) for p in imported]}
@@ -163,18 +163,18 @@ def measure(workspace: Path, files: dict) -> list[dict]:
         if over:
             finding["level"] = "over-limit"
             reasons = "; ".join(f"{cut['harness']} {cut['what']} at {cut['bytes']:,} bytes" for cut in over)
-            finding["detail"] = f"{what}: {reasons}. Move reference text into a file the primer links to"
+            finding["detail"] = f"{what} and {finding['lines']:,} lines: {reasons}. Move reference text into a file the primer links to"
         elif limits.get("target_lines") and finding["lines"] > limits["target_lines"]:
             finding["level"] = "over-target"
             finding["detail"] = (
-                f"{what} and {finding['lines']} lines: Claude Code's documented target is under "
+                f"{what} and {finding['lines']:,} lines: Claude Code's documented target is under "
                 f"{limits['target_lines']} lines per file, and longer files are followed less closely"
             )
         else:
-            under = [f"{cut['harness']}'s {cut['bytes']:,}" for cut in limits.get("cut_bytes", [])]
+            within = [f"{cut['harness']}'s {cut['bytes']:,}" for cut in limits.get("cut_bytes", [])]
             if limits.get("target_lines"):
-                under.append(f"Claude Code's {limits['target_lines']}-line target ({finding['lines']} lines)")
-            finding["detail"] = f"{what}, under {' and '.join(under)}" if under else what
+                within.append(f"Claude Code's {limits['target_lines']}-line target ({finding['lines']:,} line{'' if finding['lines'] == 1 else 's'})")
+            finding["detail"] = f"{what}, within {' and '.join(within)}" if within else what
         findings.append(finding)
     return findings
 
@@ -223,6 +223,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.workspace.is_dir():
             print(f"primer_budget: {args.workspace} is not a folder", file=sys.stderr)
+            return 2
+        if not os.access(args.workspace, os.R_OK | os.X_OK):
+            print(f"primer_budget: cannot read the folder {args.workspace}", file=sys.stderr)
             return 2
         chain = load_chain()
         findings = measure(args.workspace.resolve(), chain["files"])

@@ -12,8 +12,9 @@
 # references/primer-chain.md and primer-chain.json, change the expectation here,
 # and set `verified` in the JSON to the day you ran it.
 #
-# The two size limits are bracketed, not pinned: a marker a little before each
-# documented cut must be seen, and one a little after it must not.
+# Codex's size limit is bracketed, not pinned: a marker a little before its
+# documented cut must be seen, and one a little after it must not. The same file
+# brackets Antigravity's documented cut, which no session has measured yet.
 #
 # It starts real model sessions (about twenty short ones), so each CLI must be
 # installed and logged in. A harness that is missing or not logged in is reported
@@ -132,10 +133,12 @@ for harness in "$@"; do
             echo "$harness @ $folder: no answer (is the CLI logged in?): $(printf '%s' "$answer" | head -c 120)"
             continue
         fi
-        probed=$((probed + 1))
         if [ "$want" = "NOT-MEASURED" ]; then
             echo "$harness @ $folder: first measurement, saw '${got:-NONE}'. Record it in expected() and in references/primer-chain.json"
-        elif [ "${got:-NONE}" = "$want" ]; then
+            continue
+        fi
+        probed=$((probed + 1))
+        if [ "${got:-NONE}" = "$want" ]; then
             echo "$harness @ $folder: match ($want)"
         else
             mismatched=$((mismatched + 1))

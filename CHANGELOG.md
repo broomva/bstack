@@ -6,8 +6,8 @@
 
 A primer is injected into every session, and each harness cuts what does not fit.
 `AGENTS.md.template` was 44,166 bytes and 540 lines. Measured with real sessions:
-Codex keeps 32,768 bytes for the whole chain of `AGENTS.md` files, so the template's
-last quarter never reached the model; Antigravity documents a cut at 24,000 bytes per
+Codex cut the chain of `AGENTS.md` files between 31,000 and 34,500 bytes (its documented
+budget is 32,768), so the template's last quarter never reached the model; Antigravity documents a cut at 24,000 bytes per
 file; Claude Code's documented target is under 200 lines. The same measurements showed
 that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
 its trigger list.
@@ -27,7 +27,7 @@ its trigger list.
   harness loads and what it keeps, and say for each statement whether a session
   confirmed it or it comes from documentation. `scripts/primer-chain-probe.sh`
   re-measures them with real sessions against the results recorded in the script,
-  bracketing the two size cuts (not part of CI).
+  bracketing Codex's size cut (not part of CI).
 - **`scripts/primer_budget.py check`** measures the primer files in one folder
   against the limits for their names. It states facts about those files and does not
   claim to know everything a harness loads; every report says what it did not read.
@@ -48,7 +48,8 @@ its trigger list.
 
 Existing primers are not rewritten: bootstrap never overwrites `AGENTS.md` or
 `CLAUDE.md`, and doctor accepts the earlier `### Pn` section form as before. Run
-`bstack doctor` and read §35 to see whether a harness is cutting your primer. To
+`bstack doctor` and read §35 to see whether a primer file at the workspace root is over a
+recorded limit. To
 adopt the new shape, replace the `### Pn` sections with the template's table and
 make `CLAUDE.md` an import of `AGENTS.md`.
 
