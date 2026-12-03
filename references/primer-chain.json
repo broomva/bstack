@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "verified": "2026-12-03",
+  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses.",
+  "harnesses": {
+    "claude-code": {
+      "files": ["CLAUDE.md", "CLAUDE.local.md"],
+      "fallback_files": ["AGENTS.md"],
+      "user_files": [".claude/CLAUDE.md"],
+      "ancestors": "filesystem-root",
+      "below_cwd": "on-demand",
+      "imports": {"syntax": "@path", "max_depth": 4},
+      "limits": {"target_lines_per_file": 200},
+      "evidence": {
+        "source": "https://code.claude.com/docs/en/memory",
+        "probe": {"tool": "Claude Code 2.1.332", "date": "2026-12-03", "result": "confirmed: ancestors load past a nested Git root; a nested file loads when a file beside it is read; @AGENTS.md is expanded"}
+      }
+    },
+    "codex": {
+      "files": ["AGENTS.override.md", "AGENTS.md"],
+      "fallback_files": [],
+      "user_files": [".codex/AGENTS.override.md", ".codex/AGENTS.md"],
+      "ancestors": "git-root",
+      "below_cwd": "never",
+      "limits": {"chain_bytes": 32768},
+      "evidence": {
+        "source": "https://developers.openai.com/codex/guides/agents-md",
+        "probe": {"tool": "codex-cli 0.171.0", "date": "2026-12-03", "result": "confirmed: the walk stops at the nearest Git root; 32,768 bytes are shared by the whole chain, so a large root file truncates or drops the files below it; nothing below the start folder loads"}
+      }
+    },
+    "antigravity": {
+      "files": ["AGENTS.md", "GEMINI.md"],
+      "fallback_files": [],
+      "user_files": [".gemini/AGENTS.md", ".gemini/GEMINI.md"],
+      "ancestors": "git-root",
+      "below_cwd": "never",
+      "limits": {"file_bytes": 24000},
+      "evidence": {
+        "source": "https://antigravity.google/docs/rules/",
+        "probe": {"tool": "agy (Antigravity CLI)", "date": "2026-12-03", "result": "confirmed: the walk stops at the nearest Git root; a GEMINI.md symlinked to AGENTS.md is not loaded twice. Not measured: the 24,000-byte truncation, which is taken from the documentation"}
+      }
+    }
+  }
+}

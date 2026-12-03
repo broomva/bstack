@@ -1,5 +1,49 @@
 # Changelog
 
+## 0.58.0 — 2026-12-03
+
+### The primer fits every harness: one table row per primitive, and a budget check (BRO-4351)
+
+A primer is injected into every session, and each harness cuts what does not fit.
+`AGENTS.md.template` was 44,166 bytes and 540 lines. Measured with real sessions:
+Codex keeps 32,768 bytes for the whole chain of `AGENTS.md` files, so the template's
+last quarter never reached the model; Antigravity documents a cut at 24,000 bytes per
+file; Claude Code's documented target is under 200 lines. The same measurements showed
+that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
+its trigger list.
+
+- **`AGENTS.md.template` is the map** (116 lines, 13,367 bytes): the philosophy, one
+  table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
+  rules moved, unchanged, to `references/primer-rules.md`, with the composition loop,
+  the plugin-skill detail, federation and the self-improvement loop.
+- **`bstack primitive <Pn>`** prints one rule (also by number or short name;
+  `loop` and `precedence` print those sections), so the rule is one command away in
+  any harness.
+- **`CLAUDE.md.template` is `@AGENTS.md`** plus the Claude Code hooks table. One text
+  serves every harness, so the two files cannot drift.
+- **`references/primer-chain.md` and `primer-chain.json`** record which files each
+  harness loads and what it keeps. `scripts/primer_budget.py` replays those rules
+  over a checkout, and `scripts/primer-chain-probe.sh` re-measures them against the
+  installed CLIs (it starts real sessions; not part of CI).
+- **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
+  loads it (§2, §9); before, doctor checked the one-line stub and reported every row
+  missing. A primitives table row counts as the primitive's entry (§3) and
+  its Trigger column as the rule (§4). New §35 reports the budget per harness; it is
+  advice and never a gap.
+- **`bstack repair`** still backfills the philosophy section and the retrieval
+  paragraph into primers written by earlier versions.
+- `tests/primer-chain.test.sh` pins the resolver to the measured load sets, fails if
+  the shipped template outgrows a limit, and covers `bstack primitive` and doctor's
+  two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
+
+### Migration
+
+Existing primers are not rewritten: bootstrap never overwrites `AGENTS.md` or
+`CLAUDE.md`, and doctor accepts the earlier `### Pn` section form as before. Run
+`bstack doctor` and read §35 to see whether a harness is cutting your primer. To
+adopt the new shape, replace the `### Pn` sections with the template's table and
+make `CLAUDE.md` an import of `AGENTS.md`.
+
 ## 0.57.2 — 2026-12-03
 
 ### session-loops hook: the review's last minors (BRO-4321)

@@ -132,12 +132,13 @@ collect_metrics_if_needed() {
     fi
 }
 
-# Read primitive count from CLAUDE.md if available; else default 20.
+# Read primitive count from the primer if available; else default 20. A CLAUDE.md
+# that only imports AGENTS.md has no rows of its own, so AGENTS.md is read next.
 # Note: BSD/macOS grep -c exits 1 on zero matches, so a "|| echo 0" fallback
 # would double-print. Use "|| true" + trim whitespace + default to 0.
 primitive_count() {
     local claude n
-    for claude in "$WORKSPACE/CLAUDE.md" "$BSTACK_DIR/assets/templates/CLAUDE.md.template"; do
+    for claude in "$WORKSPACE/CLAUDE.md" "$WORKSPACE/AGENTS.md" "$BSTACK_DIR/assets/templates/AGENTS.md.template"; do
         [ -f "$claude" ] || continue
         n=$(grep -cE '^\| P[0-9]+ \|' "$claude" 2>/dev/null || true)
         n=$(printf '%s' "${n:-0}" | tr -d '[:space:]')

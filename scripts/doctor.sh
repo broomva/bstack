@@ -48,6 +48,11 @@
 #      .control/policy.yaml must have a `pattern`, `enforcement.spec`, or
 #      `measurement`. Advisory gates exempt. Catches gates declared
 #      "blocking" with no mechanism behind them (Gap 4.2.1).
+#  35. Primer budget (advisory) — what each harness loads for a session started
+#      at the workspace root, against that harness's size limit
+#      (references/primer-chain.md). A CLAUDE.md that imports AGENTS.md is read
+#      expanded in §2 and §9; a primitives table row counts as the entry in §3,
+#      and its Trigger column as the rule in §4.
 #
 # Usage:
 #   bash scripts/doctor.sh               # full report
@@ -175,6 +180,18 @@ done
 # ── 2. CLAUDE.md primitives table ───────────────────────────────────────────
 section "2. CLAUDE.md primitives table"
 CLAUDE="$WORKSPACE/CLAUDE.md"
+# A CLAUDE.md whose own line `@AGENTS.md` imports the primer is the form Claude
+# Code documents for a repo that keeps one text for every harness. Claude loads
+# the import expanded, so the checks on what CLAUDE.md says read that expansion.
+CLAUDE_IMPORTS_AGENTS=0
+if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ] && grep -qE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; then
+    CLAUDE_IMPORTS_AGENTS=1
+    CLAUDE="$(mktemp)"
+    CLAUDE_EXPANDED="$CLAUDE"
+    trap 'rm -f "$CLAUDE_EXPANDED"' EXIT
+    { cat "$WORKSPACE/AGENTS.md"; grep -vE '^@(\./)?AGENTS\.md[[:space:]]*$' "$WORKSPACE/CLAUDE.md"; } > "$CLAUDE"
+    [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
+fi
 if [ -f "$CLAUDE" ]; then
     EXPECTED_COUNT=20
     if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE"; then
@@ -229,6 +246,10 @@ if [ -f "$AGENTS" ]; then
         # Trailing word-boundary ensures P1 doesn't match P10/P11/P12.
         if grep -qE "^### $prefix(:| —)" "$AGENTS"; then
             ok "section $prefix present"
+        elif grep -qE "^\| $prefix \|" "$AGENTS"; then
+            # Map form: the primer carries one table row per primitive and the full
+            # rule lives in a reference (`bstack primitive $prefix`).
+            ok "row $prefix present (map form)"
         else
             gap "AGENTS.md missing '### $entry' section" \
                 "append the primitive section per CLAUDE.md primitives table"
@@ -255,6 +276,15 @@ if [ -f "$AGENTS" ]; then
             END { exit (found ? 0 : 1) }
         ' "$AGENTS"; then
             ok "$prim has reflexive trigger rule"
+        elif awk -F'|' -v p="$prim" '
+            # Map form: a table whose header names a Trigger column, and a row for
+            # this primitive with text in that column.
+            function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+            /^\| *# *\|/ { col = 0; for (i = 2; i < NF; i++) if (trim($i) == "Trigger") col = i }
+            col && trim($2) == p && trim($col) != "" { found = 1 }
+            END { exit (found ? 0 : 1) }
+        ' "$AGENTS"; then
+            ok "$prim has a trigger in the primitives table (map form)"
         else
             gap "$prim section in AGENTS.md missing 'Reflexive Trigger Rule' subsection" \
                 "add the binding-on-every-agent rule following P6/P9's pattern"
@@ -557,6 +587,7 @@ fi
 for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
     [ -f "$fp" ] || continue
+    if [ "$f" = "CLAUDE.md" ] && [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then fp="$CLAUDE"; fi
 
     # 9a. Naming rule present (the binding instruction in prose)
     if grep -qE "use the .*Name \(Pn\). form" "$fp" 2>/dev/null; then
@@ -2276,6 +2307,28 @@ if [ "$QUIET" = "0" ]; then
     esac
 fi
 
+# ── 35. Primer budget (advisory) ────────────────────────────────────────────
+# The primer is injected into every session, and each harness loads a different
+# set of files and cuts text past its own limit (references/primer-chain.md).
+# This reports what a session started at the workspace root receives. It is
+# advice in this release: never a gap, never fails --strict.
+section "35. Primer budget (advisory)"
+if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_budget.py" ]; then
+    _primer_out="$(python3 -I "$BSTACK_REPO/scripts/primer_budget.py" check --workspace "$WORKSPACE" --doctor 2>/dev/null || true)"
+    if [ -z "$_primer_out" ]; then
+        echo "  [info] primer budget: not checked (the check produced no output)"
+    fi
+    while IFS=$'\t' read -r _level _message; do
+        [ -n "$_level" ] || continue
+        if [ "$_level" = "ok" ]; then
+            ok "primer budget, $_message"
+        else
+            echo "  [info] primer budget ($_level), $_message"
+        fi
+    done <<< "$_primer_out"
+else
+    echo "  [info] primer budget: not checked (python3 or scripts/primer_budget.py is missing)"
+fi
 # ── summary ─────────────────────────────────────────────────────────────────
 echo ""
 TOTAL=$((PASSES + GAPS))

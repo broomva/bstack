@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# bstack-primitive — print one primitive's full operating rule.
+#
+# A workspace primer (AGENTS.md) carries one table row per primitive, because the
+# primer is injected into every session and each harness cuts text past its limit
+# (references/primer-chain.md). The full rule lives in references/primer-rules.md;
+# this command prints the part an agent needs when a trigger fires.
+#
+#   bstack primitive              list the twenty primitives
+#   bstack primitive P14          print the rule for Dep-Chain (P14)
+#   bstack primitive 14           same
+#   bstack primitive dep-chain    same, by short name (case-insensitive)
+#   bstack primitive loop         how the primitives compose
+#   bstack primitive precedence   the plugin-skill precedence rule
+#
+# Exit codes: 0 printed; 1 no such primitive; 2 the rules file is missing.
+set -euo pipefail
+
+BIN_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REFS="$(cd "$BIN_DIR/.." && pwd)/references"
+RULES="$REFS/primer-rules.md"
+REGISTRY="$REFS/primitives.yaml"
+
+if [ ! -r "$RULES" ]; then
+    echo "bstack primitive: $RULES is missing; reinstall bstack" >&2
+    exit 2
+fi
+
+# Print the lines from the first heading matching $1 up to the next heading that
+# matches $2 (exclusive). Exits 1 when the first heading is not found.
+print_section() {
+    awk -v start="$1" -v stop="$2" '
+        !on && $0 ~ start { on = 1; found = 1; print; next }
+        on && $0 ~ stop { on = 0 }
+        on { print }
+        END { exit (found ? 0 : 1) }
+    ' "$RULES"
+}
+
+arg="${1:-}"
+case "$arg" in
+    ""|list)
+        grep -E '^### P[0-9]+ — ' "$RULES" | sed 's/^### //'
+        exit 0 ;;
+    -h|--help|help)
+        sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+        exit 0 ;;
+    loop)
+        print_section '^## How the primitives compose$' '^## '
+        exit 0 ;;
+    precedence)
+        print_section '^## Plugin Skill Precedence$' '^## '
+        exit 0 ;;
+esac
+
+id=""
+if [[ $arg =~ ^[Pp]?([0-9]+)$ ]]; then
+    id="P${BASH_REMATCH[1]}"
+elif [ -r "$REGISTRY" ]; then
+    # Short name -> id, read from the registry's plain `- id:` / `short_name:` lines.
+    want="$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')"
+    current=""
+    while IFS= read -r line; do
+        case "$line" in
+            '  - id: '*) current="${line#'  - id: '}" ;;
+            '    short_name: '*)
+                name="$(printf '%s' "${line#'    short_name: '}" | tr '[:upper:]' '[:lower:]')"
+                if [ "$name" = "$want" ]; then id="$current"; break; fi ;;
+        esac
+    done < "$REGISTRY"
+fi
+
+if [ -z "$id" ] || ! print_section "^### $id — " '^(### P[0-9]+ — |## )'; then
+    echo "bstack primitive: no primitive '$arg'. Run 'bstack primitive' for the list." >&2
+    exit 1
+fi

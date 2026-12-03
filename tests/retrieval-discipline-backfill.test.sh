@@ -110,7 +110,8 @@ else
 fi
 
 # Content extracted verbatim (backticks / pipes / quotes intact).
-if grep -qF 'never as the step that decides' "$WS/AGENTS.md"; then
+if grep -qF 'over `research/entities/` used as the discovery step' "$WS/AGENTS.md" ||
+   grep -qF 'never as the step that decides' "$WS/AGENTS.md"; then
     assert_pass "paragraph content extracted verbatim (delimiters intact)"
 else
     assert_fail "paragraph content lost in extraction"
@@ -207,8 +208,8 @@ WS="$(mktemp -d)"; mkdir -p "$WS/.control"
 cp "$BSTACK_REPO/assets/templates/policy.yaml.template" "$WS/.control/policy.yaml" 2>/dev/null || true
 cp "$BSTACK_REPO/assets/templates/CLAUDE.md.template" "$WS/CLAUDE.md" 2>/dev/null || true
 
-# (a) WITHOUT the paragraph: strip it from the real template (para line → next ### , exclusive).
-awk '/^\*\*Retrieval discipline/{skip=1} skip && /^### /{skip=0} !skip' \
+# (a) WITHOUT the paragraph: strip it from the real template (para line → next heading, exclusive).
+awk '/^\*\*Retrieval discipline/{skip=1} skip && /^##+ /{skip=0} !skip' \
     "$TEMPLATE" > "$WS/AGENTS.md"
 DOC_WITHOUT="$(BROOMVA_WORKSPACE="$WS" bash "$DOCTOR_SH" 2>&1)"
 BROOMVA_WORKSPACE="$WS" bash "$DOCTOR_SH" --strict >/dev/null 2>&1; STRICT_WITHOUT=$?
