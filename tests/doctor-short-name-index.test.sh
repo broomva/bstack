@@ -33,7 +33,8 @@ check_index() {
     fi
   done
   if { [ "$label" = 'canonical index' ] && grep -Fq '  [gap]' <<< "$report"; } ||
-     { [ "$label" != 'canonical index' ] && grep -Fq '  [ok] AGENTS.md Short-name index' <<< "$report"; }; then
+     { [ "$label" != 'canonical index' ] && grep -Fq '  [ok] AGENTS.md Short-name index' <<< "$report"; } ||
+     grep -Fq '] CLAUDE.md Short-name index' <<< "$report"; then   # the importing CLAUDE.md has no index of its own to fault
     printf '  FAIL  %s (unexpected result)\n%s\n' "$label" "$report"
     fail=1
     return
@@ -42,7 +43,7 @@ check_index() {
 }
 
 check_index 'canonical index' "$index" \
-  '  [ok] CLAUDE.md Short-name index has 20 entries' \
+  '  [ok] CLAUDE.md takes the naming rule and Short-name index from AGENTS.md through its import' \
   '  [ok] AGENTS.md Short-name index has 20 entries'
 check_index 'duplicate replacing a missing entry' "${index/Cross-Review (P20)/Orchestrate (P19)}" \
   '  [gap] AGENTS.md Short-name index duplicates P19' \

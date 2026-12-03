@@ -63,8 +63,55 @@ expect "doctor says it read the import" '[info] CLAUDE.md imports AGENTS.md; che
 expect "the count header is found through the import" '[ok] primitive count header reads Twenty/20'
 expect "a table row counts as the primitive entry" '[ok] row P20 present (map form)'
 expect "the Trigger column counts as the rule" '[ok] P20 has a trigger in the primitives table (map form)'
-expect "the index is found through the import" '[ok] CLAUDE.md Short-name index has 20 entries'
+expect "the index is checked once, in the file that holds it" '[ok] CLAUDE.md takes the naming rule and Short-name index from AGENTS.md through its import'
+expect "AGENTS.md's own index is checked" '[ok] AGENTS.md Short-name index has 20 entries'
 refuse "no primitive row, section or trigger is reported missing" "row missing in primitives table|AGENTS\.md missing '### P|missing 'Reflexive Trigger Rule'"
+
+# An index error in AGENTS.md is reported against AGENTS.md, once.
+cp "$BROOMVA_WORKSPACE/AGENTS.md" "$TMP/agents.keep"
+sed 's/Dep-Chain (P14) · //' "$TMP/agents.keep" > "$BROOMVA_WORKSPACE/AGENTS.md"
+cmp -s "$TMP/agents.keep" "$BROOMVA_WORKSPACE/AGENTS.md" && miss "the mutation removed an index entry"
+out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+expect "a missing index entry is reported against AGENTS.md" '[gap] AGENTS.md Short-name index is missing P14'
+refuse "and not against CLAUDE.md, which has no index line" 'CLAUDE\.md Short-name index is missing'
+cp "$TMP/agents.keep" "$BROOMVA_WORKSPACE/AGENTS.md"
+
+# An import that cannot be read is reported as that, not as twenty missing rows.
+printf '@AGENTS.md\n@local-rules.md\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+printf 'local rules\n' > "$BROOMVA_WORKSPACE/local-rules.md"
+chmod 000 "$BROOMVA_WORKSPACE/local-rules.md"
+if [ -r "$BROOMVA_WORKSPACE/local-rules.md" ]; then
+    pass "unreadable import: skipped, this user can read any file"
+else
+    out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
+    expect "an unreadable import is named" '[gap] CLAUDE.md could not be read with its imports (primer_import: cannot read'
+    expect "the unreadable file is the one named" 'local-rules.md'
+    refuse "and no row or header is reported missing because of it" "row missing in primitives table|primitive count header off|CLAUDE\.md missing"
+fi
+chmod 644 "$BROOMVA_WORKSPACE/local-rules.md"
+rm -f "$BROOMVA_WORKSPACE/local-rules.md"
+
+# Without python3 doctor cannot tell an import from a mention of one. It says so
+# and checks nothing in CLAUDE.md, whichever of the two the file holds.
+without_python() {
+    # shellcheck disable=SC2317  # called by the child shell, through the exported function
+    command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "python3" ]; then return 1; fi; builtin command "$@"; }
+    export -f command
+    bash "$ROOT/scripts/doctor.sh" 2>&1 || true
+}
+unchecked='[skip] python3 is needed to tell whether CLAUDE.md imports AGENTS.md; the primitives table in CLAUDE.md was not checked'
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(without_python)"
+expect "no python3, a real import: reported as not checked" "$unchecked"
+refuse "no python3, a real import: nothing certified or reported missing" "CLAUDE\.md imports AGENTS\.md; checking|\[ok\] P20 row present|row missing in primitives table|CLAUDE\.md Short-name index|CLAUDE\.md missing|CLAUDE\.md restates"
+printf '# demo\n\n```\n@AGENTS.md\n```\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(without_python)"
+expect "no python3, a fenced example: reported as not checked" "$unchecked"
+refuse "no python3, a fenced example: not certified as an import" "CLAUDE\.md imports AGENTS\.md; checking|\[ok\] P20 row present"
+printf '# demo\n\nSee the primer.\n' > "$BROOMVA_WORKSPACE/CLAUDE.md"
+out="$(without_python)"
+expect "no python3, no mention of an import: checked as written" '[gap] P20 row missing in primitives table'
+sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
 
 # A table without a Trigger column must not satisfy the trigger check.
 sed -E 's/^\| # \| Primitive \| Purpose \| Invariant \| Trigger \|$/| # | Primitive | Purpose | Invariant | When |/' \

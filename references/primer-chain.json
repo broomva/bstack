@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "verified": "2026-12-03",
-  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it; scripts/primer-chain-probe.sh re-measures `harnesses` against the installed CLIs.",
+  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it. Nothing reads `harnesses`: it is kept by hand, and scripts/primer-chain-probe.sh says when a statement under `confirmed_by_the_probe` no longer holds.",
   "limits": {
     "codex_chain_bytes": 32768,
     "antigravity_file_bytes": 24000,
@@ -24,7 +24,9 @@
         "a nested CLAUDE.md loaded once the agent read a file beside it"
       ],
       "from_documentation": [
-        "the target is under 200 lines per file; nothing is cut",
+        "the target is under 200 lines per file",
+        "a file loaded at session start is kept whole, and one over 4 MiB is skipped",
+        "a nested CLAUDE.md or rules file loaded on demand is cut at 40,000 characters on a 200K context window, with a note telling the agent to read the rest",
         "imports nest four hops deep",
         "~/.claude/CLAUDE.md is the user's file and does not suppress the fallback",
         ".claude/rules/*.md loads at start unless it has `paths:` frontmatter"

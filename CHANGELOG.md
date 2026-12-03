@@ -34,11 +34,14 @@ its trigger list.
   it could not say truthfully what each harness loads in total. A test holds bstack's
   own template to the recorded limits.
 - **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
-  loads it (§2, §9); before, doctor checked the one-line stub and reported every row
-  missing. Through an import, an `AGENTS.md` in the earlier section form satisfies §2
-  as well, so a repaired or half-migrated workspace reports no false gaps. A
-  primitives table row counts as the primitive's entry (§3) and its Trigger column as
-  the rule (§4).
+  loads it (§2); before, doctor checked the one-line stub and reported every row
+  missing. The naming rule and index are then checked once, in `AGENTS.md` (§9).
+  Through an import, an `AGENTS.md` in the earlier section form satisfies §2
+  as well, so a repaired or half-migrated workspace reports no false gaps. An import
+  that cannot be read is reported as one gap that names the file, and without
+  `python3` doctor says it cannot tell whether `CLAUDE.md` imports `AGENTS.md` and
+  checks nothing in it. A primitives table row counts as the primitive's entry (§3)
+  and its Trigger column as the rule (§4).
 - **`bstack repair`** still backfills the philosophy section and the retrieval
   paragraph into primers written by earlier versions.
 - `tests/primer-chain.test.sh` fails if the shipped template outgrows a limit, and

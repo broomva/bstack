@@ -47,9 +47,9 @@ class Tree(unittest.TestCase):
 
 
 class Imports(Tree):
-    """Claude Code's `@path` imports. Each case below was put to a real session
+    """Claude Code's `@path` imports. Three of these cases were put to a real session
     (scripts/primer-chain-probe.sh): on its own line, inside a sentence, inside a
-    code span."""
+    code span. The rest follow Claude Code's documentation."""
 
     def claude(self) -> dict:
         text, imported = primer_import.expand(self.root / "r/CLAUDE.md")
@@ -104,6 +104,23 @@ class Imports(Tree):
         self.write("r/CLAUDE.md", text)
         self.assertNotIn("imports", self.claude())
 
+    def test_an_at_sign_right_after_a_code_span_is_not_after_whitespace(self) -> None:
+        self.write("r/AGENTS.md", "shared\n")
+        path = self.write("r/CLAUDE.md", "Run `x`@AGENTS.md here, and `y` @AGENTS.md there.\n")
+        text, imported = primer_import.expand(path)
+        self.assertEqual(text, "Run `x`@AGENTS.md here, and `y` shared\n there.\n")
+        self.assertEqual(len(imported), 1)
+
+    def test_backticks_with_a_backtick_in_their_info_string_open_no_fence(self) -> None:
+        self.write("r/AGENTS.md", "shared\n")
+        path = self.write("r/CLAUDE.md", "``` `x`\n@AGENTS.md\n")
+        self.assertEqual(primer_import.expand(path)[0], "``` `x`\nshared\n\n")
+
+    def test_a_mention_too_long_to_be_a_path_is_left_alone(self) -> None:
+        text = "@" + "a" * 5000 + "\n"
+        path = self.write("r/CLAUDE.md", text)
+        self.assertEqual(primer_import.expand(path), (text, []))
+
     def test_text_after_a_closed_fence_is_read_again(self) -> None:
         self.write("r/rules.md", filler(1000))
         self.write("r/CLAUDE.md", "```\ncode\n```\nSee @rules.md here.\n")
@@ -154,6 +171,28 @@ class Command(Tree):
         self.assertIn("CLAUDE.md", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
+    def test_an_import_that_cannot_be_read_exits_2_and_is_named(self) -> None:
+        """Absent and unreadable are different answers: a file or a folder the user
+        cannot read must not pass for an import that names nothing."""
+        self.write("r/AGENTS.md", "shared\n")
+        path = self.write("r/CLAUDE.md", "@AGENTS.md\n@private/rules.md\n@local.md\n")
+        rules = self.write("r/private/rules.md", "private rules\n")
+        local = self.write("r/local.md", "local rules\n")
+        done = self.run_script(str(path), "--require-import", "AGENTS.md")
+        self.assertEqual((done.returncode, done.stdout), (0, "shared\n\nprivate rules\n\nlocal rules\n\n"), done)
+        for locked, mode, named in ((rules.parent, 0o755, "private"), (local, 0o644, "local.md")):
+            with self.subTest(locked=named):
+                locked.chmod(0)
+                self.addCleanup(locked.chmod, mode)
+                if os.access(local if locked is local else rules, os.R_OK):
+                    self.skipTest("running as a user who can read any file")
+                result = self.run_script(str(path), "--require-import", "AGENTS.md")
+                locked.chmod(mode)
+                self.assertEqual(result.returncode, 2, result)
+                self.assertIn(named, result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_bytes_survive_unchanged(self) -> None:
         (self.root / "r").mkdir()
         raw = b"a\r\nb\xff\r\n"
@@ -179,8 +218,7 @@ class TheShippedTemplateFits(Tree):
 
     def test_agents_md_is_under_every_byte_limit_and_the_line_target(self) -> None:
         raw = self.rendered("AGENTS.md").read_bytes()
-        self.assertLess(len(raw), LIMITS["antigravity_file_bytes"])
-        self.assertLess(len(raw), LIMITS["codex_chain_bytes"])
+        self.assertLess(len(raw), min(LIMITS["antigravity_file_bytes"], LIMITS["codex_chain_bytes"]))
         self.assertLess(len(raw.decode("utf-8").splitlines()), LIMITS["claude_code_target_lines"])
 
     def test_claude_md_with_its_import_is_under_the_line_target(self) -> None:

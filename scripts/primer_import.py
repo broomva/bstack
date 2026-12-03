@@ -11,15 +11,19 @@ line or after whitespace; not inside a code span or a fenced block; not a
 quoted path; four hops deep.
 
 Exit 3 with --require-import when FILE does not import NAME from its own
-folder. Exit 2 when a file cannot be read.
+folder. Exit 2 when FILE, or a file it imports, cannot be read; a path that
+cannot be examined (no permission on a folder above it) counts as unreadable,
+not as a path that names nothing.
 
 Standard library only; run with `python3 -I`.
 """
 from __future__ import annotations
 
 import argparse
+import errno
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -38,6 +42,20 @@ def read(path: Path) -> str:
     return path.read_bytes().decode("utf-8", "surrogateescape")
 
 
+def is_file(path: Path) -> bool:
+    """Whether `path` is an existing file. A path that cannot be examined raises
+    OSError, so the caller reports it instead of taking it for a path that names
+    nothing (`Path.is_file()` answers False for both)."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except ValueError:  # a NUL in the text is no path
+        return False
+    except OSError as exc:
+        if exc.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG):
+            return False
+        raise
+
+
 def import_target(raw: str, base: Path) -> tuple[Path, str] | None:
     """(the existing file an import path names, the punctuation that followed it), or None.
 
@@ -49,7 +67,7 @@ def import_target(raw: str, base: Path) -> tuple[Path, str] | None:
             continue
         path = Path(os.path.expanduser(candidate.replace("\\ ", " ")))
         path = path if path.is_absolute() else base / path
-        if path.is_file():
+        if is_file(path):
             return path, raw[len(candidate):]
     return None
 
@@ -75,45 +93,39 @@ def fence_states(lines: list[str]) -> list[bool]:
     return states
 
 
-def prose(text: str) -> list[tuple[str, bool]]:
-    """`text` cut into pieces, each marked True when it is prose: outside every
-    fenced block and code span. Joined in order, the pieces are `text`."""
-    pieces = []
-    lines = text.splitlines(keepends=True)
-    for line, fenced in zip(lines, fence_states(lines)):
-        if fenced:
-            pieces.append((line, False))
-            continue
-        at = 0
-        for span in CODE_SPAN.finditer(line):
-            pieces += [(line[at:span.start()], True), (span.group(0), False)]
-            at = span.end()
-        pieces.append((line[at:], True))
-    return pieces
-
-
 def expand(path: Path, depth: int = IMPORT_DEPTH, seen: frozenset = frozenset()) -> tuple[str, list[Path]]:
     """Text of `path` as Claude Code loads it: each `@path` in prose replaced by that
     file's text, `depth` hops deep. Returns the text and the files that were inlined.
 
-    A cycle, a missing target or the depth limit leaves the reference as written.
+    Prose is what lies outside every fenced block and code span. A cycle, a missing
+    target or the depth limit leaves the reference as written.
     """
     text = read(path)
     if depth <= 0:
         return text, []
     seen = seen | {path.resolve()}
     imported: list[Path] = []
+    out = []
+    lines = text.splitlines(keepends=True)
+    for line, fenced in zip(lines, fence_states(lines)):
+        if fenced:
+            out.append(line)
+            continue
+        spans = [span.span() for span in CODE_SPAN.finditer(line)]
 
-    def inline(match: re.Match) -> str:
-        found = import_target(match.group(1), path.parent)
-        if found is None or found[0].resolve() in seen:
-            return match.group(0)
-        target, trailing = found
-        body, nested = expand(target, depth - 1, seen)
-        imported.extend([target, *nested])
-        return body + trailing
+        def inline(match: re.Match) -> str:
+            if any(start <= match.start() < end for start, end in spans):
+                return match.group(0)
+            found = import_target(match.group(1), path.parent)
+            if found is None or found[0].resolve() in seen:
+                return match.group(0)
+            target, trailing = found
+            body, nested = expand(target, depth - 1, seen)
+            imported.extend([target, *nested])
+            return body + trailing
 
-    return "".join(AT_PATH.sub(inline, piece) if is_prose else piece for piece, is_prose in prose(text)), imported
+        out.append(AT_PATH.sub(inline, line))
+    return "".join(out), imported
 
 
 def main(argv: list[str] | None = None) -> int:

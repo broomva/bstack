@@ -11,7 +11,9 @@
 #
 # What it checks:
 #   1. CLAUDE.md primitives table has all P1-P20 rows + correct count
-#   2. AGENTS.md has each primitive section (### P1: through ### P20:)
+#      (read through its `@AGENTS.md` import when it has one)
+#   2. AGENTS.md has an entry per primitive: a table row, or a section
+#      (### P1: through ### P20:) as earlier templates wrote it
 #   3. AGENTS.md has the binding reflexive trigger rules for primitives
 #      that require them (P6, P9, P10, P11, P12, P13, P14, P15, P16, P17,
 #      P18, P19, P20 — primitives where the agent's reasoning enforces
@@ -181,27 +183,38 @@ CLAUDE="$WORKSPACE/CLAUDE.md"
 # A CLAUDE.md whose own line `@AGENTS.md` imports the primer is the form Claude
 # Code documents for a repo that keeps one text for every harness. Claude loads
 # the import expanded, so the checks on what CLAUDE.md says read that expansion.
+# Three outcomes are kept apart: it imports AGENTS.md (read the expansion), it
+# does not (read it as written), or that cannot be told (say so, check nothing).
 CLAUDE_IMPORTS_AGENTS=0
+CLAUDE_UNCHECKED=""   # why what CLAUDE.md says cannot be checked, when it cannot
 if [ -f "$CLAUDE" ] && [ -f "$WORKSPACE/AGENTS.md" ]; then
     CLAUDE_EXPANDED="$(mktemp)"
-    trap 'rm -f "$CLAUDE_EXPANDED"' EXIT
-    # primer_import.py expands imports the way Claude Code does (in prose, not in
-    # code spans or fences). Without python3, only an import on its own line is seen.
+    CLAUDE_IMPORT_ERR="$(mktemp)"
+    trap 'rm -f "$CLAUDE_EXPANDED" "$CLAUDE_IMPORT_ERR"' EXIT
+    # primer_import.py is the one reader of imports: it expands them the way Claude
+    # Code does (in prose, not in code spans or fences).
     if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_import.py" ]; then
-        if python3 -I "$BSTACK_REPO/scripts/primer_import.py" "$CLAUDE" --require-import AGENTS.md \
-                > "$CLAUDE_EXPANDED" 2>/dev/null; then
-            CLAUDE_IMPORTS_AGENTS=1
-        fi
-    elif grep -qE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; then
-        { cat "$WORKSPACE/AGENTS.md"; grep -vE '^@(\./)?AGENTS\.md[[:space:]]*$' "$CLAUDE"; } > "$CLAUDE_EXPANDED"
-        CLAUDE_IMPORTS_AGENTS=1
+        _import_rc=0
+        python3 -I "$BSTACK_REPO/scripts/primer_import.py" "$CLAUDE" --require-import AGENTS.md \
+            > "$CLAUDE_EXPANDED" 2> "$CLAUDE_IMPORT_ERR" || _import_rc=$?
+        case "$_import_rc" in
+            0) CLAUDE_IMPORTS_AGENTS=1 ;;
+            3) ;;   # no import of AGENTS.md: CLAUDE.md is checked as written
+            *) CLAUDE_UNCHECKED="$(head -n 1 "$CLAUDE_IMPORT_ERR")"
+               CLAUDE_UNCHECKED="${CLAUDE_UNCHECKED:-primer_import.py exited $_import_rc}"
+               gap "CLAUDE.md could not be read with its imports ($CLAUDE_UNCHECKED)" \
+                   "make that file readable, then run doctor again; the primitives table in CLAUDE.md was not checked" ;;
+        esac
+    elif grep -qE '(^|[[:space:]])@[^[:space:]]*AGENTS\.md' "$CLAUDE"; then
+        CLAUDE_UNCHECKED="python3 is needed to tell whether CLAUDE.md imports AGENTS.md"
+        echo "  [skip] $CLAUDE_UNCHECKED; the primitives table in CLAUDE.md was not checked"
     fi
     if [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then
         CLAUDE="$CLAUDE_EXPANDED"
         [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
     fi
 fi
-if [ -f "$CLAUDE" ]; then
+if [ -f "$CLAUDE" ] && [ -z "$CLAUDE_UNCHECKED" ]; then
     EXPECTED_COUNT=20
     # Through an import, the sentence may sit mid-line, as it does in an
     # AGENTS.md written by an earlier template.
@@ -268,7 +281,7 @@ if [ -f "$AGENTS" ]; then
             ok "row $prefix present (map form)"
         else
             gap "AGENTS.md missing '### $entry' section" \
-                "append the primitive section per CLAUDE.md primitives table"
+                "add the primitive's table row (or its section, in a primer written by an earlier template); \`bstack primitive $prefix\` prints the rule"
         fi
     done
 fi
@@ -604,7 +617,18 @@ fi
 for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
     [ -f "$fp" ] || continue
-    if [ "$f" = "CLAUDE.md" ] && [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then fp="$CLAUDE"; fi
+    if [ "$f" = "CLAUDE.md" ]; then
+        # Through the import, CLAUDE.md's naming rule and index are AGENTS.md's:
+        # they are checked once, below, against the file that holds them.
+        if [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then
+            ok "CLAUDE.md takes the naming rule and Short-name index from AGENTS.md through its import"
+            continue
+        fi
+        if [ -n "$CLAUDE_UNCHECKED" ]; then
+            echo "  [skip] CLAUDE.md naming rule and index not checked ($CLAUDE_UNCHECKED)"
+            continue
+        fi
+    fi
 
     # 9a. Naming rule present (the binding instruction in prose)
     if grep -qE "use the .*Name \(Pn\). form" "$fp" 2>/dev/null; then
