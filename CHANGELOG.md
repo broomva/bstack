@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.57.1 — 2026-12-03
+
+### session-loops hook: config and roots-file edges fail closed (BRO-4321)
+
+Findings from the 0.57.0 review (P20 round 4) and the first review of this change,
+each with a test that fails when the fix is reverted:
+
+- `workspace:` in `~/.bstack/config.yaml` is read as YAML reads it: surrounding quotes
+  are dropped, a `#` after whitespace starts a comment, and spaces inside the path
+  are kept (`bstack-config set` writes the value verbatim). An empty or comment-only
+  value is unset. An unterminated quote, or text after the closing quote that is not
+  a comment, fails closed.
+- A configured workspace (env var or `config.yaml`) that does not exist fails closed.
+  It is a misconfiguration, and its roots may apply. Only the unconfigured default,
+  `~/broomva`, may be absent and mean "no workspace".
+- In `private-scope-roots.txt` a whole-line `#` is a comment. A line containing
+  whitespace followed by `#` fails closed, uncached: it could be a comment after a
+  root or a path containing ` #`, and either guess can make a private checkout
+  public.
+- A root that is the home directory fails closed, uncached.
+- A `config.yaml` that is a dangling symlink (its target unmounted or moved) fails
+  closed instead of reading as absent.
+- New tests also cover two `workspace:` lines (the last wins), single quotes, a
+  comment after a closing quote, a tab before `#`, a symlinked roots file (refused by
+  the path reader: fail closed) and a cached `"private": 0`. Each fail-closed case
+  has a companion whose correct answer is public, so a misread cannot hide behind
+  failing closed.
+- `config.yaml` forms that `bstack-config` never writes (a value on the next line,
+  quoted keys, flow mappings, YAML escapes inside quotes) are not parsed; they are
+  tracked separately.
+- `tests/no-private-names.test.sh` reads files with `errors="replace"`, so a file that
+  is not valid UTF-8 is still scanned. Its self-test plants one.
+- `tests/session-loops-hook.test.sh`: 123 checks.
+
 ## 0.57.0 — 2026-12-02
 
 ### The plugin writes nothing on a machine outside the Broomva workspace (BRO-4316)

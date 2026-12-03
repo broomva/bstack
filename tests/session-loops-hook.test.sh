@@ -274,6 +274,101 @@ printf '{"crons": {}, "sri": ["not", "a", "dict"]}' > "$H/cache/session-loops/53
 stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
 check "a malformed cached sri entry: the event is still written, scope sri" [ "$(scope_head "$H")" = "$PRIV" ]
 
+# ── 5c. BRO-4321: config and roots-line edges from the P20 round-4 review ─────
+# config.yaml is read as `bstack-config get` reads it: the last workspace: line wins.
+mkdir -p "$T/ws-noroots" "$T/state-two" && printf 'workspace: %s\nworkspace: ~/wsc\n' "$T/ws-noroots" > "$T/state-two/config.yaml"
+H="$T/h5c-two"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-two"
+check "two workspace: lines in config.yaml: the last one wins" [ "$(scope_head "$H")" = "$PRIV" ]
+# A configured workspace that does not exist is a misconfiguration: fail closed, never fall back.
+mkdir -p "$T/state-gone" && printf 'workspace: %s\n' "$T/no-such-ws" > "$T/state-gone/config.yaml"
+mkdir -p "$T/home3/client/checkouts/w1" && roots "$T/home3/broomva" '~/client/checkouts\n'
+H="$T/h5c-gone"; stop_in "$H" "$T/home3/client/checkouts/w1" HOME="$T/home3" BSTACK_STATE_DIR="$T/state-gone"
+check "a configured workspace that is gone fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/home3/elsewhere"
+H="$T/h5c-gone-open"; stop_in "$H" "$T/home3/elsewhere" HOME="$T/home3" BSTACK_STATE_DIR="$T/state-gone"
+check "and ~/broomva is not consulted instead (an ordinary checkout is not public by fallback)" [ "$(scope_head "$H")" = "$PRIV" ]
+# Roots lines: a comment after a root fails closed; a root that is the home directory is refused.
+roots "$T/wsinline" '~/client/checkouts   # added for the client\n'
+H="$T/h5c-inline"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/wsinline"
+check "a comment after a root (comment or path?) fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+roots "$T/wshome" '~\n'
+H="$T/h5c-homeroot"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wshome"
+check "a root that is the home directory: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+check "and that answer is not cached" sh -c "! grep -q '\"private\"' '$H/cache/session-loops/'*.json"
+# The path reader refuses a symlinked roots file; that refusal fails closed.
+mkdir -p "$T/wslink/.broomva" && printf '~/client/checkouts\n' > "$T/real-roots.txt" && ln -s "$T/real-roots.txt" "$T/wslink/.broomva/private-scope-roots.txt"
+H="$T/h5c-link"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wslink"
+check "a symlinked roots file is refused by the path reader: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# A cached answer whose 'private' is not a boolean (0) is recomputed, not read as public.
+H="$T/h5c-zero"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+python3 -I -c 'import json,sys,glob
+p = glob.glob(sys.argv[1] + "/cache/session-loops/*.json")[0]; c = json.load(open(p)); c["sri"]["private"] = 0; json.dump(c, open(p, "w"))' "$H"
+hook "$H" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"" \
+    'session_crons=[{"id":"n4","schedule":"* * * * *","recurring":true,"prompt":"fourth prompt"}]')" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "a cached 'private': 0 is recomputed, not read as public" sh -c "! grep -q 'fourth prompt' '$(stream "$H")'"
+
+# ── 5d. BRO-4321 review of bstack#168: config values and roots lines, fail closed ──
+# Quotes are dropped, as YAML reads them: an ordinary checkout stays public.
+mkdir -p "$T/state-q" && printf 'workspace: "~/wsc"\n' > "$T/state-q/config.yaml"
+H="$T/h5d-q-open"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-q"
+check "a quoted workspace: value is read without its quotes (public stays public)" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5d-q-priv"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-q"
+check "and its roots apply" [ "$(scope_head "$H")" = "$PRIV" ]
+# A path with spaces, written by bstack-config set itself, is read whole.
+mkdir -p "$T/my ws" && roots "$T/my ws" '~/client/checkouts\n' && mkdir -p "$T/state-sp"
+BSTACK_STATE_DIR="$T/state-sp" "$REPO/bin/bstack-config" set workspace "$T/my ws" >/dev/null 2>&1
+H="$T/h5d-space"; stop_in "$H" "$T/home/client/checkouts/w1" BSTACK_STATE_DIR="$T/state-sp"
+check "a workspace path with spaces (bstack-config set) is read whole" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/my ws/other"
+H="$T/h5d-space-open"; stop_in "$H" "$T/my ws/other" BSTACK_STATE_DIR="$T/state-sp"
+check "and a checkout outside its roots stays public (the whole path resolved)" [ "$(scope_head "$H")" = "$OPEN" ]
+# An empty or comment-only value is unset: the ~/broomva default applies.
+for v in '' '# comment'; do
+    d="$T/state-unset-$(printf '%s' "$v" | tr -dc a-z)x"; mkdir -p "$d"
+    printf 'workspace: %s\nworkspace: %s\n' "$T/no-such-ws" "$v" > "$d/config.yaml"
+    H="$T/h5d-unset-$(basename "$d")"; stop_in "$H" "$T/home3/client/checkouts/w1" HOME="$T/home3" BSTACK_STATE_DIR="$d"
+    check "workspace: '$v' after a value is unset: the ~/broomva default applies" [ "$(scope_head "$H")" = "$PRIV" ]
+    mkdir -p "$T/home3/elsewhere"
+    H="$T/h5d-unset-open-$(basename "$d")"; stop_in "$H" "$T/home3/elsewhere" HOME="$T/home3" BSTACK_STATE_DIR="$d"
+    check "workspace: '$v': an ordinary checkout stays public" [ "$(scope_head "$H")" = "$OPEN" ]
+done
+# A malformed value fails closed.
+mkdir -p "$T/state-uq" && printf 'workspace: "~/wsc\n' > "$T/state-uq/config.yaml"
+H="$T/h5d-uq"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-uq"
+check "an unterminated quote in workspace: fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# Read as if quoted to the end, the value would name a real workspace without roots (public).
+mkdir -p "$T/ws-open" "$T/state-uq2" && printf 'workspace: "%s/ws-openx\n' "$T" > "$T/state-uq2/config.yaml"
+H="$T/h5d-uq2"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-uq2"
+check "an unterminated quote is never guessed at (minus one char)" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-uq3" && printf 'workspace: "%s/ws-open\n' "$T" > "$T/state-uq3/config.yaml"
+H="$T/h5d-uq3"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-uq3"
+check "an unterminated quote is never read to the end of the line" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-after" && printf 'workspace: "%s/ws-open" extra\n' "$T" > "$T/state-after/config.yaml"
+H="$T/h5d-after"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-after"
+check "text after the closing quote that is not a comment fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-qc" && printf 'workspace: "%s/ws-open"   # main\n' "$T" > "$T/state-qc/config.yaml"
+H="$T/h5d-qc"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-qc"
+check "a comment after the closing quote is allowed (the quoted workspace applies)" [ "$(scope_head "$H")" = "$OPEN" ]
+mkdir -p "$T/state-sq" && printf "workspace: '%s/ws-open'\n" "$T" > "$T/state-sq/config.yaml"
+H="$T/h5d-sq"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-sq"
+check "single quotes are dropped too" [ "$(scope_head "$H")" = "$OPEN" ]
+mkdir -p "$T/home/client/tabbed/w1" && roots "$T/wstab" '~/client/tabbed\t# note\n'
+H="$T/h5d-tab"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE="$T/wstab"
+check "a tab before # on a roots line fails closed too" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-dangle" && ln -s "$T/no-such-target.yaml" "$T/state-dangle/config.yaml"
+mkdir -p "$T/home4/elsewhere"
+H="$T/h5d-dangle"; stop_in "$H" "$T/home4/elsewhere" HOME="$T/home4" BSTACK_STATE_DIR="$T/state-dangle"
+check "a dangling config.yaml symlink fails closed (not read as absent)" [ "$(scope_head "$H")" = "$PRIV" ]
+# A roots line with " #" in it is ambiguous (comment, or part of a path): fail closed, uncached.
+mkdir -p "$T/home/client #1/checkouts/w1" && roots "$T/wshash" '~/client #1/checkouts\n'
+H="$T/h5d-hash"; stop_in "$H" "$T/home/client #1/checkouts/w1" BROOMVA_WORKSPACE="$T/wshash"
+check "a roots line containing ' #' fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+check "and that answer is not cached" sh -c "! grep -q '\"private\"' '$H/cache/session-loops/'*.json"
+# A workspace named by an env var that is gone fails closed too.
+H="$T/h5d-envgone"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE="$T/no-such-env-ws"
+check "BROOMVA_WORKSPACE naming a missing directory fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+
 # ── 6. never blocks, never writes on a bad input ─────────────────────────────
 H6="$T/h6"
 check "malformed JSON exits 0" [ "$(hook "$H6" 'not json')" = 0 ]

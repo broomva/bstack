@@ -160,7 +160,8 @@ def workspace():
         return UNKNOWN
     try:
         if any(os.environ.get(k) for k in bp.WORKSPACE_ENV):
-            return str(bp.workspace_root())
+            root = str(bp.workspace_root())
+            return root if os.path.isdir(root) else UNKNOWN  # configured but gone: fail closed
         configured = configured_workspace(bp)
         if configured is UNKNOWN:
             return UNKNOWN
@@ -168,7 +169,9 @@ def workspace():
             root = expand(bp, configured)
             if root is UNKNOWN or bp._is_home(bp.Path(root)):
                 return UNKNOWN
-            return root
+            # A configured workspace that is gone is a misconfiguration, not "no
+            # workspace": its roots may apply, so fail closed (BRO-4321 review).
+            return root if os.path.isdir(root) else UNKNOWN
         root = bp.workspace_root()
     except ValueError:
         return UNKNOWN
@@ -188,7 +191,9 @@ def read_input(path):
     try:
         st = os.stat(path)
     except FileNotFoundError:
-        return None
+        # Absent, unless a dangling symlink is there: a link to an unmounted or
+        # moved target is an input that cannot be read, not a missing one.
+        return UNKNOWN if os.path.lexists(path) else None
     except (OSError, ValueError):
         return UNKNOWN
     try:
@@ -221,10 +226,15 @@ def expand(bp, value, base=None):
 
 
 def configured_workspace(bp):
-    """The last `workspace:` value in ~/.bstack/config.yaml (bstack-config's rule).
+    """The last `workspace:` value in ~/.bstack/config.yaml, read as YAML reads it.
 
-    None when there is no config file; UNKNOWN when one may exist but cannot be
-    read (a relative BSTACK_STATE_DIR, an unreadable or undecodable file).
+    The value is the rest of the line: surrounding quotes are dropped, a `#` that
+    follows whitespace starts a comment, and spaces inside the path are kept
+    (bstack-config set writes the value verbatim, spaces included). An empty value
+    is unset. None when there is no config file or no value; UNKNOWN when the file
+    may exist but cannot be read (a relative BSTACK_STATE_DIR, an unreadable or
+    undecodable file) or the line is malformed (an unterminated quote, or text after
+    the closing quote that is not a comment).
     """
     state = expand(bp, os.environ.get("BSTACK_STATE_DIR") or "~/.bstack")
     if state is UNKNOWN:
@@ -234,11 +244,20 @@ def configured_workspace(bp):
         return read
     lines = read[0]
     found = None
-    for line in lines:
-        if line.startswith("workspace:"):
-            value = line[len("workspace:"):]
-            value = re.sub(r"\s+#.*$", "", value).strip().strip("'\"")
-            found = value or None
+    for line in lines:  # the last workspace: line wins, as for bstack-config get
+        if not line.startswith("workspace:"):
+            continue
+        value = line[len("workspace:"):].strip()
+        if value[:1] in ("'", '"'):
+            end = value.find(value[0], 1)
+            rest = value[end + 1:].strip() if end > 0 else None
+            if rest is None or (rest and not rest.startswith("#")):
+                found = UNKNOWN
+                continue
+            value = value[1:end]
+        else:
+            value = "" if value.startswith("#") else re.sub(r"\s+#.*$", "", value).strip()
+        found = value or None
     return found
 
 
@@ -302,8 +321,12 @@ def scope_roots(ws):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
+        if re.search(r"\s#", line):
+            # A comment after a root, or a path that contains " #"? Either reading
+            # can make a private checkout public, so neither is guessed.
+            return UNKNOWN, None
         root = expand(bp, line, base=ws)
-        if root is UNKNOWN:
+        if root is UNKNOWN or bp._is_home(bp.Path(root)):
             return UNKNOWN, None
         roots.append(root)
     return roots, token

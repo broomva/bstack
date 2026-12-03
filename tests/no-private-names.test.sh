@@ -55,8 +55,8 @@ for rel in files:
     if private(rel):
         print(f"{rel}:0")
     try:
-        text = open(f"{root}/{rel}", encoding="utf-8").read()
-    except (OSError, UnicodeDecodeError):
+        text = open(f"{root}/{rel}", encoding="utf-8", errors="replace").read()
+    except OSError:
         continue
     for n, line in enumerate(text.splitlines(), 1):
         if private(line):
@@ -71,20 +71,21 @@ else fail "private names found:"; echo "$hits" | sed 's/^/      /'; fi
 
 # The check must be able to fail, on each rule separately, with synthetic tokens:
 # a name inside a camelCase identifier, a ticket key with '_' and a prefix glued on,
-# and a name in a file path.
+# a name in a file path, and a name inside a file that is not valid UTF-8.
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 git -C "$T" init -q
 echo "see myExampleClientRepo here" > "$T/name.md"
 echo "branch myEXA_42 here" > "$T/ticket.md"
 echo "clean contents" > "$T/notes-exampleclient.md"
 echo "nothing to see" > "$T/clean.md"
+printf '\377 blob with exampleclient inside\n' > "$T/blob.dat"   # not valid UTF-8
 git -C "$T" add -A
 export NPN_EXTRA="name:1d27fdce5f127c274f224a7fd3ce96fb3bd25d2eb71cb1d346f836827cfea43e,prefix:4968d0cf3b24d26d1d37f6f9a34aa0aa8ce76a5ca80fe9b63d7e7ca51c884417"
 found="$(scan "$T" | sort | tr '\n' ' ')"; rc=$?
 unset NPN_EXTRA
-if [ "$rc" -eq 0 ] && [ "$found" = "name.md:1 notes-exampleclient.md:0 ticket.md:1 " ]; then
-    pass "a planted name, ticket key and file path are each found; a clean file is not"
-else fail "planted: expected 'name.md:1 notes-exampleclient.md:0 ticket.md:1', got '$found' (exit $rc)"; fi
+if [ "$rc" -eq 0 ] && [ "$found" = "blob.dat:1 name.md:1 notes-exampleclient.md:0 ticket.md:1 " ]; then
+    pass "a planted name, ticket key, file path and non-UTF-8 file are each found; a clean file is not"
+else fail "planted: expected 'blob.dat:1 name.md:1 notes-exampleclient.md:0 ticket.md:1', got '$found' (exit $rc)"; fi
 
 echo "no-private-names: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
