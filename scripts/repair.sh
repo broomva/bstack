@@ -146,6 +146,23 @@ backfill_philosophy_section() {
     [ -f "$tgt" ] || return                                   # nothing to backfill into
     [ -f "$tpl" ] || { echo "  [skip] $target philosophy — template missing: $template"; return; }
     grep -qE "^## Development Philosophy" "$tgt" && return     # already present (idempotent)
+    # A CLAUDE.md that imports AGENTS.md gets the section through the import.
+    # primer_import.py is the one reader of imports, as in doctor: it imports
+    # (nothing to do), it does not (carry on), or that cannot be told (say so).
+    if [ "$target" != "AGENTS.md" ] && [ -f "$WORKSPACE_DIR/AGENTS.md" ]; then
+        if command -v python3 >/dev/null 2>&1 && [ -f "$SCRIPT_DIR/primer_import.py" ]; then
+            local import_rc=0
+            python3 -I "$SCRIPT_DIR/primer_import.py" "$tgt" --require-import AGENTS.md >/dev/null 2>&1 || import_rc=$?
+            case "$import_rc" in
+                0) return ;;
+                3) ;;
+                *) echo "  [skip] $target philosophy — $target could not be read with its imports"; return ;;
+            esac
+        elif grep -qE '(^|[[:space:]])@[^[:space:]]*AGENTS\.md' "$tgt"; then
+            echo "  [skip] $target philosophy — python3 is needed to tell whether $target imports AGENTS.md"
+            return
+        fi
+    fi
     # BOTH source and destination must carry the anchor: the template needs it to
     # *bound* the extracted section (else awk runs heading→EOF and over-copies);
     # the target needs it to *locate* the insertion point. grep the files directly
@@ -230,7 +247,7 @@ backfill_philosophy_section() {
 # Idempotent + non-destructive: skips if the marker phrase is already present;
 # skips with a warning if the §P6→next-heading insertion anchor is absent (never
 # guesses a location). Extracts the paragraph verbatim from the template (the
-# `**Retrieval discipline` line → next `### ` heading, exclusive) via files only
+# `**Retrieval discipline` line → next `## ` or `### ` heading, exclusive) via files only
 # — no shell interpolation of the content — so backticks/quotes/pipes survive.
 backfill_retrieval_discipline() {
     local target="$1"        # AGENTS.md
@@ -274,13 +291,13 @@ backfill_retrieval_discipline() {
     local secfile tmp
     secfile="$(mktemp)" || { echo "  [skip] $target retrieval-discipline — mktemp failed"; return; }
     # Extract the paragraph: from the `**Retrieval discipline` line up to (excluding)
-    # the next `### ` heading. CR stripped first so awk delimiters match a CRLF template.
+    # the next `## ` or `### ` heading. CR stripped first so awk delimiters match a CRLF template.
     # Flag-clear on the boundary (NOT `exit`): under `set -o pipefail` an early awk
     # exit closes the pipe and `tr` dies with SIGPIPE → the pipeline fails spuriously.
     # Draining all of tr's output keeps the pipeline status clean.
     if ! tr -d '\r' < "$tpl" | awk '
         /^\*\*Retrieval discipline/ { f=1 }
-        f && /^### / { f=0 }
+        f && /^##+ / { f=0 }
         f { print }
     ' > "$secfile"; then
         echo "  [skip] $target retrieval-discipline — extraction pipeline failed"
@@ -444,7 +461,9 @@ deploy_workspace_hooks
 # the hook merge above, because the Development Philosophy advisory is not a
 # GAP (so doctor still reports "fully bstack-compliant" without it).
 backfill_philosophy_section "AGENTS.md" "AGENTS.md.template"
-backfill_philosophy_section "CLAUDE.md" "CLAUDE.md.template"
+# CLAUDE.md.template is an import of AGENTS.md since 0.58.0, so a CLAUDE.md
+# written by an earlier bootstrap takes the section from the AGENTS.md template.
+backfill_philosophy_section "CLAUDE.md" "AGENTS.md.template"
 backfill_retrieval_discipline "AGENTS.md" "AGENTS.md.template"
 
 if echo "$GAPS_OUTPUT" | grep -q "fully bstack-compliant"; then

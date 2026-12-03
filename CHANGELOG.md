@@ -1,5 +1,63 @@
 # Changelog
 
+## 0.58.0 — 2026-12-03
+
+### The primer fits every harness: one table row per primitive, and a record of what each harness loads (BRO-4351)
+
+A primer is injected into every session, and Codex and Antigravity cut what does not fit.
+`AGENTS.md.template` was 44,166 bytes and 540 lines. Measured with real sessions:
+Codex cut the chain of `AGENTS.md` files between 31,000 and 34,500 bytes (its documented
+budget is 32,768), so the template's last quarter never reached the model; Antigravity documents a cut at 24,000 bytes per
+file; Claude Code's documented target is under 200 lines. The same measurements showed
+that Claude Code read only `CLAUDE.md`, whose table summarised each primitive without
+its trigger list.
+
+- **`AGENTS.md.template` is the map** (116 lines, 13,614 bytes): the philosophy, one
+  table row per primitive (purpose, invariant, trigger), and pointers. The twenty full
+  rules moved to `references/primer-rules.md` as they stood (two references to "this
+  file" now name the primer), with the composition loop, the plugin-skill detail,
+  federation, the self-improvement loop and the note on enforcement strength. The
+  one-line Conversation Capture section is gone; the Bridge (P1) row covers it.
+- **`bstack primitive <Pn>`** prints one rule (also by number or short name;
+  `loop` and `precedence` print those sections). The primer also gives the rules
+  file's path and URL, for a session where `bstack` is not on the path.
+- **`CLAUDE.md.template` is `@AGENTS.md`** plus the Claude Code hooks table. One text
+  serves every harness, so the two files cannot drift.
+- **`references/primer-chain.md` and `primer-chain.json`** record which files each
+  harness loads and what it keeps, and say for each statement whether a session
+  confirmed it or it comes from documentation. `scripts/primer-chain-probe.sh`
+  re-measures the probe-confirmed ones with real sessions against the results recorded in the script,
+  bracketing Codex's size cut (not part of CI).
+- **`scripts/primer_import.py`** prints a primer with its `@path` imports expanded,
+  following Claude Code's import rules (not its size limits); doctor uses it to read
+  an importing `CLAUDE.md`. bstack ships no
+  size check for a workspace's primer: a draft of one was withdrawn in review because
+  it could not say truthfully what each harness loads in total. A test holds bstack's
+  own template to the recorded limits.
+- **`bstack doctor`**: a `CLAUDE.md` that imports `AGENTS.md` is read as Claude Code
+  loads it (§2); before, doctor checked the one-line stub and reported every row
+  missing. The naming rule and index are then checked once, in `AGENTS.md` (§9).
+  Through an import, an `AGENTS.md` in the earlier section form satisfies §2
+  as well, so a repaired or half-migrated workspace reports no false gaps. A
+  governance file that exists but cannot be read is one gap in §1 that names it, and
+  no later section reports its content as missing; an import that cannot be read is
+  one gap that names the path. Without `python3`, a `CLAUDE.md` with
+  `@AGENTS.md` at the start of a line or after a space is reported as not checked,
+  because doctor cannot tell an import from a fenced example of one. A primitives table row counts as the primitive's entry (§3)
+  and its Trigger column as the rule (§4).
+- **`bstack repair`** still backfills the philosophy section and the retrieval
+  paragraph into primers written by earlier versions.
+- `tests/primer-chain.test.sh` fails if the shipped template outgrows a limit, and
+  covers import expansion, `bstack primitive` and doctor's two new forms. `tests/template_lockstep.test.sh` now checks the single-source shape.
+
+### Migration
+
+Existing primers are not rewritten: bootstrap never overwrites `AGENTS.md` or
+`CLAUDE.md`, and doctor accepts the earlier `### Pn` section form as before. A primer
+written by an earlier bootstrap is about 44 KB: compare `wc -c AGENTS.md` with the
+limits in `references/primer-chain.md`. To adopt the new shape, replace the `### Pn`
+sections with the template's table and make `CLAUDE.md` an import of `AGENTS.md`.
+
 ## 0.57.2 — 2026-12-03
 
 ### session-loops hook: the review's last minors (BRO-4321)

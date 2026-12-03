@@ -96,7 +96,7 @@ The twenty primitives. Each closes one specific failure mode that drifts into en
 | **P19** | Orchestration-Mechanism Selection Discipline | implicit between-reflex handoffs ("continue please"); using wrong mechanism for work shape (/goal on work that must outlive the session, persist on work that fits in one session, /loop on event wait); the autonomous arc broken by missing-mechanism failure |
 | **P20** | Cross-Model Adversarial Review Gate (`broomva/cross-review` skill) | same-model echo chamber; writer self-validates own work; AI slop (over-engineered abstractions, template-paste, unnecessary wrappers) merged because no different evaluator scored ≥7/10 |
 
-Full reference: see [references/primitives.md](references/primitives.md).
+Full reference: see [references/primitives.md](references/primitives.md). The operating rule for one primitive: `bstack primitive <Pn>`, from [references/primer-rules.md](references/primer-rules.md).
 
 **Primitive operationalization references** (loaded on demand by the agent applying the primitive):
 
@@ -311,8 +311,8 @@ bstack bootstrap  =  STRUCTURED flow      →   GENERATIVE flow            →  
 `scripts/doctor.sh`. Eight check sections:
 
 1. Governance files exist (CLAUDE.md, AGENTS.md, .control/policy.yaml)
-2. CLAUDE.md primitives table has all P1–P20 rows + correct count header ("Twenty irreducible…")
-3. AGENTS.md has each primitive section (`### P1:` or `### P1 — Short: Long` format through `### P20`)
+2. CLAUDE.md primitives table has all P1–P20 rows + correct count header ("Twenty irreducible…"), read through its `@AGENTS.md` import when it has one
+3. AGENTS.md has an entry per primitive: a table row, or a section (`### P1:` or `### P1 — Short: Long`) as earlier templates wrote it
 4. Reflexive Trigger Rules present for P6, P9, P10, P11, P12, P13, P14, P15, P16, P17, P18, P19, P20 (the reasoning-enforced primitives)
 5. `.control/policy.yaml` has required blocks (`ci_watch:`, `ci_heal:`, `auto_merge:`)
 6. `.claude/settings.json` wires the expected hook scripts (P1, P2, P7)
@@ -476,6 +476,8 @@ This is the f₃ dynamics function at L3 of the RCS hierarchy. See [references/p
 ## See also
 
 - [references/primitives.md](references/primitives.md) — full P1–P20 reference with reflexive triggers
+- [references/primer-rules.md](references/primer-rules.md) — the operating rule for each primitive, as an agent applies it (`bstack primitive <Pn>`)
+- [references/primer-chain.md](references/primer-chain.md) — which primer files each harness loads, and the size each keeps
 - [references/ai-native-sdlc.md](references/ai-native-sdlc.md) — the AI-native SDLC playbook's twelve plays mapped onto the primitives, with the mechanisms and templates that hold them
 - [references/orchestrator-tick.md](references/orchestrator-tick.md) — the shared base protocol every standing orchestrator runs (tick contract, tiers, census, close-out, guards, backlog); each orchestrator adds a per-repo overlay
 - [references/prompts-integration.md](references/prompts-integration.md) — when/how to leverage the broomva.tech prompts library (5-step auto-tracing mandate, discovery, common traps)

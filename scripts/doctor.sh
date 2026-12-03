@@ -11,7 +11,9 @@
 #
 # What it checks:
 #   1. CLAUDE.md primitives table has all P1-P20 rows + correct count
-#   2. AGENTS.md has each primitive section (### P1: through ### P20:)
+#      (read through its `@AGENTS.md` import when it has one)
+#   2. AGENTS.md has an entry per primitive: a table row, or a section
+#      (### P1: through ### P20:) as earlier templates wrote it
 #   3. AGENTS.md has the binding reflexive trigger rules for primitives
 #      that require them (P6, P9, P10, P11, P12, P13, P14, P15, P16, P17,
 #      P18, P19, P20 — primitives where the agent's reasoning enforces
@@ -48,6 +50,9 @@
 #      .control/policy.yaml must have a `pattern`, `enforcement.spec`, or
 #      `measurement`. Advisory gates exempt. Catches gates declared
 #      "blocking" with no mechanism behind them (Gap 4.2.1).
+#      A CLAUDE.md that imports AGENTS.md is read expanded in §2 and §9
+#      (references/primer-chain.md); a primitives table row counts as the
+#      entry in §3, and its Trigger column as the rule in §4.
 #
 # Usage:
 #   bash scripts/doctor.sh               # full report
@@ -164,9 +169,16 @@ section() {
 
 # ── 1. Governance files exist ───────────────────────────────────────────────
 section "1. Governance files"
+# A governance file that exists but cannot be read gets one gap here, by name.
+# Every later section asks `checkable` before it asserts anything about what a
+# file holds, so an unreadable file is never reported as missing its content.
+checkable() { [ -f "$1" ] && [ -r "$1" ]; }
 for f in CLAUDE.md AGENTS.md .control/policy.yaml; do
-    if [ -f "$WORKSPACE/$f" ]; then
+    if checkable "$WORKSPACE/$f"; then
         ok "$f"
+    elif [ -f "$WORKSPACE/$f" ]; then
+        gap "$f exists but cannot be read" \
+            "make it readable (chmod u+r), then run doctor again; nothing in it was checked"
     else
         gap "$f missing" "create or restore from upstream bstack template"
     fi
@@ -175,22 +187,68 @@ done
 # ── 2. CLAUDE.md primitives table ───────────────────────────────────────────
 section "2. CLAUDE.md primitives table"
 CLAUDE="$WORKSPACE/CLAUDE.md"
-if [ -f "$CLAUDE" ]; then
+# A CLAUDE.md that imports the primer with `@AGENTS.md` is the form Claude
+# Code documents for a repo that keeps one text for every harness. Claude loads
+# the import expanded, so the checks on what CLAUDE.md says read that expansion.
+# Three outcomes are kept apart: it imports AGENTS.md (read the expansion), it
+# does not (read it as written), or that cannot be told (say so, check nothing).
+CLAUDE_IMPORTS_AGENTS=0
+CLAUDE_UNCHECKED=""   # why what CLAUDE.md says cannot be checked, when it cannot
+if checkable "$CLAUDE" && [ -f "$WORKSPACE/AGENTS.md" ] && ! checkable "$WORKSPACE/AGENTS.md"; then
+    # Whether CLAUDE.md imports AGENTS.md cannot be read off a file that cannot be read.
+    CLAUDE_UNCHECKED="AGENTS.md cannot be read, so what CLAUDE.md imports is unknown"
+    echo "  [skip] $CLAUDE_UNCHECKED; the primitives table in CLAUDE.md was not checked"
+elif checkable "$CLAUDE" && checkable "$WORKSPACE/AGENTS.md"; then
+    CLAUDE_EXPANDED="$(mktemp)"
+    CLAUDE_IMPORT_ERR="$(mktemp)"
+    trap 'rm -f "$CLAUDE_EXPANDED" "$CLAUDE_IMPORT_ERR"' EXIT
+    # primer_import.py is the one reader of imports: it expands them the way Claude
+    # Code does (in prose, not in code spans or fences).
+    if command -v python3 >/dev/null 2>&1 && [ -f "$BSTACK_REPO/scripts/primer_import.py" ]; then
+        _import_rc=0
+        python3 -I "$BSTACK_REPO/scripts/primer_import.py" "$CLAUDE" --require-import AGENTS.md \
+            > "$CLAUDE_EXPANDED" 2> "$CLAUDE_IMPORT_ERR" || _import_rc=$?
+        case "$_import_rc" in
+            0) CLAUDE_IMPORTS_AGENTS=1 ;;
+            3) ;;   # no import of AGENTS.md: CLAUDE.md is checked as written
+            *) # The reader's own message is one line; of a traceback, the last line names the error.
+               CLAUDE_UNCHECKED="$(tail -n 1 "$CLAUDE_IMPORT_ERR")"
+               CLAUDE_UNCHECKED="${CLAUDE_UNCHECKED:-primer_import.py exited $_import_rc}"
+               gap "CLAUDE.md could not be read with its imports ($CLAUDE_UNCHECKED)" \
+                   "fix the path it names, or remove the @ before it if it is not an import, then run doctor again; the primitives table in CLAUDE.md was not checked" ;;
+        esac
+    elif grep -qE '(^|[[:space:]])@[^[:space:]]*AGENTS\.md' "$CLAUDE"; then
+        CLAUDE_UNCHECKED="python3 is needed to tell whether CLAUDE.md imports AGENTS.md"
+        echo "  [skip] $CLAUDE_UNCHECKED; the primitives table in CLAUDE.md was not checked"
+    fi
+    if [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then
+        CLAUDE="$CLAUDE_EXPANDED"
+        [ "$QUIET" = "0" ] && echo "  [info] CLAUDE.md imports AGENTS.md; checking what Claude Code loads"
+    fi
+fi
+if checkable "$CLAUDE" && [ -z "$CLAUDE_UNCHECKED" ]; then
     EXPECTED_COUNT=20
-    if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE"; then
+    # Through an import, the sentence may sit mid-line, as it does in an
+    # AGENTS.md written by an earlier template.
+    if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE" ||
+       { [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qiE "(^|[^[:alnum:]])(twenty|20) irreducible building blocks" "$CLAUDE"; }; then
         ok "primitive count header reads Twenty/20"
     else
         ACTUAL=$(grep -oE "^(One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|[0-9]+) irreducible" "$CLAUDE" | head -1)
         gap "primitive count header off (expected 'Twenty irreducible'; saw '$ACTUAL')" \
-            "edit CLAUDE.md → 'Bstack Core Automation Primitives' header"
+            "edit the 'Bstack Core Automation Primitives' header (in AGENTS.md when CLAUDE.md imports it)"
     fi
 
     for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
         if grep -qE "^\| P$n \|" "$CLAUDE"; then
             ok "P$n row present"
+        elif [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qE "^### P$n(:| —)" "$CLAUDE"; then
+            # The imported AGENTS.md carries a section per primitive (the form §3
+            # also accepts); Claude Code loads that section, so the entry is there.
+            ok "P$n section present through the import"
         else
             gap "P$n row missing in primitives table" \
-                "add row to CLAUDE.md primitives table"
+                "add the row to the primitives table (in AGENTS.md when CLAUDE.md imports it)"
         fi
     done
 fi
@@ -220,7 +278,7 @@ declare -a P_NAMES=(
     "P19: Orchestration-Mechanism Selection"
     "P20: Cross-Model Adversarial Review Gate"
 )
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     for entry in "${P_NAMES[@]}"; do
         prefix="${entry%%:*}"   # e.g. "P1"
         # Accept either:
@@ -229,9 +287,13 @@ if [ -f "$AGENTS" ]; then
         # Trailing word-boundary ensures P1 doesn't match P10/P11/P12.
         if grep -qE "^### $prefix(:| —)" "$AGENTS"; then
             ok "section $prefix present"
+        elif grep -qE "^\| $prefix \|" "$AGENTS"; then
+            # Map form: the primer carries one table row per primitive and the full
+            # rule lives in a reference (`bstack primitive $prefix`).
+            ok "row $prefix present (map form)"
         else
             gap "AGENTS.md missing '### $entry' section" \
-                "append the primitive section per CLAUDE.md primitives table"
+                "add the primitive's table row (or its section, in a primer written by an earlier template); \`bstack primitive $prefix\` prints the rule"
         fi
     done
 fi
@@ -244,7 +306,7 @@ section "4. AGENTS.md reflexive trigger rules"
 # P8 = Janitor (mechanism-only), P9 = Productive Wait (reasoning-enforced,
 # skill name `broomva/p9` matches primitive number).
 declare -a REFLEXIVE_PRIMS=(P6 P9 P10 P11 P12 P13 P14 P15 P16 P17 P18 P19 P20)
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     for prim in "${REFLEXIVE_PRIMS[@]}"; do
         # Look for "P{n} is a reflex" OR "Reflexive Trigger Rule" in proximity to the prim section.
         # Accept either '### P{n}: Title' or '### P{n} — Label: Title' header format.
@@ -255,6 +317,16 @@ if [ -f "$AGENTS" ]; then
             END { exit (found ? 0 : 1) }
         ' "$AGENTS"; then
             ok "$prim has reflexive trigger rule"
+        elif awk -F'|' -v p="$prim" '
+            # Map form: a table whose header names a Trigger column, and a row for
+            # this primitive with text in that column.
+            function trim(s) { gsub(/^[ \t]+|[ \t\r]+$/, "", s); return s }
+            !/^\|/ { col = 0 }    # the table ended; a later table is not this one
+            /^\| *# *\|/ { col = 0; for (i = 2; i < NF; i++) if (trim($i) == "Trigger") col = i }
+            col && trim($2) == p && trim($col) != "" { found = 1 }
+            END { exit (found ? 0 : 1) }
+        ' "$AGENTS"; then
+            ok "$prim has a trigger in the primitives table (map form)"
         else
             gap "$prim section in AGENTS.md missing 'Reflexive Trigger Rule' subsection" \
                 "add the binding-on-every-agent rule following P6/P9's pattern"
@@ -269,7 +341,7 @@ fi
 # GAP, never fails --strict (mirrors §12 Pillars / §13 dogfood convention).
 # `bstack repair` backfills it from the template.
 section "4b. AGENTS.md Development Philosophy (advisory)"
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     if grep -qE "^## Development Philosophy" "$AGENTS"; then
         ok "AGENTS.md has Development Philosophy section"
     else
@@ -288,7 +360,7 @@ fi
 # "never"/"not a" wording variants) OR the structural `**Retrieval discipline`
 # lead (catches a reflex reworded to drop the phrase).
 section "4c. AGENTS.md retrieval-discipline reflex (advisory)"
-if [ -f "$AGENTS" ]; then
+if checkable "$AGENTS"; then
     if grep -qF "substrate grep" "$AGENTS" || grep -qE "^\*\*Retrieval discipline" "$AGENTS"; then
         ok "AGENTS.md has P6 retrieval-discipline reflex (/kg for discovery)"
     else
@@ -300,7 +372,7 @@ fi
 # ── 5. policy.yaml required blocks ──────────────────────────────────────────
 section "5. .control/policy.yaml blocks"
 POL="$WORKSPACE/.control/policy.yaml"
-if [ -f "$POL" ]; then
+if checkable "$POL"; then
     for block in ci_watch ci_heal auto_merge; do
         if grep -qE "^${block}:" "$POL"; then
             ok "$block: block present"
@@ -454,7 +526,7 @@ if [ -f "$_CATALOG" ]; then
     # (P20 I1); regex validation handles empty/non-numeric stdout (P20 C3).
     _policy_file="$WORKSPACE/.control/policy.yaml"
     _stale_h=48
-    if [ -f "$_policy_file" ] && command -v python3 >/dev/null 2>&1; then
+    if checkable "$_policy_file" && command -v python3 >/dev/null 2>&1; then
         _raw=$(python3 -c '
 import sys
 try:
@@ -556,7 +628,19 @@ if [ -r "$index_registry" ]; then
 fi
 for f in CLAUDE.md AGENTS.md; do
     fp="$WORKSPACE/$f"
-    [ -f "$fp" ] || continue
+    checkable "$fp" || continue
+    if [ "$f" = "CLAUDE.md" ]; then
+        # Through the import, CLAUDE.md's naming rule and index are AGENTS.md's:
+        # they are checked once, below, against the file that holds them.
+        if [ "$CLAUDE_IMPORTS_AGENTS" = "1" ]; then
+            ok "CLAUDE.md takes the naming rule and Short-name index from AGENTS.md through its import"
+            continue
+        fi
+        if [ -n "$CLAUDE_UNCHECKED" ]; then
+            echo "  [skip] CLAUDE.md naming rule and index not checked ($CLAUDE_UNCHECKED)"
+            continue
+        fi
+    fi
 
     # 9a. Naming rule present (the binding instruction in prose)
     if grep -qE "use the .*Name \(Pn\). form" "$fp" 2>/dev/null; then
@@ -664,7 +748,7 @@ PYEOF
 
     # Validate workspace .control/policy.yaml against policy.v1.json (if both exist).
     POLICY_FILE="$WORKSPACE/.control/policy.yaml"
-    if [ -f "$POLICY_FILE" ] && [ -f "$SCHEMAS_DIR/policy.v1.json" ]; then
+    if checkable "$POLICY_FILE" && [ -f "$SCHEMAS_DIR/policy.v1.json" ]; then
         if python3 - "$POLICY_FILE" "$SCHEMAS_DIR" <<'PYEOF' 2>/dev/null
 import json, sys, yaml, jsonschema
 from pathlib import Path
@@ -698,8 +782,8 @@ fi
 echo ""
 echo "=== Section 11: gate enforcement type validation ==="
 POLICY_FOR_GATES="$WORKSPACE/.control/policy.yaml"
-if [ ! -f "$POLICY_FOR_GATES" ]; then
-    echo "  [skip] no policy.yaml at $POLICY_FOR_GATES"
+if ! checkable "$POLICY_FOR_GATES"; then
+    echo "  [skip] no readable policy.yaml at $POLICY_FOR_GATES"
 elif ! command -v python3 >/dev/null 2>&1 || ! python3 -c "import yaml" 2>/dev/null; then
     echo "  [skip] python3 + PyYAML required for gate-enforcement lint ($(command -v python3 || echo 'no python3'))"
 else
@@ -846,7 +930,7 @@ fi
 # Verify a Dogfood Plan anchor exists at one of three accepted locations.
 DOGFOOD_PLAN_FOUND=0
 DOGFOOD_LOCATION=""
-if [ -f "$AGENTS" ] && grep -qiE '^## Dogfood Plan' "$AGENTS"; then
+if checkable "$AGENTS" && grep -qiE '^## Dogfood Plan' "$AGENTS"; then
     DOGFOOD_PLAN_FOUND=1
     DOGFOOD_LOCATION="AGENTS.md"
 elif [ -f "$WORKSPACE/docs/dogfood-plan.md" ]; then
@@ -856,6 +940,8 @@ fi
 
 if [ "$DOGFOOD_PLAN_FOUND" = "1" ]; then
     ok "Dogfood Plan section present at $DOGFOOD_LOCATION"
+elif [ -f "$AGENTS" ] && ! checkable "$AGENTS"; then
+    echo "  [skip] Dogfood Plan anchor not checked (AGENTS.md cannot be read)"
 else
     [ "$QUIET" = "0" ] && echo "  [info] no Dogfood Plan anchor in AGENTS.md or docs/dogfood-plan.md"
     [ "$QUIET" = "0" ] && echo "         → for substantive feature PRs, include plan in PR body OR run \`bstack onboard\` to stub one"

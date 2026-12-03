@@ -87,6 +87,8 @@ AI-native SDLC (≥ 0.41.0, references/ai-native-sdlc.md):
   test-lock commit|list|verify|check-path
                                   Lock a failing test under a Test-Lock: trailer;
                                   the fix may not edit it. (P11 rule 8)
+  primitive [<Pn>|<name>|loop]    Print one primitive's full operating rule; no
+                                  argument lists all twenty.
   evals run|validate|baseline     Agent evals over real tasks via `claude -p`;
                                   validate --prove shows each eval discriminates.
   bands check|intent|series|diagnose-cmd
@@ -444,6 +446,7 @@ case "$cmd" in
     cross-review)           exec "$BIN_DIR/bstack-cross-review" "$@" ;;
     verify)                 exec python3 -I "$SCRIPTS_DIR/verification_contracts.py" "$@" ;;
     asks)                   exec "$BIN_DIR/bstack-asks" "$@" ;;
+    primitive)              exec "$BIN_DIR/bstack-primitive" "$@" ;;
     intent)                 exec "$BIN_DIR/bstack-intent" "$@" ;;
     plan-drift)             exec "$BIN_DIR/bstack-plan-drift" "$@" ;;
     test-lock)              exec "$BIN_DIR/bstack-test-lock" "$@" ;;

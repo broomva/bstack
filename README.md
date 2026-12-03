@@ -65,7 +65,7 @@ Each primitive closes one specific failure mode that drifts into entropy in unsu
 | **P19** | Orchestration-Mechanism Selection Discipline | implicit between-reflex handoffs ("continue please"); wrong mechanism for the work shape |
 | **P20** | Cross-Model Adversarial Review Gate (`broomva/cross-review` skill) | same-model echo chamber; writer self-validates own work; AI slop merged with no independent evaluator |
 
-Full reference with reflexive trigger rules, invariants, and cohesion narrative: **[references/primitives.md](references/primitives.md)**.
+Full reference with invariants and cohesion narrative: **[references/primitives.md](references/primitives.md)**. The operating rule an agent follows for each primitive, with its reflexive triggers, is in **[references/primer-rules.md](references/primer-rules.md)** (`bstack primitive <Pn>` prints one).
 
 The majority of primitives (P6, P9–P20) are *reasoning-enforced* — they bind every agent through reflexive trigger rules in `AGENTS.md` rather than through hooks. The mechanism-enforced primitives (P1, P2, P4, P5, P7, P8) run through hooks, scripts, or CI gates.
 

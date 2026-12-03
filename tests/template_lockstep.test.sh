@@ -161,18 +161,19 @@ if [ -n "$SKILL_TRIGGERS" ]; then
 fi
 
 # ── 3. CLAUDE.md.template ───────────────────────────────────────────────
+# Since 0.58.0 CLAUDE.md is an import of AGENTS.md plus what applies to Claude
+# Code alone, so the two files cannot drift: there is one text. The count, the
+# table and the index therefore must NOT be restated here.
 echo ""
 echo "=== CLAUDE.md.template ==="
 
 CLAUDE_TPL_TEXT="$(cat "$CLAUDE_TPL")"
-assert_contains "CLAUDE.md.template intro says '$CANONICAL_WORD irreducible primitives (P1–P$CANONICAL_COUNT)'" \
-    "$CLAUDE_TPL_TEXT" "$CANONICAL_WORD irreducible primitives (P1"
-assert_contains "CLAUDE.md.template references P$CANONICAL_COUNT" \
-    "$CLAUDE_TPL_TEXT" "P$CANONICAL_COUNT"
-
-# Primitive table has a row for each P1..P<canonical>.
-CLAUDE_ROW_COUNT="$(grep -cE '^\| P[0-9]+ \|' "$CLAUDE_TPL" || echo 0)"
-assert_eq "CLAUDE.md.template primitive table row count" "$CLAUDE_ROW_COUNT" "$CANONICAL_COUNT"
+CLAUDE_IMPORT_COUNT="$(grep -cE '^@AGENTS\.md[[:space:]]*$' "$CLAUDE_TPL" || true)"
+assert_eq "CLAUDE.md.template imports AGENTS.md on a line of its own" "${CLAUDE_IMPORT_COUNT:-0}" "1"
+CLAUDE_ROW_COUNT="$(grep -cE '^\| P[0-9]+ \|' "$CLAUDE_TPL" || true)"
+assert_eq "CLAUDE.md.template restates no primitive row" "${CLAUDE_ROW_COUNT:-0}" "0"
+CLAUDE_IDX_COUNT="$(grep -cE '^\*\*Short-name index\*\*' "$CLAUDE_TPL" || true)"
+assert_eq "CLAUDE.md.template restates no Short-name index" "${CLAUDE_IDX_COUNT:-0}" "0"
 
 # ── 4. AGENTS.md.template ───────────────────────────────────────────────
 echo ""
@@ -181,42 +182,44 @@ echo "=== AGENTS.md.template ==="
 AGENTS_TPL_TEXT="$(cat "$AGENTS_TPL")"
 assert_contains "AGENTS.md.template intro says '$CANONICAL_WORD irreducible building blocks'" \
     "$AGENTS_TPL_TEXT" "$CANONICAL_WORD irreducible building blocks"
-assert_contains "AGENTS.md.template composition-loop intro says '$CANONICAL_WORD primitives'" \
+assert_contains "AGENTS.md.template composition sentence says '$CANONICAL_WORD primitives'" \
     "$AGENTS_TPL_TEXT" "$CANONICAL_WORD primitives compose"
 
-# One ### Pn — section per primitive.
-AGENTS_SECTION_COUNT="$(grep -cE '^### P[0-9]+ — ' "$AGENTS_TPL" || echo 0)"
-assert_eq "AGENTS.md.template ### Pn section count" "$AGENTS_SECTION_COUNT" "$CANONICAL_COUNT"
+# One table row per primitive, under a header that carries the Trigger column
+# doctor §4 reads.
+AGENTS_ROW_COUNT="$(grep -cE '^\| P[0-9]+ \|' "$AGENTS_TPL" || true)"
+assert_eq "AGENTS.md.template primitive table row count" "${AGENTS_ROW_COUNT:-0}" "$CANONICAL_COUNT"
+AGENTS_HEADER_COUNT="$(grep -cE '^\| # \| Primitive \| Purpose \| Invariant \| Trigger \|$' "$AGENTS_TPL" || true)"
+assert_eq "AGENTS.md.template table header names Purpose, Invariant and Trigger" "${AGENTS_HEADER_COUNT:-0}" "1"
 
-# ── 5. Short-name index symmetry between CLAUDE.md.template and AGENTS.md.template ──
+# The primer must name a route to the full rules that works without bstack on
+# the path, and that route must exist in this repo at the path the URL names.
+RULES_URL="https://github.com/broomva/bstack/blob/main/references/primer-rules.md"
+assert_contains "AGENTS.md.template links the full rules by URL" "$AGENTS_TPL_TEXT" "$RULES_URL"
+assert_eq "the linked rules file exists at that path" \
+    "$([ -f "$BSTACK_REPO/${RULES_URL#*/blob/main/}" ] && echo yes || echo no)" "yes"
+
+# The full rule for each row lives in references/primer-rules.md.
+RULES_SECTION_COUNT="$(grep -cE '^### P[0-9]+ — ' "$BSTACK_REPO/references/primer-rules.md" || true)"
+assert_eq "references/primer-rules.md ### Pn section count" "${RULES_SECTION_COUNT:-0}" "$CANONICAL_COUNT"
+
+# ── 5. Short-name index ─────────────────────────────────────────────────
 echo ""
-echo "=== Short-name index symmetry ==="
+echo "=== Short-name index ==="
 
-CLAUDE_IDX="$(grep -E '^\*\*Short-name index\*\*' "$CLAUDE_TPL" | head -1)"
 AGENTS_IDX="$(grep -E '^\*\*Short-name index\*\*' "$AGENTS_TPL" | head -1)"
-
-if [ -n "$CLAUDE_IDX" ] && [ -n "$AGENTS_IDX" ]; then
-    CLAUDE_IDX_PAYLOAD="$(echo "$CLAUDE_IDX" | sed 's/^\*\*Short-name index\*\*[^:]*:[[:space:]]*//')"
-    AGENTS_IDX_PAYLOAD="$(echo "$AGENTS_IDX" | sed 's/^\*\*Short-name index\*\*[^:]*:[[:space:]]*//')"
-    assert_eq "Short-name index payload matches between templates" \
-        "$CLAUDE_IDX_PAYLOAD" "$AGENTS_IDX_PAYLOAD"
+if [ -n "$AGENTS_IDX" ]; then
+    INDEX_ENTRIES="$(echo "$AGENTS_IDX" | grep -oE '\(P[0-9]+\)' | wc -l | tr -d ' ')"
+    assert_eq "AGENTS.md.template short-name index entry count" "$INDEX_ENTRIES" "$CANONICAL_COUNT"
 else
-    echo "  [FAIL] Short-name index missing in one of the templates"
+    echo "  [FAIL] Short-name index missing in AGENTS.md.template"
     FAIL=$((FAIL + 1))
     FAILED_TESTS+=("Short-name index presence")
 fi
 
-# Index lists exactly $CANONICAL_COUNT entries (count `(P` occurrences).
-if [ -n "$CLAUDE_IDX" ]; then
-    INDEX_ENTRIES="$(echo "$CLAUDE_IDX" | grep -oE '\(P[0-9]+\)' | wc -l | tr -d ' ')"
-    assert_eq "CLAUDE.md.template short-name index entry count" "$INDEX_ENTRIES" "$CANONICAL_COUNT"
-fi
-
-# ── 6. Plugin Skill Precedence section present in both templates ─────────
+# ── 6. Plugin Skill Precedence section present ───────────────────────────
 echo ""
 echo "=== Plugin Skill Precedence presence ==="
-assert_contains "CLAUDE.md.template has Plugin Skill Precedence section" \
-    "$CLAUDE_TPL_TEXT" "## Plugin Skill Precedence"
 assert_contains "AGENTS.md.template has Plugin Skill Precedence section" \
     "$AGENTS_TPL_TEXT" "## Plugin Skill Precedence"
 
@@ -258,29 +261,20 @@ BROOMVA_WORKSPACE="$SCAFFOLD_DIR" bash "$DOCTOR_SH" --quiet > "$DOCTOR_OUT" 2>&1
 # Other gaps (skill repos on disk, .control blocks, etc.) are not template concerns.
 PRIMSEC_GAPS="$(grep -cE "AGENTS\.md missing '### P[0-9]+" "$DOCTOR_OUT" || true)"
 REFLEX_GAPS="$(grep -cE "missing 'Reflexive Trigger Rule'" "$DOCTOR_OUT" || true)"
+CLAUDE_GAPS="$(grep -cE "row missing in primitives table|primitive count header off|CLAUDE\.md (missing|has a malformed)|CLAUDE\.md Short-name index" "$DOCTOR_OUT" || true)"
 PRIMSEC_GAPS="${PRIMSEC_GAPS:-0}"
 REFLEX_GAPS="${REFLEX_GAPS:-0}"
+CLAUDE_GAPS="${CLAUDE_GAPS:-0}"
 
 assert_eq "Scaffold-and-doctor: no missing primitive sections" "$PRIMSEC_GAPS" "0"
+# The scaffolded CLAUDE.md is an import; doctor reads what Claude Code loads.
+assert_eq "Scaffold-and-doctor: no gap in what CLAUDE.md loads" "$CLAUDE_GAPS" "0"
 
-# Reflexive trigger rules: detection runs against templates' AGENTS.md.template
-# under the canonical numbering (P7=Freshness, P8=Janitor, P9=Wait — Wait sits
-# at P9 so the `broomva/p9` skill name matches the primitive number, restoring
-# the Name (Pn) recall key).
-#
-# Kept in WARN mode for one release cycle after the 0.2.0 renumber so any
-# downstream workspaces still on legacy P7=Wait/P8=Freshness/P9=Janitor
-# numbering get a soft signal rather than a CI break during their in-place
-# upgrade. Promote to a hard assertion in 0.3.0:
-#   assert_eq "Scaffold-and-doctor: no missing reflexive trigger rules" "$REFLEX_GAPS" "0"
-if [ "$REFLEX_GAPS" -gt 0 ]; then
-    echo "  [warn] Scaffold-and-doctor: $REFLEX_GAPS missing reflexive trigger rule(s) — pre-existing template drift; tracked in follow-up PR. Detector working; fix not in this PR."
-else
-    echo "  [ok] Scaffold-and-doctor: no missing reflexive trigger rules: $REFLEX_GAPS"
-    PASS=$((PASS + 1))
-fi
+# Every reasoning-enforced primitive carries its trigger in the table's Trigger
+# column (canonical numbering: P7=Freshness, P8=Janitor, P9=Wait).
+assert_eq "Scaffold-and-doctor: no missing reflexive trigger rules" "$REFLEX_GAPS" "0"
 
-if [ "$PRIMSEC_GAPS" != "0" ] || [ "$REFLEX_GAPS" != "0" ]; then
+if [ "$PRIMSEC_GAPS" != "0" ] || [ "$REFLEX_GAPS" != "0" ] || [ "$CLAUDE_GAPS" != "0" ]; then
     echo ""
     echo "  [doctor output excerpt — first 30 lines]"
     head -30 "$DOCTOR_OUT" | sed 's/^/    /'

@@ -221,6 +221,61 @@ else
 fi
 rm -rf "$WS"
 
+# ── Test 7: an importing CLAUDE.md, read the way doctor reads it ─────────────
+echo ""
+echo "Test 7: an import inside a sentence is an import; a fenced example is not"
+WS="$(mktemp -d)"
+printf '# demo\n\n## Self-Meta\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/AGENTS.md"
+# An older CLAUDE.md that kept its headings and gained an import inside a sentence.
+printf '# demo\n\nThe rules are in @AGENTS.md for every harness.\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all >/dev/null 2>&1
+if [ "$(phil_count "$WS/AGENTS.md")" -eq 1 ] && [ "$(phil_count "$WS/CLAUDE.md")" -eq 0 ]; then
+    assert_pass "an importing CLAUDE.md is left alone: the section reaches it through AGENTS.md"
+else
+    assert_fail "importing CLAUDE.md (AGENTS=$(phil_count "$WS/AGENTS.md") CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 1 and 0)"
+fi
+# A CLAUDE.md that only shows the import in a code fence does not import.
+# shellcheck disable=SC2016  # the backticks are Markdown, written literally
+printf '# demo\n\n```\n@AGENTS.md\n```\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all >/dev/null 2>&1
+if [ "$(phil_count "$WS/CLAUDE.md")" -eq 1 ]; then
+    assert_pass "a fenced example of the import is not an import: the section is backfilled"
+else
+    assert_fail "fenced example taken for an import (CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 1)"
+fi
+# An import that cannot be read: repair says so and writes nothing (it cannot
+# tell whether the section already reaches CLAUDE.md).
+printf '# demo\n\n@AGENTS.md\n@local-rules.md\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+printf 'local rules\n' > "$WS/local-rules.md"
+chmod 000 "$WS/local-rules.md"
+if [ -r "$WS/local-rules.md" ]; then
+    assert_pass "unreadable import: skipped, this user can read any file"
+else
+    printf '# demo\n\nSee AGENTS.md.\n@local-rules.md\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+    BF_OUT="$(BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all 2>&1)"
+    if [ "$(phil_count "$WS/CLAUDE.md")" -eq 0 ] && echo "$BF_OUT" | grep -q "CLAUDE.md philosophy — CLAUDE.md could not be read with its imports"; then
+        assert_pass "a CLAUDE.md with an unreadable import is reported and left alone"
+    else
+        assert_fail "unreadable import (CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 0 and a [skip] line)"
+    fi
+fi
+chmod 644 "$WS/local-rules.md"
+# Without python3 an import inside a sentence cannot be told from a mention:
+# repair says so and writes nothing.
+printf '# demo\n\nThe rules are in @AGENTS.md for every harness.\n\n## Bstack Core Automation Primitives\n\n(table)\n' > "$WS/CLAUDE.md"
+BF_OUT="$(
+    # shellcheck disable=SC2317  # called by the child shell, through the exported function
+    command() { if [ "${1:-}" = "-v" ] && [ "${2:-}" = "python3" ]; then return 1; fi; builtin command "$@"; }
+    export -f command
+    BROOMVA_WORKSPACE="$WS" bash "$REPAIR_SH" --apply-all 2>&1
+)"
+if [ "$(phil_count "$WS/CLAUDE.md")" -eq 0 ] && echo "$BF_OUT" | grep -q "python3 is needed to tell whether CLAUDE.md imports AGENTS.md"; then
+    assert_pass "no python3: an import inside a sentence is reported as untold and left alone"
+else
+    assert_fail "no python3, import inside a sentence (CLAUDE=$(phil_count "$WS/CLAUDE.md"), want 0 and a [skip] line)"
+fi
+rm -rf "$WS"
+
 # ── Summary ─────────────────────────────────────────────────────────────────
 echo ""
 echo "=== results: $PASS passed, $FAIL failed ==="

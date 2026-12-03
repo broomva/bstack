@@ -74,7 +74,7 @@ bstack's L3 stability budget says governance changes are rare and deliberate. Be
 1. Confirm rule-of-three: ≥ 3 independent instances of the failure mode the new primitive closes, each documented in `research/notes/` or an entity page.
 2. The pattern must have: concrete mechanism, stated invariant, stated failure mode it prevents.
 3. Add the row to `SKILL.md` §Primitives table.
-4. Add the section to `assets/templates/AGENTS.md.template` §Primitives.
+4. Add the table row and the Short-name index entry to `assets/templates/AGENTS.md.template`, and the full rule to `references/primer-rules.md`. The template is the primer every session loads, so it carries one row per primitive; `tests/primer-chain.test.sh` fails if it outgrows a harness limit.
 5. Update `references/primitives.md` Short-name index (must equal the new total count).
 6. Update `scripts/doctor.sh` to lint the new row.
 7. Bump VERSION minor and add a CHANGELOG entry — primitive additions are minor releases pre-1.0.
