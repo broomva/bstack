@@ -283,8 +283,11 @@ check "two workspace: lines in config.yaml: the last one wins" [ "$(scope_head "
 mkdir -p "$T/state-gone" && printf 'workspace: %s\n' "$T/no-such-ws" > "$T/state-gone/config.yaml"
 mkdir -p "$T/home3/client/checkouts/w1" && roots "$T/home3/broomva" '~/client/checkouts\n'
 H="$T/h5c-gone"; stop_in "$H" "$T/home3/client/checkouts/w1" HOME="$T/home3" BSTACK_STATE_DIR="$T/state-gone"
-check "a configured workspace that is gone fails closed (~/broomva not consulted)" [ "$(scope_head "$H")" = "$PRIV" ]
-# Roots lines: an inline comment is dropped; a root that is the home directory is refused.
+check "a configured workspace that is gone fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/home3/elsewhere"
+H="$T/h5c-gone-open"; stop_in "$H" "$T/home3/elsewhere" HOME="$T/home3" BSTACK_STATE_DIR="$T/state-gone"
+check "and ~/broomva is not consulted instead (an ordinary checkout is not public by fallback)" [ "$(scope_head "$H")" = "$PRIV" ]
+# Roots lines: a comment after a root fails closed; a root that is the home directory is refused.
 roots "$T/wsinline" '~/client/checkouts   # added for the client\n'
 H="$T/h5c-inline"; stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/wsinline"
 check "a comment after a root (comment or path?) fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
@@ -337,7 +340,26 @@ check "an unterminated quote in workspace: fails closed" [ "$(scope_head "$H")" 
 # Read as if quoted to the end, the value would name a real workspace without roots (public).
 mkdir -p "$T/ws-open" "$T/state-uq2" && printf 'workspace: "%s/ws-openx\n' "$T" > "$T/state-uq2/config.yaml"
 H="$T/h5d-uq2"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-uq2"
-check "an unterminated quote is never guessed at" [ "$(scope_head "$H")" = "$PRIV" ]
+check "an unterminated quote is never guessed at (minus one char)" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-uq3" && printf 'workspace: "%s/ws-open\n' "$T" > "$T/state-uq3/config.yaml"
+H="$T/h5d-uq3"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-uq3"
+check "an unterminated quote is never read to the end of the line" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-after" && printf 'workspace: "%s/ws-open" extra\n' "$T" > "$T/state-after/config.yaml"
+H="$T/h5d-after"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-after"
+check "text after the closing quote that is not a comment fails closed" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-qc" && printf 'workspace: "%s/ws-open"   # main\n' "$T" > "$T/state-qc/config.yaml"
+H="$T/h5d-qc"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-qc"
+check "a comment after the closing quote is allowed (the quoted workspace applies)" [ "$(scope_head "$H")" = "$OPEN" ]
+mkdir -p "$T/state-sq" && printf "workspace: '%s/ws-open'\n" "$T" > "$T/state-sq/config.yaml"
+H="$T/h5d-sq"; stop_in "$H" "$T/ws/other" BSTACK_STATE_DIR="$T/state-sq"
+check "single quotes are dropped too" [ "$(scope_head "$H")" = "$OPEN" ]
+mkdir -p "$T/home/client/tabbed/w1" && roots "$T/wstab" '~/client/tabbed\t# note\n'
+H="$T/h5d-tab"; stop_in "$H" "$T/ws/other" BROOMVA_WORKSPACE="$T/wstab"
+check "a tab before # on a roots line fails closed too" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-dangle" && ln -s "$T/no-such-target.yaml" "$T/state-dangle/config.yaml"
+mkdir -p "$T/home4/elsewhere"
+H="$T/h5d-dangle"; stop_in "$H" "$T/home4/elsewhere" HOME="$T/home4" BSTACK_STATE_DIR="$T/state-dangle"
+check "a dangling config.yaml symlink fails closed (not read as absent)" [ "$(scope_head "$H")" = "$PRIV" ]
 # A roots line with " #" in it is ambiguous (comment, or part of a path): fail closed, uncached.
 mkdir -p "$T/home/client #1/checkouts/w1" && roots "$T/wshash" '~/client #1/checkouts\n'
 H="$T/h5d-hash"; stop_in "$H" "$T/home/client #1/checkouts/w1" BROOMVA_WORKSPACE="$T/wshash"

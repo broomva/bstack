@@ -191,7 +191,9 @@ def read_input(path):
     try:
         st = os.stat(path)
     except FileNotFoundError:
-        return None
+        # Absent, unless a dangling symlink is there: a link to an unmounted or
+        # moved target is an input that cannot be read, not a missing one.
+        return UNKNOWN if os.path.lexists(path) else None
     except (OSError, ValueError):
         return UNKNOWN
     try:
