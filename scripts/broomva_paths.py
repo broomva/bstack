@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-REGISTRY_SHA256 = "bb6975f18b4e8c16d6d0d5afb89b66f86532ba81800aae90fdec4aa659857fe1"
+REGISTRY_SHA256 = "c34ba666df0aa02f7c6b6233675a6fe3a5d13b7368c60e0081b0a1431afbd1f4"
 
 REPO_DIR = ".broomva"
 REPO_LEGACY_DIR = ".control"
@@ -96,6 +96,7 @@ REPO: Dict[str, Tuple[str, bool, bool]] = {
     'i2p_profile': ('i2p-profile.json', True, False),
     'i2p_profile_example': ('i2p-profile.example.json', True, False),
     'improvement_log': ('improvement-log.jsonl', True, False),
+    'private_scope_roots': ('private-scope-roots.txt', True, False),
     'commands': ('commands.yaml', True, False),
     'topology': ('topology.yaml', True, False),
     'state': ('state.json', True, False),
@@ -190,6 +191,7 @@ REPO_NAMES_NEVER_IN_MACHINE_ROOT: Tuple[str, ...] = (
     'plant.yaml',
     'policy.yaml',
     'preauth.yaml',
+    'private-scope-roots.txt',
     'problem-spec.template.yaml',
     'rcs-parameters.toml',
     'runtime.yaml',

@@ -859,7 +859,7 @@ def test_table_structure_survives_hostile_markdown_in_a_corrected_decision():
 
 # ── sweep: one command must see every arc ────────────────────────────────────
 #
-# The gap these cover, measured in SRI on 2026-09-11: six ledgers, four schema-
+# The gap these cover, measured in a client workspace on 2026-09-11: six ledgers, four schema-
 # invalid and two unparseable, undetected since 2026-09-08. Not because any check
 # failed — because every subcommand took exactly one path, so no check ever ran
 # over more than the ledger a human happened to name.
@@ -1363,7 +1363,7 @@ def test_a_ledger_under_either_home_resolves_its_repo(tmp_path, home):
 
 
 # ── a duplicate key is an error, not a silent "last one wins" (BRO-3109) ──────
-# Two SRI ledgers carried two `status:` lines, left by answer inserts. PyYAML's safe_load keeps the last one without
+# Two client-workspace ledgers carried two `status:` lines, left by answer inserts. PyYAML's safe_load keeps the last one without
 # a word, so `validate` passed them while Maestro refused to read them and their asks vanished from Decisions.
 
 _DUPLICATE_STATUS = """\

@@ -12,13 +12,25 @@ people outside the workspace will install the plugin.
 - The hook writes only into a `BROOMVA_HOME` (default `~/.broomva`) that already exists.
   It never creates it. A plain plugin install gets no files from this hook.
 - The private-scope roots (checkouts whose cron prompts are recorded as `scope: sri`
-  with no prompt text) are no longer in the hook. The hook reads them from
-  `<workspace>/.control/private-scope-roots.txt`, one per line: `~/` means the home
-  directory, and any other relative path is relative to the workspace. The workspace
-  comes from `BROOMVA_WORKSPACE` or the `workspace:` key of `~/.bstack/config.yaml`, as
-  before. Without that file no checkout is private.
-- Tests: `tests/session-loops-hook.test.sh` (62 checks) covers both behaviors and greps
-  the shipped hook for private path names.
+  with no prompt text) are no longer in the hook. The hook reads them from the
+  workspace's `private_scope_roots` file (`private-scope-roots.txt`, registered in
+  `references/paths.toml` and resolved by `scripts/broomva_paths.py`, so the current
+  and legacy repo layouts both work). One root per line: `~` or `~/...` is the home
+  directory, any other relative path is relative to the workspace.
+- The workspace is found from `BROOMVA_WORKSPACE`, `MAESTRO_WORKSPACE` or
+  `BSTACK_WORKSPACE`, else the `workspace:` key of `~/.bstack/config.yaml` (`~`
+  expanded, an inline comment dropped), else `~/broomva`.
+- Fails closed: a roots file that exists but cannot be read, a workspace that is set
+  but cannot be resolved, or a git error other than "not a git repository" marks
+  the checkout private for that call, uncached. A cached answer is kept only with
+  the roots file's fingerprint (path, mtime, size), so adding a root takes effect in
+  running sessions.
+- A relative `HOME` is refused as well as a relative `BROOMVA_HOME`.
+- Client names and ticket keys are gone from shipped code, tests and fixtures. The
+  new `tests/no-private-names.test.sh` checks the tracked tree by SHA-256 of each word,
+  so it does not spell the names; `CHANGELOG.md` and `specs/` are history and not
+  scanned.
+- Tests: `tests/session-loops-hook.test.sh` (82 checks) covers each rule above.
 
 ### Migration
 

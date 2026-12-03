@@ -35,10 +35,12 @@ and write nothing: a session that never had a cron never creates a cache file.
 
 Never a secret: a prompt is recorded as prompt_sha256 plus prompt_head (its
 first 120 characters, "[redacted]" whole if the full prompt matches one of the
-writer's secret patterns). Under a private-scope checkout (a root listed in
-<workspace>/.control/private-scope-roots.txt) the record says scope: sri and
-prompt_head is omitted. The roots live in the workspace, not here, so the public
-plugin ships no client paths (BRO-4316).
+writer's secret patterns). Under a private-scope checkout (a root listed in the
+workspace's `private_scope_roots` file, resolved through scripts/broomva_paths.py)
+the record says scope: sri and prompt_head is omitted. The roots live in the
+workspace, not here, so the public plugin ships no client paths (BRO-4316).
+When the roots file exists but cannot be read, or git cannot say where a
+checkout lives, the checkout counts as private for that call (fail closed).
 
 Writes only into a BROOMVA_HOME that already exists: the hook never creates it,
 so a machine that installed the plugin without the Broomva workspace gets no
@@ -70,9 +72,12 @@ DEADLINE_S = 3
 # Session and cron ids become a file name and part of an envelope subject.
 ID_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 AGENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._@+=-]{0,127}")
-# Private-scope roots: one per line in this workspace file. "~/" is HOME, any
-# other relative path is relative to the workspace (BRO-4316).
-SCOPE_ROOTS_FILE = os.path.join(".control", "private-scope-roots.txt")
+# The workspace file that lists private-scope roots, by its paths.toml name. One
+# root per line: "~" or "~/..." is HOME, any other relative path is relative to
+# the workspace (BRO-4316).
+SCOPE_ROOTS_NAME = "private_scope_roots"
+# The answer when private roots may apply but cannot be read: fail closed.
+UNKNOWN = object()
 # git reads these from the environment ahead of -C.
 GIT_ENV = (
     "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
@@ -88,9 +93,8 @@ def home_dir():
     would land the cache inside the session's repository (the hook's cwd).
     """
     raw = os.environ.get("BROOMVA_HOME", "")
-    if not raw:
-        return os.path.join(os.path.expanduser("~"), ".broomva")
-    path = os.path.expanduser(raw)
+    path = os.path.expanduser(raw) if raw else os.path.join(os.path.expanduser("~"), ".broomva")
+    # A relative HOME is refused too: the default would follow the cwd.
     return path if os.path.isabs(path) else None
 
 
@@ -143,81 +147,158 @@ def sha256(text):
 
 
 def workspace():
-    """$BROOMVA_WORKSPACE, else the `workspace:` key of ~/.bstack/config.yaml (SRI roots only)."""
-    ws = os.environ.get("BROOMVA_WORKSPACE", "")
-    if ws:
-        return ws
-    state = os.environ.get("BSTACK_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".bstack")
+    """The workspace root as a string, None when this machine has none, or UNKNOWN.
+
+    Order: the workspace env vars (BROOMVA_WORKSPACE, MAESTRO_WORKSPACE,
+    BSTACK_WORKSPACE, through scripts/broomva_paths.py), else the `workspace:`
+    key of ~/.bstack/config.yaml, else the default ~/broomva. A value that is
+    set but cannot be resolved (relative, ~user, a home directory) is UNKNOWN:
+    someone meant a workspace, so its private roots may apply (fail closed).
+    """
+    bp = load_paths()
+    if bp is None:
+        return UNKNOWN
+    try:
+        if any(os.environ.get(k) for k in bp.WORKSPACE_ENV):
+            return str(bp.workspace_root())
+        configured = configured_workspace()
+        if configured is not None:
+            root = bp._expand(configured)
+            if not root.is_absolute():
+                return UNKNOWN
+            return str(bp._norm(root))
+        root = bp.workspace_root()
+    except ValueError:
+        return UNKNOWN
+    return str(root) if os.path.isdir(str(root)) else None
+
+
+def configured_workspace():
+    """The last `workspace:` value in ~/.bstack/config.yaml (bstack-config's rule), or None."""
+    state = os.environ.get("BSTACK_STATE_DIR") or "~/.bstack"
+    state = os.path.expanduser(state)
+    if not os.path.isabs(state):
+        return None
     try:
         with open(os.path.join(state, "config.yaml"), encoding="utf-8") as f:
             lines = f.read().splitlines()
-    except OSError:
+    except (OSError, ValueError):
         return None
     found = None
-    for line in lines:  # bstack-config get: the last `workspace:` line wins
+    for line in lines:
         if line.startswith("workspace:"):
-            found = line[len("workspace:"):].strip().strip("'\"") or None
+            value = line[len("workspace:"):]
+            value = re.sub(r"\s+#.*$", "", value).strip().strip("'\"")
+            found = value or None
     return found
 
 
-def load_writer():
-    """The bundled BRO-2909 writer, imported by absolute path (never via sys.path), or None."""
+def load_module(name):
+    """A bundled script module, imported by absolute path (never via sys.path), or None."""
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    path = os.path.join(root, "scripts", "broomva_home.py")
+    path = os.path.join(root, "scripts", name + ".py")
     if not os.path.isfile(path):
         return None
     import importlib.util
 
-    spec = importlib.util.spec_from_file_location("broomva_home", path)
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+def load_writer():
+    """The bundled BRO-2909 writer, or None."""
+    return load_module("broomva_home")
+
+
+_PATHS = []
+
+
+def load_paths():
+    """The bundled path reader (scripts/broomva_paths.py, generated from paths.toml), or None."""
+    if not _PATHS:
+        try:
+            _PATHS.append(load_module("broomva_paths"))
+        except Exception:
+            _PATHS.append(None)
+    return _PATHS[0]
+
+
 def scope_roots(ws):
-    """The absolute private-scope roots listed in the workspace, or [] without one."""
-    if not ws:
-        return []
+    """(roots, token) for the workspace's private-scope roots file.
+
+    roots is a list of absolute paths, or UNKNOWN when the file exists but cannot
+    be read or holds a line this reader cannot place. token fingerprints the
+    file (path, mtime, size) so a cached answer is dropped when it changes; it is
+    None when nothing was read, and then no answer is cached.
+    """
+    if ws is None:
+        return [], None
+    if ws is UNKNOWN:
+        return UNKNOWN, None
+    bp = load_paths()
     try:
-        with open(os.path.join(ws, SCOPE_ROOTS_FILE), encoding="utf-8") as f:
-            lines = f.read().splitlines()
+        path = str(bp.repo_path(SCOPE_ROOTS_NAME, ws))
+    except (ValueError, OSError):
+        return UNKNOWN, None
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return [], None
     except OSError:
-        return []
+        return UNKNOWN, None
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except (OSError, ValueError):
+        return UNKNOWN, None
     home = os.path.expanduser("~")
+    if not os.path.isabs(home):
+        return UNKNOWN, None
     roots = []
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line.startswith("~/"):
-            path = os.path.join(home, line[2:])
+        if line == "~":
+            path_ = home
+        elif line.startswith("~/"):
+            path_ = os.path.join(home, line[2:].lstrip("/"))
+        elif line.startswith("~"):
+            return UNKNOWN, None  # ~user: refused, as broomva_paths refuses it
         else:
-            path = os.path.join(ws, line)
-        roots.append(os.path.normpath(path))
-    return roots
+            path_ = os.path.join(ws, line)
+        roots.append(os.path.normpath(path_))
+    return roots, "%s:%d:%d" % (path, st.st_mtime_ns, st.st_size)
 
 
 def in_sri(cwd, ws):
-    """(whether cwd is a private-scope checkout, whether that answer may be cached).
+    """(whether cwd is a private-scope checkout, cache token or None).
 
-    Fails closed: when git cannot answer (missing, timed out), the cwd counts as
-    private for this call only, so a prompt head is withheld rather than leaked.
+    Fails closed: when the roots cannot be known (an unreadable file, a workspace
+    that is set but unresolvable) or git cannot say where a checkout lives, the
+    cwd counts as private for this call only (token None), so a prompt head is
+    withheld rather than leaked.
     """
     if not cwd:
-        return False, True
-    roots = scope_roots(ws)
+        return False, None
+    roots, token = scope_roots(ws)
+    if roots is UNKNOWN:
+        return True, None
     if not roots:
-        return False, True
-    roots += [os.path.realpath(r) for r in roots]
+        return False, None
+    roots = roots + [os.path.realpath(r) for r in roots]
 
     def under(path):
-        return any(path == r or path.startswith(r + os.sep) for r in roots)
+        path = os.path.normpath(path)
+        return any(path == r or path.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
     if under(cwd) or under(os.path.realpath(cwd)):
-        return True, True
+        return True, token
     # A worktree can live anywhere; its common dir points back at the main checkout.
     if not os.path.isdir(cwd):
-        return False, True
+        return False, token
     import subprocess
 
     try:
@@ -227,13 +308,18 @@ def in_sri(cwd, ws):
             env={k: v for k, v in os.environ.items() if k not in GIT_ENV},
         )
     except Exception:
-        return True, False
-    g = p.stdout.strip() if p.returncode == 0 else ""
+        return True, None
+    if p.returncode != 0:
+        if "not a git repository" in p.stderr:
+            return False, token  # not a git checkout, so not a worktree of one
+        return True, None  # dubious ownership, a broken shim: cannot rule it out
+    g = p.stdout.strip()
     if not g:
-        return False, True  # not a git checkout, so not a worktree of one
+        return True, None
     if not os.path.isabs(g):
         g = os.path.join(cwd, g)
-    return under(os.path.dirname(os.path.realpath(g))), True
+    main = os.path.dirname(os.path.normpath(g))
+    return under(main) or under(os.path.dirname(os.path.realpath(g))), token
 
 
 def cron_view(cron):
@@ -290,14 +376,21 @@ class Session:
     def sri(self):
         # Kept per cwd in the cache: the git lookup costs ~10 ms, and a session's
         # cwd rarely changes.
+        # The answer is kept only with the roots file's fingerprint: a roots file
+        # added, edited or removed since then drops it (BRO-4316).
         if self._sri is None:
+            ws = workspace()
             known = (self.cache or {}).get("sri") or {}
-            if self.cwd in known:
-                self._sri = bool(known[self.cwd])
+            _, token = scope_roots(ws) if self.cwd else (None, None)
+            if token is not None and known.get("cwd") == self.cwd and known.get("roots") == token:
+                self._sri = bool(known.get("private"))
             else:
-                self._sri, cacheable = in_sri(self.cwd, workspace())
-                if cacheable and self.cache is not None and self.cwd:
-                    self.cache["sri"] = {self.cwd: self._sri}
+                self._sri, token = in_sri(self.cwd, ws)
+                if self.cache is not None:
+                    if token is not None and self.cwd:
+                        self.cache["sri"] = {"cwd": self.cwd, "roots": token, "private": self._sri}
+                    else:
+                        self.cache.pop("sri", None)
         return self._sri
 
     def cron_data(self, view, prompt):

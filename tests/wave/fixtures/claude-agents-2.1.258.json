@@ -45,11 +45,11 @@
  },
  {
   "pid": 4917,
-  "cwd": "/w/sri",
+  "cwd": "/w/client",
   "kind": "interactive",
   "startedAt": 1788556082968,
   "sessionId": "fa9681f3-cb6e-3380-5faa-9659799364f6",
-  "name": "sri-87",
+  "name": "client-87",
   "status": "idle"
  },
  {
@@ -207,11 +207,11 @@
  {
   "pid": 77281,
   "id": "3d3608d6",
-  "cwd": "/w/sti-2638-eve-exporter-monitor",
+  "cwd": "/w/tkt-2638-exporter-monitor",
   "kind": "background",
   "startedAt": 1788746462690,
   "sessionId": "3d3608d6-8ac5-a12a-4ead-387860f0099e",
-  "name": "lobster-sti-2638-eve-exporter",
+  "name": "lobster-tkt-2638-exporter",
   "status": "idle",
   "state": "blocked"
  },
@@ -238,7 +238,7 @@
  {
   "pid": 8778,
   "id": "f4c7ed91",
-  "cwd": "/w/feature+sti-2685-milestone-capture-reason-split",
+  "cwd": "/w/feature+tkt-2685-capture-split",
   "kind": "background",
   "startedAt": 1788754919886,
   "sessionId": "f4c7ed91-9ac5-88ab-297a-864b22dbb012",
@@ -249,7 +249,7 @@
  {
   "pid": 56923,
   "id": "483c5326",
-  "cwd": "/w/sti-2683-onboarding-db",
+  "cwd": "/w/tkt-2683-setup-db",
   "kind": "background",
   "startedAt": 1788754921532,
   "sessionId": "483c5326-0153-bf70-7672-b6b657eea236",
@@ -304,7 +304,7 @@
   "kind": "background",
   "startedAt": 1788758721922,
   "sessionId": "e9234009-051b-6e07-8d2f-9504c93634e2",
-  "name": "lobster-sti-2694-level-read",
+  "name": "lobster-tkt-2694-read",
   "status": "busy",
   "state": "working"
  }

@@ -34,7 +34,7 @@
 #   T10 the sensor DERIVES the transcript glob (asserted differentially, across
 #       two workspaces — a single-workspace shape check passes for any constant). `sessions_analyzed == 0`
 #       means "this glob matched nothing", which is benign only if the glob is
-#       right — bstack 0.30.0 shipped a path mangle that made `sde_vault` glob 0
+#       right — bstack 0.30.0 shipped a path mangle that made `data_vault` glob 0
 #       files forever. Nothing previously emitted the pattern on any channel, so
 #       "no data" was an unfalsifiable claim. This scopes to REPORTING only:
 #       doctor.sh is untouched by this branch, so no detector changes severity.

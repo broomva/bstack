@@ -73,6 +73,8 @@ spec_contract_grandfathered = { path = "spec-contract-grandfathered.txt" }
 i2p_profile = { path = "i2p-profile.json" }
 i2p_profile_example = { path = "i2p-profile.example.json" }
 improvement_log = { path = "improvement-log.jsonl" }
+# private client checkouts whose cron prompts are recorded without text (BRO-4316)
+private_scope_roots = { path = "private-scope-roots.txt" }
 commands = { path = "commands.yaml" }
 topology = { path = "topology.yaml" }
 state = { path = "state.json" }
