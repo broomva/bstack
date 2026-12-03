@@ -250,6 +250,24 @@ check "an unreadable config.yaml: fail closed" [ "$(scope_head "$H")" = "$PRIV" 
 mkdir -p "$T/state-home" && printf 'workspace: ~\n' > "$T/state-home/config.yaml"
 H="$T/h5b-cfghome"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-home"
 check "workspace: ~ (a home directory) is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+# P20 round 3: every scope input goes through one reader and one expander.
+roots "$T/wsnul" '~/client/checkouts\n/tmp/a\0b\n'
+H="$T/h5b-nul"; stop_in "$H" "$T/plain-git" BROOMVA_WORKSPACE="$T/wsnul"
+check "a NUL byte in the roots file: fail closed, the event still written" [ "$(scope_head "$H")" = "$PRIV" ]
+mkdir -p "$T/state-rel" && printf 'workspace: relws\n' > "$T/state-rel/config.yaml"
+H="$T/h5b-cfgrel"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR="$T/state-rel"
+check "a relative workspace: in config.yaml: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-stateuser"; stop_in "$H" "$T/plain-git" BSTACK_STATE_DIR='~nosuchuser/state'
+check "BSTACK_STATE_DIR=~user is refused: fail closed" [ "$(scope_head "$H")" = "$PRIV" ]
+H="$T/h5b-stateemptyhome"; stop_in "$H" "$T/plain-git" HOME= BSTACK_STATE_DIR='~/no-such-state'
+check "an empty HOME does not read /no-such-state; no config there, nothing private" [ "$(scope_head "$H")" = "$OPEN" ]
+H="$T/h5b-noprivate"
+stop_in "$H" "$T/home/client/checkouts/w1" BROOMVA_WORKSPACE="$T/ws"
+python3 -I -c 'import json,sys,glob
+p = glob.glob(sys.argv[1] + "/cache/session-loops/*.json")[0]; c = json.load(open(p)); del c["sri"]["private"]; json.dump(c, open(p, "w"))' "$H"
+hook "$H" "$(with "$FX/04-stop-one-cron.json" "cwd=\"$T/home/client/checkouts/w1\"" \
+    'session_crons=[{"id":"n3","schedule":"* * * * *","recurring":true,"prompt":"third prompt"}]')" BROOMVA_WORKSPACE="$T/ws" >/dev/null
+check "a cached entry without a boolean 'private' is recomputed, not read as public" sh -c "! grep -q 'third prompt' '$(stream "$H")'"
 # A malformed cached answer is ignored, not fatal.
 H="$T/h5b-badcache"; mkdir -p "$H/cache/session-loops"
 printf '{"crons": {}, "sri": ["not", "a", "dict"]}' > "$H/cache/session-loops/53305082-37ff-47ed-b9aa-1b33ec806891.json"

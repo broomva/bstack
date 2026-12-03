@@ -161,37 +161,78 @@ def workspace():
     try:
         if any(os.environ.get(k) for k in bp.WORKSPACE_ENV):
             return str(bp.workspace_root())
-        configured = configured_workspace()
+        configured = configured_workspace(bp)
         if configured is UNKNOWN:
             return UNKNOWN
         if configured is not None:
-            root = bp._expand(configured)
-            if not root.is_absolute() or bp._is_home(root):
+            root = expand(bp, configured)
+            if root is UNKNOWN or bp._is_home(bp.Path(root)):
                 return UNKNOWN
-            return str(bp._norm(root))
+            return root
         root = bp.workspace_root()
     except ValueError:
         return UNKNOWN
     return str(root) if os.path.isdir(str(root)) else None
 
 
-def configured_workspace():
+def read_input(path):
+    """Read a file the scope decision depends on: exactly one of three answers.
+
+    None    the file is absent (the path does not exist);
+    UNKNOWN it may exist but cannot be trusted: a stat or read error, a decode
+            error, or a NUL byte (no path or config value holds one);
+    (lines, token) its lines and a fingerprint (path, mtime, size).
+    Every reader of a scope input goes through here, so no branch can turn an
+    unreadable input into "nothing private" (BRO-4316 rounds 1-3).
+    """
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return UNKNOWN
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return UNKNOWN
+    if "\x00" in text:
+        return UNKNOWN
+    return text.splitlines(), "%s:%d:%d" % (path, st.st_mtime_ns, st.st_size)
+
+
+def expand(bp, value, base=None):
+    """An absolute path for a configured value, or UNKNOWN.
+
+    "~" and "~/..." go through the path reader's home (an empty HOME falls back to
+    the account's home, never "/"); "~user" is refused as the reader refuses it; a
+    relative value is joined to base, or refused without one.
+    """
+    try:
+        path = bp._expand(value)
+    except ValueError:
+        return UNKNOWN
+    if not path.is_absolute():
+        if base is None:
+            return UNKNOWN
+        path = os.path.join(base, str(path))
+    return os.path.normpath(str(path))
+
+
+
+def configured_workspace(bp):
     """The last `workspace:` value in ~/.bstack/config.yaml (bstack-config's rule).
 
     None when there is no config file; UNKNOWN when one may exist but cannot be
     read (a relative BSTACK_STATE_DIR, an unreadable or undecodable file).
     """
-    state = os.environ.get("BSTACK_STATE_DIR") or "~/.bstack"
-    state = os.path.expanduser(state)
-    if not os.path.isabs(state):
+    state = expand(bp, os.environ.get("BSTACK_STATE_DIR") or "~/.bstack")
+    if state is UNKNOWN:
         return UNKNOWN
-    try:
-        with open(os.path.join(state, "config.yaml"), encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        return UNKNOWN
+    read = read_input(os.path.join(state, "config.yaml"))
+    if read is None or read is UNKNOWN:
+        return read
+    lines = read[0]
     found = None
     for line in lines:
         if line.startswith("workspace:"):
@@ -250,36 +291,22 @@ def scope_roots(ws):
         path = str(bp.repo_path(SCOPE_ROOTS_NAME, ws))
     except (ValueError, OSError):
         return UNKNOWN, None
-    try:
-        st = os.stat(path)
-    except FileNotFoundError:
+    read = read_input(path)
+    if read is None:
         return [], None
-    except OSError:
+    if read is UNKNOWN:
         return UNKNOWN, None
-    try:
-        with open(path, encoding="utf-8") as f:
-            lines = f.read().splitlines()
-    except (OSError, ValueError):
-        return UNKNOWN, None
-    try:
-        home = str(bp._home())
-    except ValueError:
-        return UNKNOWN, None
+    lines, token = read
     roots = []
     for line in lines:
         line = line.strip()
         if not line or line.startswith("#"):
             continue
-        if line == "~":
-            path_ = home
-        elif line.startswith("~/"):
-            path_ = os.path.join(home, line[2:].lstrip("/"))
-        elif line.startswith("~"):
-            return UNKNOWN, None  # ~user: refused, as broomva_paths refuses it
-        else:
-            path_ = os.path.join(ws, line)
-        roots.append(os.path.normpath(path_))
-    return roots, "%s:%d:%d" % (path, st.st_mtime_ns, st.st_size)
+        root = expand(bp, line, base=ws)
+        if root is UNKNOWN:
+            return UNKNOWN, None
+        roots.append(root)
+    return roots, token
 
 
 def in_sri(cwd, ws, scoped=None):
@@ -394,8 +421,9 @@ class Session:
             known = known if isinstance(known, dict) else {}
             scoped = scope_roots(ws) if self.cwd else ([], None)
             token = scoped[1]
-            if token is not None and known.get("cwd") == self.cwd and known.get("roots") == token:
-                self._sri = bool(known.get("private"))
+            if (token is not None and known.get("cwd") == self.cwd and known.get("roots") == token
+                    and isinstance(known.get("private"), bool)):
+                self._sri = known["private"]
             else:
                 self._sri, token = in_sri(self.cwd, ws, scoped)
                 if self.cache is not None:

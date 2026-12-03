@@ -22,7 +22,11 @@ people outside the workspace will install the plugin.
   expanded, an inline comment dropped, a home directory refused), else `~/broomva`.
   `~` in a root is the account's home through the same reader, so an empty `HOME`
   never turns `~/x` into `/x`.
-- Fails closed: a roots file or config.yaml that exists but cannot be read, a
+- Every scope input (the roots file, config.yaml) is read by one function that
+  answers absent, unknown or its lines, and every configured path is expanded by one
+  function through the path reader.
+- Fails closed: a roots file or config.yaml that exists but cannot be read or holds a
+  NUL byte, a
   workspace that is set but cannot be resolved, a `~user` root, or a git error other
   than "not a git repository" (git runs with `LC_ALL=C`, so any locale) marks
   the checkout private for that call, uncached. A cached answer is kept only with
@@ -30,11 +34,12 @@ people outside the workspace will install the plugin.
   running sessions.
 - A relative `HOME` is refused as well as a relative `BROOMVA_HOME`.
 - Client names and ticket keys are gone from shipped code, tests and fixtures. The
-  new `tests/no-private-names.test.sh` hashes every window of each line's letters and
-  digits, so it finds a name inside a longer identifier without spelling it, and it
-  refuses the client tracker's ticket keys; `CHANGELOG.md` and `specs/` are history
-  and not scanned.
-- Tests: `tests/session-loops-hook.test.sh` (91 checks) covers each rule above.
+  new `tests/no-private-names.test.sh` holds the names and the client tracker's
+  ticket prefix only as SHA-256 hashes. It hashes every window of each line's letters
+  and digits (so a name inside a longer identifier is found) and every ticket-key
+  prefix, in file contents and paths; its self-test plants synthetic tokens.
+  `CHANGELOG.md` and `specs/` are history and not scanned.
+- Tests: `tests/session-loops-hook.test.sh` (96 checks) covers each rule above.
 
 ### Migration
 
