@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "verified": "2026-12-03",
-  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses.",
+  "note": "How each agent harness finds the primer files it loads at session start, and how much of them it keeps. scripts/primer_budget.py reads this file; references/primer-chain.md explains it; scripts/primer-chain-probe.sh re-measures it against the installed harnesses. `user_files` and `user_rule_dirs` name each harness's user-level locations for reference; the script does not count them.",
   "harnesses": {
     "claude-code": {
       "files": [

@@ -45,9 +45,7 @@ bstack writes the workspace level (`bstack bootstrap`). It does not write the ma
 - anything a harness loads later: a nested `CLAUDE.md` read on demand, a path-scoped or `model_decision` rule, a skill;
 - Claude Code's managed policy file and `claudeMdExcludes`, and any `.claude/rules/` folder other than the start folder's and the user's (the documentation does not say whether folders above are read);
 - Antigravity's 20,000-token budget across all always-on rules, which it applies after the per-file cut;
-- Codex's home folder when it is not `~/.codex` (`CODEX_HOME`).
-
-A user-level file is read only when `--home` is given, and is reported apart from the checkout's own budget.
+- every user-level file. It belongs to the machine's owner, not to a checkout, so it is outside the budget this script reports. Codex's `config.toml` is the exception: it is read (from `$CODEX_HOME`, else `~/.codex`) because `project_doc_max_bytes` changes the budget itself.
 
 ## Checking a checkout
 
@@ -58,4 +56,4 @@ python3 -I scripts/primer_budget.py resolve --harness codex --cwd path/to/projec
 bash scripts/primer-chain-probe.sh                        # ask the installed harnesses what they loaded
 ```
 
-Doctor's report is advice: it never counts as a gap. The probe starts real sessions, so it needs each CLI logged in and is not part of CI. Nothing can watch three vendors' release notes, so the measurements carry a date: 180 days after `verified` in `primer-chain.json`, doctor §35 and `check` say the limits are stale and name the probe. When a harness changes its rules, run the probe, update `primer-chain.json`, and the test will fail until `primer_budget.py` agrees.
+Doctor's report is advice: it never counts as a gap. The probe starts real sessions, so it needs each CLI logged in and is not part of CI. Nothing can watch three vendors' release notes, so the measurements carry a date: 180 days after `verified` in `primer-chain.json`, doctor §35 and `check` say the limits are stale; RELEASE.md has the maintainer re-run the probe before a release once that happens. When a harness changes its rules, run the probe, update `primer-chain.json`, and the test will fail until `primer_budget.py` agrees.

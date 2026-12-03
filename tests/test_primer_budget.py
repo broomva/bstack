@@ -33,6 +33,11 @@ class Tree(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name).resolve()
         self.addCleanup(self._tmp.cleanup)
+        # Codex's config changes the budget; no test may read the real one.
+        self.codex = self.root / "codex-home"
+        previous = os.environ.get("CODEX_HOME")
+        os.environ["CODEX_HOME"] = str(self.codex)
+        self.addCleanup(lambda: os.environ.pop("CODEX_HOME") if previous is None else os.environ.__setitem__("CODEX_HOME", previous))
 
     def write(self, rel: str, text: str = "rule\n") -> Path:
         path = self.root / rel
@@ -99,11 +104,23 @@ class FileSelection(Tree):
         self.write("r/AGENTS.md", "")
         self.assertEqual(self.loaded("codex", "r"), [])
 
-    def test_a_user_level_file_loads_first(self) -> None:
+    def test_a_repo_under_the_home_folder_is_counted_in_full(self) -> None:
+        # Round 2: a user-level filter keyed on the home path dropped every project
+        # file of a repo that lives under the home folder, and reported 0 bytes.
+        self.repo("home/code/repo")
+        self.write("home/code/repo/AGENTS.md", filler(20001))
+        self.write("home/code/repo/sub/AGENTS.md", filler(20001))
+        previous = os.environ.get("HOME")
+        os.environ["HOME"] = str(self.root / "home")
+        self.addCleanup(lambda: os.environ.pop("HOME") if previous is None else os.environ.__setitem__("HOME", previous))
+        (finding,) = [f for f in primer_budget.check(self.root / "home/code/repo/sub", RULES, top=self.root) if f["harness"] == "codex"]
+        self.assertEqual((finding["bytes"], finding["level"]), (40002, "over-limit"))
+
+    def test_user_level_files_are_not_counted(self) -> None:
         self.repo("r")
         self.write("r/AGENTS.md")
-        self.write("home/.codex/AGENTS.md")
-        self.assertEqual(self.loaded("codex", "r", home=self.root / "home"), ["home/.codex/AGENTS.md", "r/AGENTS.md"])
+        self.write("codex-home/AGENTS.md")
+        self.assertEqual(self.loaded("codex", "r"), ["r/AGENTS.md"])
 
 
 class Imports(Tree):
@@ -131,20 +148,46 @@ class Imports(Tree):
         self.assertEqual([Path(p).name for p in entry["imports"]], ["rules.md"])
         self.assertEqual(entry["bytes"], len("See ") + 1000 + len(" for the rules.\n"))
 
-    def test_an_import_at_the_end_of_a_sentence_drops_the_full_stop(self) -> None:
+    def test_an_import_at_the_end_of_a_sentence_keeps_the_full_stop(self) -> None:
         self.repo("r")
-        self.write("r/rules.md", filler(500))
-        self.write("r/CLAUDE.md", "The rules are in @rules.md.\n")
-        self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["rules.md"])
+        self.write("r/rules.md", "RULES")
+        path = self.write("r/CLAUDE.md", "The rules are in @rules.md.\nNext line.\n")
+        entry = self.claude()
+        self.assertEqual([Path(p).name for p in entry["imports"]], ["rules.md"])
+        text, _ = primer_budget.expand(path, "at-path", 4)
+        self.assertEqual(text, "The rules are in RULES.\nNext line.\n")
 
     def test_a_code_span_a_fence_and_a_quoted_path_are_not_imports(self) -> None:
+        # Each line would be an import if the guard named beside it were removed:
+        # the `@` follows a space, so only the span, fence or quote rule stops it.
         self.repo("r")
         self.write("r/rules.md", filler(1000))
-        text = "```\n@rules.md\n```\nMention `@rules.md` here, and \"@rules.md\" there.\n"
+        for text in (
+            "Run `cat @rules.md` to see them.\n",                 # code span
+            "Run ``cat @rules.md`` to see them.\n",               # double-backtick span
+            "```\ncat @rules.md\n```\n",                          # fence
+            "````\n```\ncat @rules.md\n```\nstill @rules.md\n````\n",  # a shorter fence inside a longer one
+            "~~~\n```\n@rules.md\n~~~\n",                        # the other fence character does not close it
+            "See \"@rules.md\" there.\n",                         # quoted
+        ):
+            with self.subTest(text=text):
+                self.write("r/CLAUDE.md", text)
+                entry = self.claude()
+                self.assertNotIn("imports", entry)
+                self.assertEqual(entry["bytes"], len(text))
+
+    def test_an_at_sign_inside_a_word_a_url_or_brackets_is_not_an_import(self) -> None:
+        self.repo("r")
+        self.write("r/rules.md", filler(1000))
+        text = "See (@rules.md), https://example.test/@rules.md and a/@rules.md.\n"
         self.write("r/CLAUDE.md", text)
-        entry = self.claude()
-        self.assertNotIn("imports", entry)
-        self.assertEqual(entry["bytes"], len(text))
+        self.assertNotIn("imports", self.claude())
+
+    def test_text_after_a_closed_fence_is_read_again(self) -> None:
+        self.repo("r")
+        self.write("r/rules.md", filler(1000))
+        self.write("r/CLAUDE.md", "```\ncode\n```\nSee @rules.md here.\n")
+        self.assertEqual([Path(p).name for p in self.claude()["imports"]], ["rules.md"])
 
     def test_a_mention_that_names_no_file_is_left_alone(self) -> None:
         self.repo("r")
@@ -215,17 +258,42 @@ class RuleFolders(Tree):
         self.write("r/.agents/rules/none.md", "rule with no frontmatter\n")
         self.assertEqual(self.loaded("antigravity", "r"), ["r/AGENTS.md", "r/.agents/rules/on.md"])
 
+    def test_antigravity_reads_frontmatter_with_crlf_line_endings_and_a_bom(self) -> None:
+        # Round 2: keeping the bytes on disk left a \r on every frontmatter line,
+        # and `trigger: always_on\r` matched nothing, so the rule vanished.
+        self.repo("r")
+        self.write("r/AGENTS.md")
+        body = filler(30000)
+        (self.root / "r/.agents/rules").mkdir(parents=True)
+        for name, raw in (
+            ("lf.md", ("---\ntrigger: always_on\n---\n" + body).encode()),
+            ("crlf.md", ("---\r\ntrigger: always_on\r\n---\r\n" + body).encode()),
+            ("bom.md", b"\xef\xbb\xbf" + ("---\ntrigger: always_on\n---\n" + body).encode()),
+        ):
+            (self.root / "r/.agents/rules" / name).write_bytes(raw)
+        entries = primer_budget.resolve("antigravity", self.root / "r", RULES, top=self.root)
+        self.assertEqual(sorted(Path(e["path"]).name for e in entries), ["AGENTS.md", "bom.md", "crlf.md", "lf.md"])
+        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
+        self.assertEqual(levels["antigravity"], "over-limit")
+
+    def test_claude_code_reads_paths_frontmatter_with_crlf_line_endings_and_a_bom(self) -> None:
+        self.repo("r")
+        self.write("r/CLAUDE.md")
+        (self.root / "r/.claude/rules").mkdir(parents=True)
+        (self.root / "r/.claude/rules/crlf.md").write_bytes(b'---\r\npaths:\r\n  - "src/**"\r\n---\r\nrule\r\n')
+        (self.root / "r/.claude/rules/bom.md").write_bytes(b'\xef\xbb\xbf---\npaths:\n  - "src/**"\n---\nrule\n')
+        self.assertEqual(self.loaded("claude-code", "r"), ["r/CLAUDE.md"])
+
     def test_codex_reads_the_budget_and_extra_names_from_its_config(self) -> None:
         self.repo("r")
         self.write("r/TEAM.md", filler(40000))
-        home = self.root / "home"
-        self.assertEqual(self.loaded("codex", "r", home=home), [])
-        self.write("home/.codex/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\nproject_doc_max_bytes = 65536\n')
-        self.assertEqual(self.loaded("codex", "r", home=home), ["r/TEAM.md"])
-        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, home=home, top=self.root)}
+        self.assertEqual(self.loaded("codex", "r"), [])
+        self.write("codex-home/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\nproject_doc_max_bytes = 65536\n')
+        self.assertEqual(self.loaded("codex", "r"), ["r/TEAM.md"])
+        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
         self.assertEqual(levels["codex"], "ok")
-        self.write("home/.codex/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
-        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, home=home, top=self.root)}
+        self.write("codex-home/config.toml", 'project_doc_fallback_filenames = ["TEAM.md"]\n')
+        levels = {f["harness"]: f["level"] for f in primer_budget.check(self.root / "r", RULES, top=self.root)}
         self.assertEqual(levels["codex"], "over-limit")
 
 

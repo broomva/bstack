@@ -208,12 +208,12 @@ if [ -f "$CLAUDE" ]; then
     # Through an import, the sentence may sit mid-line, as it does in an
     # AGENTS.md written by an earlier template.
     if grep -qE "^(Twenty|20) irreducible building blocks" "$CLAUDE" ||
-       { [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qiE "(twenty|20) irreducible building blocks" "$CLAUDE"; }; then
+       { [ "$CLAUDE_IMPORTS_AGENTS" = "1" ] && grep -qiE "(^|[^[:alnum:]])(twenty|20) irreducible building blocks" "$CLAUDE"; }; then
         ok "primitive count header reads Twenty/20"
     else
         ACTUAL=$(grep -oE "^(One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|[0-9]+) irreducible" "$CLAUDE" | head -1)
         gap "primitive count header off (expected 'Twenty irreducible'; saw '$ACTUAL')" \
-            "edit CLAUDE.md → 'Bstack Core Automation Primitives' header"
+            "edit the 'Bstack Core Automation Primitives' header (in AGENTS.md when CLAUDE.md imports it)"
     fi
 
     for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
@@ -225,7 +225,7 @@ if [ -f "$CLAUDE" ]; then
             ok "P$n section present through the import"
         else
             gap "P$n row missing in primitives table" \
-                "add row to CLAUDE.md primitives table"
+                "add the row to the primitives table (in AGENTS.md when CLAUDE.md imports it)"
         fi
     done
 fi

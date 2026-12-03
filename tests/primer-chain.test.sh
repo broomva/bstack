@@ -110,7 +110,9 @@ refuse "an import named inside a code span is not read as an import" 'CLAUDE.md 
 {
     sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/AGENTS.md.template" |
         sed -E 's/^(\| P20 \| .*\|)[^|]*\|$/\1  |/'
-    printf '\n## Other\n\n| a | b | c | d | e |\n|---|---|---|---|---|\n| x | P20 | y | z | not a trigger |\n'
+    # P20 sits in the first cell, where the primitives table keeps its ids, and
+    # the fifth cell is filled: without the reset this row would pass for P20.
+    printf '\n## Other\n\n| a | b | c | d | e |\n|---|---|---|---|---|\n| P20 | w | x | y | not a trigger |\n'
 } > "$BROOMVA_WORKSPACE/AGENTS.md"
 sed 's/{{WORKSPACE_NAME}}/demo/g' "$ROOT/assets/templates/CLAUDE.md.template" > "$BROOMVA_WORKSPACE/CLAUDE.md"
 out="$(bash "$ROOT/scripts/doctor.sh" 2>&1 || true)"
