@@ -94,7 +94,7 @@ The twenty primitives. Each closes one specific failure mode that drifts into en
 | **P17** | Lens-Routed Request Articulation (`broomva/role-x` skill, planned) | flat-dispatch fan-out failing to load domain context; agents performing tasks without the typed lens (legal review vs design vs research) that shapes the correct quality_bar |
 | **P18** | Format-Follows-Audience Discipline | markdown-by-default for everything regardless of audience; long specs nobody reads; ASCII pseudo-diagrams + unicode-color-approximation when SVG-in-HTML is the correct primitive |
 | **P19** | Orchestration-Mechanism Selection Discipline | implicit between-reflex handoffs ("continue please"); using wrong mechanism for work shape (/goal on work that must outlive the session, persist on work that fits in one session, /loop on event wait); the autonomous arc broken by missing-mechanism failure |
-| **P20** | Cross-Model Adversarial Review Gate (`broomva/cross-review` skill) | same-model echo chamber; writer self-validates own work; AI slop (over-engineered abstractions, template-paste, unnecessary wrappers) merged because no different evaluator scored ≥7/10 |
+| **P20** | Cross-Model Adversarial Review Gate (`broomva/cross-review` skill, v2.1 Live) | same-model echo chamber; writer self-validates own work; unverified changes merged without independent blinded cross-vendor P20 v2.1 `APPROVE` (majority quorum, reproduced-BLOCKER bypass, reviewed SHA; legacy v1 ≥7/10 still accepted) |
 
 Full reference: see [references/primitives.md](references/primitives.md). The operating rule for one primitive: `bstack primitive <Pn>`, from [references/primer-rules.md](references/primer-rules.md).
 

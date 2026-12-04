@@ -448,21 +448,21 @@ Decision logic:
 
 **How**: Before any substantive PR merges, fire a cross-model adversarial gate. Three strata, ordered by strength:
 
-| Strata | Mechanism | When |
+| Strata | Mechanism (P20 v2.1 Live default; legacy v1 fallback in parentheses) | When |
 |---|---|---|
-| **A** True cross-vendor | `codex exec -c sandbox_mode=read-only` reads diff + scores, invoked as the cross-review skill's strata table gives it | Codex CLI installed |
-| **B** Cross-context same-model | Fresh `Agent` subagent under devil's-advocate brief | Always available |
-| **C** Composed existing skills | `superpowers:constructive-dissent`, `devils-advocate`, `pr-review-toolkit:*` (×5), `critique`, `premortem`, `plan-*-review` | Always — the toolkit P20 makes mandatory |
+| **A** Cross-vendor (OpenAI) | Blinded OpenAI / Codex evaluator reading the Neutral Review Packet (`p20-review-prompt.v2.1.md`) | Default panel lane A |
+| **B** Independent evaluator (Anthropic) | Blinded Anthropic / Claude fresh-context evaluator (v1 fallback: same-model fresh `Agent` subagent under devil's-advocate brief) | Default panel lane B (always available) |
+| **C** Independent evaluator (Google / composed) | Blinded Google / Gemini evaluator (v1 fallback: composed adversarial skills) | Default panel lane C (3-vendor majority quorum `2/3`) |
 
-Scoring: anti-slop ≥ 7/10 to pass. No fixed number of rounds: `cross-review round budget` says whether another round may run, and the cross-review skill (SKILL.md, "The round budget is dynamic") is the one description of how it decides. Verdict + round ledger logged in PR comments + Linear ticket. Implementation: `broomva/cross-review` skill.
+Scoring & Verdict (**P20 v2.1 Live**, cut over 2026-12-04): reviewers never pick a raw 0–10 score or decide merge eligibility. Build a mechanically verified Neutral Review Packet (`p20_v2_verify.py packet`, auto-classifying `code`/`ops`/`spec`/`knowledge`/`general` tiers with union Block 2 constraints), dispatch blinded cross-vendor reviewers (Strata A OpenAI, B Anthropic, C Google), and let deterministic code (`p20_v2_verify.py decide --policy majority`) derive the 5-axis quality profile (`/15`), enforce `majority` quorum (`>= floor(N/2)+1` distinct vendors, with any lone reproduced `BLOCKER` bypassing quorum), emit a live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 strata=... sha=... v=2.1 policy=majority packet=sha256:...` marker read natively by `p9`, and append daily telemetry (`daily-digest`). Legacy v1 (`P20-VERDICT: PASS score>=7/10` + `round-budget.sh`) remains accepted for backward compatibility. Implementation: `broomva/cross-review` skill.
 
-**Invariant**: substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without cross-model adversarial verdict ≥ 7/10. Self-review by the writing model is forbidden as the *sole* verdict. The gate fires *before* P4 auto-merge — not after merge as code review.
+**Invariant**: substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (`>= 10/15`, packet digest verified by `p20_v2_verify.py`, marker/SHA/strata enforced by `p9`; legacy v1 `PASS >= 7/10` still accepted). Self-review by the writing model is forbidden as the *sole* verdict. The gate fires *before* P4 auto-merge — not after merge as code review.
 
 **Review policy file**: a `REVIEW.md` at the repo root states the passes (bugs · security · compliance against `spec.md` + `plan.md`), what counts as Important, and the nit cap. Stratum B and C reviewers load it. Template: `references/templates/REVIEW.md`.
 
 ### P20 Reflexive Trigger Rule (binding on every agent)
 
-1. **Before pushing substantive PRs** — fire the gate (Strata A if Codex, else B+C). Score + verdict precede push.
+1. **Before pushing substantive PRs** — fire the P20 v2.1 3-vendor gate (Strata A/B/C majority `2/3`, or legacy v1 fallback). Score + verdict precede push.
 2. **When verdict < 7** — fix → rescore, record the round with `cross-review round record-round`, and ask `cross-review round budget` before starting another. When the budget refuses, it prints why: follow the cross-review skill for the status it returned. It is never a request to the owner for permission to run more rounds.
 3. **When the writer is the only model in the loop** — STOP. Strata B at minimum is mandatory.
 4. **When tempted to skip P20 because "small PR"** — threshold is *substantive* (>200 LOC OR public API OR multi-file OR governance). Trivial PRs (typo fix, single-file doc) exempt; everything else fires.
