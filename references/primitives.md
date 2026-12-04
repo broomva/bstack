@@ -448,15 +448,15 @@ Decision logic:
 
 **How**: Before any substantive PR merges, fire a cross-model adversarial gate. Three strata, ordered by strength:
 
-| Strata | Mechanism | When |
+| Strata | Mechanism (P20 v2.1 Live default; legacy v1 fallback in parentheses) | When |
 |---|---|---|
-| **A** True cross-vendor | `codex exec -c sandbox_mode=read-only` reads diff + scores, invoked as the cross-review skill's strata table gives it | Codex CLI installed |
-| **B** Cross-context same-model | Fresh `Agent` subagent under devil's-advocate brief | Always available |
-| **C** Composed existing skills | `superpowers:constructive-dissent`, `devils-advocate`, `pr-review-toolkit:*` (×5), `critique`, `premortem`, `plan-*-review` | Always — the toolkit P20 makes mandatory |
+| **A** Cross-vendor (OpenAI) | Blinded OpenAI / Codex evaluator reading the Neutral Review Packet (`p20-review-prompt.v2.1.md`) | Default panel lane A |
+| **B** Independent evaluator (Anthropic) | Blinded Anthropic / Claude fresh-context evaluator (v1 fallback: same-model fresh `Agent` subagent under devil's-advocate brief) | Default panel lane B (always available) |
+| **C** Independent evaluator (Google / composed) | Blinded Google / Gemini evaluator (v1 fallback: composed adversarial skills) | Default panel lane C (3-vendor majority quorum `2/3`) |
 
 Scoring & Verdict (**P20 v2.1 Live**, cut over 2026-12-04): reviewers never pick a raw 0–10 score or decide merge eligibility. Build a mechanically verified Neutral Review Packet (`p20_v2_verify.py packet`, auto-classifying `code`/`ops`/`spec`/`knowledge`/`general` tiers with union Block 2 constraints), dispatch blinded cross-vendor reviewers (Strata A OpenAI, B Anthropic, C Google), and let deterministic code (`p20_v2_verify.py decide --policy majority`) derive the 5-axis quality profile (`/15`), enforce `majority` quorum (`>= floor(N/2)+1` distinct vendors, with any lone reproduced `BLOCKER` bypassing quorum), emit a live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 strata=... sha=... v=2.1 policy=majority packet=sha256:...` marker read natively by `p9`, and append daily telemetry (`daily-digest`). Legacy v1 (`P20-VERDICT: PASS score>=7/10` + `round-budget.sh`) remains accepted for backward compatibility. Implementation: `broomva/cross-review` skill.
 
-**Invariant**: substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (or legacy v1 `PASS >= 7/10`) bound to the reviewed SHA and packet hash. Self-review by the writing model is forbidden as the *sole* verdict. The gate fires *before* P4 auto-merge — not after merge as code review.
+**Invariant**: substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (`>= 10/15`, packet digest verified by `p20_v2_verify.py`, marker/SHA/strata enforced by `p9`; legacy v1 `PASS >= 7/10` still accepted). Self-review by the writing model is forbidden as the *sole* verdict. The gate fires *before* P4 auto-merge — not after merge as code review.
 
 **Review policy file**: a `REVIEW.md` at the repo root states the passes (bugs · security · compliance against `spec.md` + `plan.md`), what counts as Important, and the nit cap. Stratum B and C reviewers load it. Template: `references/templates/REVIEW.md`.
 

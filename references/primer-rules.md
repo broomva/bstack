@@ -334,20 +334,20 @@ Compositions are dynamic: Persist iterations can invoke `/goal` for sub-tasks; `
 
 **How**: Three strata, ordered by strength:
 
-| Strata | Mechanism | When |
+| Strata | Mechanism (P20 v2.1 Live default; legacy v1 fallback in parentheses) | When |
 |---|---|---|
-| **A** True cross-vendor | `codex exec -c sandbox_mode=read-only` reads diff + scores, invoked as the cross-review skill's strata table gives it | Codex CLI installed |
-| **B** Cross-context same-model | Fresh `Agent` subagent under devil's-advocate brief | Always available |
-| **C** Composed existing skills | `superpowers:constructive-dissent`, `devils-advocate`, `pr-review-toolkit:*`, `critique`, `premortem`, `plan-*-review` | Always — the toolkit P20 makes mandatory |
+| **A** Cross-vendor (OpenAI) | Blinded OpenAI / Codex evaluator reading the Neutral Review Packet (`p20-review-prompt.v2.1.md`) | Default panel lane A |
+| **B** Independent evaluator (Anthropic) | Blinded Anthropic / Claude fresh-context evaluator (v1 fallback: same-model fresh `Agent` subagent under devil's-advocate brief) | Default panel lane B (always available) |
+| **C** Independent evaluator (Google / composed) | Blinded Google / Gemini evaluator (v1 fallback: composed adversarial skills) | Default panel lane C (3-vendor majority quorum `2/3`) |
 
 Scoring & Verdict (**P20 v2.1 Live**, cut over 2026-12-04): build a verified Neutral Review Packet (`p20_v2_verify.py packet`), dispatch blinded cross-vendor strata (A OpenAI, B Anthropic, C Google) with `p20-review-prompt.v2.1.md`, and run `p20_v2_verify.py decide --policy majority` to derive the 5-axis profile (`/15`), enforce `majority` quorum with reproduced-`BLOCKER` bypass, post the live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 ... v=2.1` comment read natively by `p9`, and log daily telemetry (`daily-digest`). Legacy v1 (`PASS ≥7/10` + `round-budget.sh`) stays accepted for backward compatibility. Implementation: `broomva/cross-review` skill. The gate fires *before* P4 auto-merge — not after merge as code review.
 
-**Invariant**: Substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (or legacy v1 `PASS ≥7/10`) bound to the reviewed SHA. Self-review by the writing model is forbidden as the *sole* verdict.
+**Invariant**: Substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (or legacy v1 `PASS ≥7/10`) bound to the reviewed SHA (packet digest verified by `p20_v2_verify.py`; marker, SHA, score floor `>= 10/15`, and governance strata enforced by `p9`). Self-review by the writing model is forbidden as the *sole* verdict.
 
 **Reflexive Trigger Rule**: P20 is a reflex. Apply without being prompted:
 
 1. Before pushing substantive PRs — fire the gate (Strata A if Codex, else B+C). Score + verdict precede merge.
-2. When verdict <7 — fix → rescore, record the round with `cross-review round record-round`, and ask `cross-review round budget` before starting another. When the budget refuses, it prints why: follow the cross-review skill for the status it returned. It is never a request to the owner for permission to run more rounds.
+2. When verdict is `REVISE`/`STRUCTURAL` (or legacy v1 `<7/10`) — fix → re-verify, record the round with `cross-review round record-round`, and ask `cross-review round budget` before starting another. When the budget refuses, it prints why: follow the cross-review skill for the status it returned. It is never a request to the owner for permission to run more rounds.
 3. When the writer is the only model in the loop — STOP. Strata B at minimum is mandatory.
 4. When tempted to skip P20 because "small PR" — threshold is *substantive* (>200 LOC OR public API OR multi-file OR governance). Trivial (typo, single-file doc) exempt.
 5. P20 sits between Empirical (P11) validation and Pipeline (P4) auto-merge — does not replace either.
@@ -377,7 +377,7 @@ User intent → Lens (P17) intake → Snapshot (P15) → Orchestrate (P19) mecha
   → Code written + Empirical (P11) parallel watchers → PR via Pipeline (P4)
   → Wait (P9) CI watch + heal loop
   → Empirical (P11) deploy verification (preview URL, screenshots, browser session)
-  → Cross-Review (P20) gate (Strata A or B+C, ≥7/10) → if pass, Pipeline (P4) auto-merge eligible
+  → Cross-Review (P20) gate (P20 v2.1 `APPROVE >= 10/15` across blinded Strata A/B/C, or legacy v1 `PASS >= 7/10`) → if pass, Pipeline (P4) auto-merge eligible
   → Merge → Hygiene (P10) post-merge cleanup via Janitor (P8) → Deploy
   → Dream (P13) for any consolidation (Bookkeeping (P6) replay first)
   → Empirical (P11) dogfood receipt → Session captured via Bridge (P1) → Knowledge via Bookkeeping (P6)

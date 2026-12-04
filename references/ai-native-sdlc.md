@@ -107,7 +107,7 @@ it. This reference adds what they lacked:
 | Course | bstack keeps | Why |
 |---|---|---|
 | Keep `CLAUDE.md` under a page; add a correction when Claude "makes a mistake twice" | `CLAUDE.md` holds invariants and `AGENTS.md` holds operations. Corrections go to memory at first sighting and crystallize into `AGENTS.md` at ≥3 (Crystallize, P16). | The L3 stability budget: governance files change rarely. A rule-of-two edit cadence on the invariants file violates it. |
-| Findings never approve or block; a code owner approves | A P20 verdict ≥7/10 gates auto-merge; the gates are the trust | Both keep separation of duties: the writing model cannot be the sole judge |
+| Findings never approve or block; a code owner approves | A P20 v2.1 `APPROVE` (or legacy v1 `≥7/10`) gates auto-merge; the gates are the trust | Both keep separation of duties: the writing model cannot be the sole judge |
 | "An adversarial reviewing agent" as the Stage-6 gate | Cross-model where available (Stratum A), fresh-context otherwise (Stratum B) | A reviewer from the same model family shares the writer's blind spots |
 | Gate merges on the eval pass rate | Advisory until a baseline is recorded (`bstack evals baseline`), then `--gate` | A gate with no baseline has no setpoint |
 | An accepted `intent.md` triggers the requirements and design pass | The trigger lists the intent and the command that drafts its spec; a person runs it | Drafting unattended needs a queue that drains past a draft that keeps failing, retries, and remembers a declined spec. Listing needs none of that and opens nothing |
