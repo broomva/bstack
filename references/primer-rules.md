@@ -340,9 +340,9 @@ Compositions are dynamic: Persist iterations can invoke `/goal` for sub-tasks; `
 | **B** Cross-context same-model | Fresh `Agent` subagent under devil's-advocate brief | Always available |
 | **C** Composed existing skills | `superpowers:constructive-dissent`, `devils-advocate`, `pr-review-toolkit:*`, `critique`, `premortem`, `plan-*-review` | Always — the toolkit P20 makes mandatory |
 
-Scoring: anti-slop ≥7/10 to pass. No fixed number of rounds: `cross-review round budget` says whether another round may run, and the cross-review skill (SKILL.md, "The round budget is dynamic") is the one description of how it decides. Verdict + round ledger logged in PR comments + Linear ticket (if workspace uses Linear). Implementation: `broomva/cross-review` skill. The gate fires *before* P4 auto-merge — not after merge as code review.
+Scoring & Verdict (**P20 v2.1 Live**, cut over 2026-12-04): build a verified Neutral Review Packet (`p20_v2_verify.py packet`), dispatch blinded cross-vendor strata (A OpenAI, B Anthropic, C Google) with `p20-review-prompt.v2.1.md`, and run `p20_v2_verify.py decide --policy majority` to derive the 5-axis profile (`/15`), enforce `majority` quorum with reproduced-`BLOCKER` bypass, post the live `P20-VERDICT: APPROVE|REVISE|STRUCTURAL score=N/15 ... v=2.1` comment read natively by `p9`, and log daily telemetry (`daily-digest`). Legacy v1 (`PASS ≥7/10` + `round-budget.sh`) stays accepted for backward compatibility. Implementation: `broomva/cross-review` skill. The gate fires *before* P4 auto-merge — not after merge as code review.
 
-**Invariant**: Substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without cross-model adversarial verdict ≥7/10. Self-review by the writing model is forbidden as the *sole* verdict.
+**Invariant**: Substantive PRs (>200 LOC OR public API change OR multi-file OR governance-class) cannot merge without an independent P20 v2.1 `APPROVE` (or legacy v1 `PASS ≥7/10`) bound to the reviewed SHA. Self-review by the writing model is forbidden as the *sole* verdict.
 
 **Reflexive Trigger Rule**: P20 is a reflex. Apply without being prompted:
 

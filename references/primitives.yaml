@@ -238,7 +238,7 @@ primitives:
     category: safety
     mechanism:
       type: skill
-      spec: "broomva/cross-review — Strata A (cross-vendor) / B (fresh subagent) / C (composed adversarial skills); ≥7/10 score gate"
+      spec: "broomva/cross-review (P20 v2.1 Live) — Neutral Review Packet + tier-scoped constraints + blinded 3-vendor panel (Strata A/B/C) + deterministic majority gate (reproduced-BLOCKER bypass, derived /15 profile) + live P20-VERDICT v=2.1 enforced by p9 (legacy v1 ≥7/10 still accepted)"
     invariant: "Same model that writes the code cannot be the final judge of the code"
     failure_mode: "single-model echo chamber; AI slop merged because writer self-validated"
     skill_repo: broomva/cross-review
