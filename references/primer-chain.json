@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "verified": "2026-12-03",
-  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it. Nothing reads `harnesses`: it is kept by hand, and scripts/primer-chain-probe.sh says when a statement under `confirmed_by_the_probe` no longer holds.",
+  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it. `harnesses` is kept by hand: the same test checks the two byte brackets in it against the probe's fixture and reads nothing else there, and scripts/primer-chain-probe.sh says when a statement under `confirmed_by_the_probe` no longer holds.",
   "limits": {
     "codex_chain_bytes": 32768,
     "antigravity_file_bytes": 24000,
@@ -38,7 +38,7 @@
       "confirmed_by_the_probe": [
         "AGENTS.md files load from the nearest Git root down to the start folder, and nothing below it",
         "AGENTS.override.md replaces AGENTS.md in its own folder",
-        "the chain is cut between 31,000 and 34,500 bytes"
+        "the chain is cut between 31,055 and 34,613 bytes"
       ],
       "seen_once_outside_the_probe": [
         "the 32,768 bytes are shared by the whole chain: with a 21,426-byte root file, a nested file was cut near its 11,000th byte; with a 44 KB root file, a nested file did not load at all",
@@ -52,13 +52,16 @@
     },
     "antigravity": {
       "source": "https://antigravity.google/docs/rules/",
-      "tool": "agy (Antigravity CLI)",
-      "confirmed_by_the_probe": [],
+      "tool": "agy (Antigravity CLI) 1.5.23",
+      "confirmed_by_the_probe": [
+        "AGENTS.md files load from the start folder up to the nearest Git root, and nothing below the start folder",
+        "a file is cut between 23,130 and 25,608 bytes"
+      ],
       "seen_once_outside_the_probe": [
-        "on 2026-12-03, before the CLI's login expired: AGENTS.md loads from the start folder up to the nearest Git root, and a GEMINI.md that is a link to AGENTS.md is not loaded twice"
+        "a GEMINI.md that is a link to AGENTS.md is not loaded twice"
       ],
       "from_documentation": [
-        "each file is cut at 24,000 bytes, after `@[label](path)` includes are expanded",
+        "the cut is at 24,000 bytes per file, after `@[label](path)` includes are expanded",
         "AGENTS.md and GEMINI.md are also read from .agents/",
         ".agents/rules/*.md loads according to its `trigger:` frontmatter",
         "always-on rules share a 20,000-token budget"

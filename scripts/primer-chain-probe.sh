@@ -12,9 +12,9 @@
 # references/primer-chain.md and primer-chain.json, change the expectation here,
 # and set `verified` in the JSON to the day you ran it.
 #
-# Codex's size limit is bracketed, not pinned: a marker a little before its
-# documented cut must be seen, and one a little after it must not. The same file
-# brackets Antigravity's documented cut, which no session has measured yet.
+# A size limit is bracketed, not pinned: a marker a little before the documented
+# cut must be seen, and one a little after it must not. One file brackets both
+# Codex's cut and Antigravity's.
 #
 # It starts real model sessions (about twenty short ones), so each CLI must be
 # installed and logged in. A harness that is missing or not logged in is reported
@@ -70,7 +70,6 @@ open(sys.argv[1], "w").write(out + line * 20)
 PY
 
 # What each harness was seen to load on the `verified` date, per start folder.
-# NOT-MEASURED marks a case no session has confirmed yet: its first run is reported, not judged.
 expected() {
     case "$1 $2" in
         "claude-code outer")            echo "ZEBRA-OUTER-CLAUDE" ;;
@@ -92,7 +91,7 @@ expected() {
         "antigravity outer")            echo "ZEBRA-OUTER-AGENTS" ;;
         "antigravity outer/sub")        echo "ZEBRA-OUTER-AGENTS ZEBRA-SUB-AGENTS" ;;
         "antigravity outer/inner/deep") echo "ZEBRA-INNER-AGENTS" ;;
-        "antigravity limit")            echo "NOT-MEASURED" ;;
+        "antigravity limit")            echo "ZEBRA-LIMIT-START ZEBRA-LIMIT-TWENTYTHREE" ;;
     esac
 }
 
@@ -131,10 +130,6 @@ for harness in "$@"; do
         got="$(printf '%s' "$answer" | grep -oE 'ZEBRA-[A-Z-]+[A-Z]' | sort -u | tr '\n' ' ' | sed 's/ $//')"
         if [ -z "$got" ] && ! printf '%s' "$answer" | grep -q 'NONE'; then
             echo "$harness @ $folder: no answer (is the CLI logged in?): $(printf '%s' "$answer" | head -c 120)"
-            continue
-        fi
-        if [ "$want" = "NOT-MEASURED" ]; then
-            echo "$harness @ $folder: first measurement, saw '${got:-NONE}'. Record it in expected() and in references/primer-chain.json"
             continue
         fi
         probed=$((probed + 1))

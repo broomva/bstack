@@ -14,13 +14,17 @@ A primer is the instruction file a harness injects into every session: `AGENTS.m
 | Also loaded | `.claude/rules/` | Names set in `config.toml` | `.agents/rules/`, `@[label](path)` includes |
 | User-level file | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-**How much of this was measured.** `scripts/primer-chain-probe.sh` starts real sessions, with a marker word in each primer file, and asks each session which words it was given. On 2026-12-03, with Claude Code 2.1.332 and codex-cli 0.171.0, 16 sessions matched what the script records:
+**How much of this was measured.** `scripts/primer-chain-probe.sh` starts real sessions, with a marker word in each primer file, and asks each session which words it was given. On 2026-12-03, with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI 1.5.23, 20 sessions matched what the script records:
 
 - for Claude Code and Codex, which primer files load and from which folders above the start folder (the first two rows), and that nothing below the start folder is loaded at session start;
 - Claude Code's `@path` expansion, on its own line and inside a sentence, and not inside a code span;
-- Codex's cut, which fell between 31,000 and 34,500 bytes.
+- Codex's cut, which fell between 31,055 and 34,613 bytes;
+- for Antigravity, that `AGENTS.md` loads from the start folder up to the nearest Git root and nothing below the start folder;
+- Antigravity's cut, which fell between 23,130 and 25,608 bytes.
 
-Seen in one-off sessions the same day, and not part of the probe: Claude Code loading a nested primer once the agent read a file beside it, and Codex not doing so; Codex's budget being shared along the chain; and Antigravity's first two rows, before its CLI's login expired. From documentation alone: Antigravity's 24,000-byte cut and `.agents/` names; Claude Code's 200 lines, four levels and what it keeps of a file; and the last two rows. The probe has a fixture that will report Antigravity's cut the first time it runs logged in, and none for the `.agents/` names. The JSON file lists each statement under the heading that says how it is known.
+Each pair is where the last marker a session saw ends and where the first one it did not see ends.
+
+Seen in one-off sessions the same day, and not part of the probe: Claude Code loading a nested primer once the agent read a file beside it, and Codex not doing so; Codex's budget being shared along the chain; and Antigravity not loading twice a `GEMINI.md` that is a link to `AGENTS.md`. From documentation alone: the exact 24,000 bytes of Antigravity's cut, and its `.agents/` names; Claude Code's 200 lines, four levels and what it keeps of a file; and the last two rows. The probe has no fixture for the `.agents/` names. The JSON file lists each statement under the heading that says how it is known.
 
 Three consequences follow, and each one has cost a session its instructions:
 
@@ -54,4 +58,4 @@ bstack ships no size check for a workspace's primer: it cannot say truthfully wh
 
 For your own primer, compare `wc` with the limits in the table, and remember that Codex's limit is for the whole chain: a file that fits can still be cut when files in the folders above it share the budget.
 
-The limits are measurements of other people's software, so they carry a date: `verified` in `primer-chain.json`. RELEASE.md has the maintainer re-run `scripts/primer-chain-probe.sh`, from a bstack checkout, once that date is more than 180 days old. The probe does not read your primer: it builds a scratch tree and asks each installed harness what it loaded from it. It compares each session with the result recorded in the script, so a harness that has changed shows as a MISMATCH. It brackets Codex's cut: a marker shortly before the documented 32,768 bytes must be seen and one shortly after must not.
+The limits are measurements of other people's software, so they carry a date: `verified` in `primer-chain.json`. RELEASE.md has the maintainer re-run `scripts/primer-chain-probe.sh`, from a bstack checkout, once that date is more than 180 days old. The probe does not read your primer: it builds a scratch tree and asks each installed harness what it loaded from it. It compares each session with the result recorded in the script, so a harness that has changed shows as a MISMATCH. It brackets each cut: a marker shortly before the documented size must be seen and one shortly after must not.

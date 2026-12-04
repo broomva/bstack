@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -238,6 +239,43 @@ class TheShippedTemplateFits(Tree):
         self.assertIn("\n@AGENTS.md\n", text)
         self.assertNotIn("| P1 |", text)
         self.assertNotIn("Short-name index", text)
+
+
+class TheRecordedCutsAreWhereTheProbePutsItsMarkers(unittest.TestCase):
+    """The record states each harness's cut as two byte offsets. They are the ends of
+    the last marker the probe expects a session to see and of the first it expects
+    unseen, in the file the probe itself generates."""
+
+    PROBE = (REPO / "scripts" / "primer-chain-probe.sh").read_text(encoding="utf-8")
+
+    def marker_ends(self) -> dict[str, int]:
+        generator = re.search(r"^python3 -I - \"\$ROOT/limit/AGENTS\.md\" <<'PY'\n(.*?)^PY$", self.PROBE, re.MULTILINE | re.DOTALL)
+        self.assertIsNotNone(generator, "the probe no longer generates limit/AGENTS.md the way this test reads")
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "AGENTS.md"
+            subprocess.run([sys.executable, "-I", "-c", generator.group(1), str(target)], check=True)
+            raw = target.read_bytes()
+        return {m.group(1).decode(): m.end() for m in re.finditer(rb"ZEBRA-LIMIT-([A-Z]+)", raw)}
+
+    def expected_seen(self, harness: str) -> list[str]:
+        line = re.search(rf'^\s*"{harness} limit"\)\s*echo "([^"]*)" ;;$', self.PROBE, re.MULTILINE)
+        self.assertIsNotNone(line, f"no recorded answer for the {harness} limit case")
+        return [word[len("ZEBRA-LIMIT-"):] for word in line.group(1).split()]
+
+    def test_each_recorded_bracket_is_the_last_marker_seen_and_the_first_unseen(self) -> None:
+        ends = self.marker_ends()
+        order = sorted(ends, key=ends.get)
+        self.assertEqual(order, ["START", "TWENTYTHREE", "TWENTYFIVE", "THIRTYONE", "THIRTYFOUR"])
+        record = json.loads((REPO / "references" / "primer-chain.json").read_text(encoding="utf-8"))["harnesses"]
+        doc = (REPO / "references" / "primer-chain.md").read_text(encoding="utf-8")
+        for harness, name, sentence in (("codex", "Codex", "the chain is cut between {} and {} bytes"),
+                                        ("antigravity", "Antigravity", "a file is cut between {} and {} bytes")):
+            seen = self.expected_seen(harness)
+            self.assertEqual(sorted(seen, key=ends.get), order[:len(seen)], f"{harness}: the markers seen are not the first ones in the file")
+            self.assertLess(len(seen), len(order), f"{harness}: no marker is left unseen, so the cut has no upper bound")
+            low, high = f"{ends[order[len(seen) - 1]]:,}", f"{ends[order[len(seen)]]:,}"
+            self.assertIn(sentence.format(low, high), record[harness]["confirmed_by_the_probe"])
+            self.assertIn(f"- {name}'s cut, which fell between {low} and {high} bytes", doc)
 
 
 if __name__ == "__main__":
