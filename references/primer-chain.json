@@ -52,13 +52,16 @@
     },
     "antigravity": {
       "source": "https://antigravity.google/docs/rules/",
-      "tool": "agy (Antigravity CLI)",
-      "confirmed_by_the_probe": [],
+      "tool": "agy (Antigravity CLI) 1.5.23",
+      "confirmed_by_the_probe": [
+        "AGENTS.md files load from the start folder up to the nearest Git root, and nothing below the start folder",
+        "a file is cut between 23,000 and 25,500 bytes"
+      ],
       "seen_once_outside_the_probe": [
-        "on 2026-12-03, before the CLI's login expired: AGENTS.md loads from the start folder up to the nearest Git root, and a GEMINI.md that is a link to AGENTS.md is not loaded twice"
+        "a GEMINI.md that is a link to AGENTS.md is not loaded twice"
       ],
       "from_documentation": [
-        "each file is cut at 24,000 bytes, after `@[label](path)` includes are expanded",
+        "the cut is at 24,000 bytes per file, after `@[label](path)` includes are expanded",
         "AGENTS.md and GEMINI.md are also read from .agents/",
         ".agents/rules/*.md loads according to its `trigger:` frontmatter",
         "always-on rules share a 20,000-token budget"

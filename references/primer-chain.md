@@ -14,13 +14,15 @@ A primer is the instruction file a harness injects into every session: `AGENTS.m
 | Also loaded | `.claude/rules/` | Names set in `config.toml` | `.agents/rules/`, `@[label](path)` includes |
 | User-level file | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` | `~/.gemini/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-**How much of this was measured.** `scripts/primer-chain-probe.sh` starts real sessions, with a marker word in each primer file, and asks each session which words it was given. On 2026-12-03, with Claude Code 2.1.332 and codex-cli 0.171.0, 16 sessions matched what the script records:
+**How much of this was measured.** `scripts/primer-chain-probe.sh` starts real sessions, with a marker word in each primer file, and asks each session which words it was given. On 2026-12-03, with Claude Code 2.1.332, codex-cli 0.171.0 and the Antigravity CLI 1.5.23, 20 sessions matched what the script records:
 
 - for Claude Code and Codex, which primer files load and from which folders above the start folder (the first two rows), and that nothing below the start folder is loaded at session start;
 - Claude Code's `@path` expansion, on its own line and inside a sentence, and not inside a code span;
-- Codex's cut, which fell between 31,000 and 34,500 bytes.
+- Codex's cut, which fell between 31,000 and 34,500 bytes;
+- for Antigravity, that `AGENTS.md` loads from the start folder up to the nearest Git root and nothing below the start folder;
+- Antigravity's cut, which fell between 23,000 and 25,500 bytes.
 
-Seen in one-off sessions the same day, and not part of the probe: Claude Code loading a nested primer once the agent read a file beside it, and Codex not doing so; Codex's budget being shared along the chain; and Antigravity's first two rows, before its CLI's login expired. From documentation alone: Antigravity's 24,000-byte cut and `.agents/` names; Claude Code's 200 lines, four levels and what it keeps of a file; and the last two rows. The probe has a fixture that will report Antigravity's cut the first time it runs logged in, and none for the `.agents/` names. The JSON file lists each statement under the heading that says how it is known.
+Seen in one-off sessions the same day, and not part of the probe: Claude Code loading a nested primer once the agent read a file beside it, and Codex not doing so; Codex's budget being shared along the chain; and Antigravity not loading twice a `GEMINI.md` that is a link to `AGENTS.md`. From documentation alone: the exact 24,000 bytes of Antigravity's cut, and its `.agents/` names; Claude Code's 200 lines, four levels and what it keeps of a file; and the last two rows. The probe has no fixture for the `.agents/` names. The JSON file lists each statement under the heading that says how it is known.
 
 Three consequences follow, and each one has cost a session its instructions:
 
