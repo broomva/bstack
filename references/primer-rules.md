@@ -346,7 +346,7 @@ Scoring & Verdict (**P20 v2.1 Live**, cut over 2026-12-04): build a verified Neu
 
 **Reflexive Trigger Rule**: P20 is a reflex. Apply without being prompted:
 
-1. Before pushing substantive PRs — fire the gate (Strata A if Codex, else B+C). Score + verdict precede merge.
+1. Before pushing substantive PRs — fire the P20 v2.1 3-vendor gate (Strata A/B/C majority `2/3`, or legacy v1 fallback). Score + verdict precede merge.
 2. When verdict is `REVISE`/`STRUCTURAL` (or legacy v1 `<7/10`) — fix → re-verify, record the round with `cross-review round record-round`, and ask `cross-review round budget` before starting another. When the budget refuses, it prints why: follow the cross-review skill for the status it returned. It is never a request to the owner for permission to run more rounds.
 3. When the writer is the only model in the loop — STOP. Strata B at minimum is mandatory.
 4. When tempted to skip P20 because "small PR" — threshold is *substantive* (>200 LOC OR public API OR multi-file OR governance). Trivial (typo, single-file doc) exempt.
