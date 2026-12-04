@@ -268,13 +268,14 @@ class TheRecordedCutsAreWhereTheProbePutsItsMarkers(unittest.TestCase):
         self.assertEqual(order, ["START", "TWENTYTHREE", "TWENTYFIVE", "THIRTYONE", "THIRTYFOUR"])
         record = json.loads((REPO / "references" / "primer-chain.json").read_text(encoding="utf-8"))["harnesses"]
         doc = (REPO / "references" / "primer-chain.md").read_text(encoding="utf-8")
-        for harness, sentence in (("codex", "the chain is cut between {} and {} bytes"), ("antigravity", "a file is cut between {} and {} bytes")):
+        for harness, name, sentence in (("codex", "Codex", "the chain is cut between {} and {} bytes"),
+                                        ("antigravity", "Antigravity", "a file is cut between {} and {} bytes")):
             seen = self.expected_seen(harness)
             self.assertEqual(sorted(seen, key=ends.get), order[:len(seen)], f"{harness}: the markers seen are not the first ones in the file")
             self.assertLess(len(seen), len(order), f"{harness}: no marker is left unseen, so the cut has no upper bound")
             low, high = f"{ends[order[len(seen) - 1]]:,}", f"{ends[order[len(seen)]]:,}"
             self.assertIn(sentence.format(low, high), record[harness]["confirmed_by_the_probe"])
-            self.assertIn(f"between {low} and {high} bytes", doc)
+            self.assertIn(f"- {name}'s cut, which fell between {low} and {high} bytes", doc)
 
 
 if __name__ == "__main__":

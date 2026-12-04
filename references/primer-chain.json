@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "verified": "2026-12-03",
-  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it. Nothing reads `harnesses`: it is kept by hand, and scripts/primer-chain-probe.sh says when a statement under `confirmed_by_the_probe` no longer holds.",
+  "note": "What each agent harness was seen or is documented to load as a primer, and the sizes it keeps. This file is the record behind references/primer-chain.md. `limits` is read by tests/test_primer_import.py, which holds the shipped template to it. `harnesses` is kept by hand: the same test checks the two byte brackets in it against the probe's fixture and reads nothing else there, and scripts/primer-chain-probe.sh says when a statement under `confirmed_by_the_probe` no longer holds.",
   "limits": {
     "codex_chain_bytes": 32768,
     "antigravity_file_bytes": 24000,
