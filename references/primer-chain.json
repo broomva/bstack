@@ -38,7 +38,7 @@
       "confirmed_by_the_probe": [
         "AGENTS.md files load from the nearest Git root down to the start folder, and nothing below it",
         "AGENTS.override.md replaces AGENTS.md in its own folder",
-        "the chain is cut between 31,000 and 34,500 bytes"
+        "the chain is cut between 31,055 and 34,613 bytes"
       ],
       "seen_once_outside_the_probe": [
         "the 32,768 bytes are shared by the whole chain: with a 21,426-byte root file, a nested file was cut near its 11,000th byte; with a 44 KB root file, a nested file did not load at all",
@@ -55,7 +55,7 @@
       "tool": "agy (Antigravity CLI) 1.5.23",
       "confirmed_by_the_probe": [
         "AGENTS.md files load from the start folder up to the nearest Git root, and nothing below the start folder",
-        "a file is cut between 23,000 and 25,500 bytes"
+        "a file is cut between 23,130 and 25,608 bytes"
       ],
       "seen_once_outside_the_probe": [
         "a GEMINI.md that is a link to AGENTS.md is not loaded twice"
