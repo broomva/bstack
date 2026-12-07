@@ -38,10 +38,10 @@ primitives:
     full_name: Linear Tickets
     category: lifecycle
     mechanism:
-      type: reflex
-      spec: "Agent reflexive rule — every work unit tracked Backlog → Done"
-    invariant: "No significant work without a ticket"
-    failure_mode: "invisible work — substantive changes ship without traceability or coordination"
+      type: composed
+      spec: "Linear as shared execution context + guarded issue creation (`bstack ticket validate|check-mcp|create`: search-first dedup, Agent brief + Verify, active project/parent, human Assignee or Triage) + bidirectional PR/merge backlink (workflows/linear-backlink.yml)"
+    invariant: "No significant work without a ticket; no silent unassigned Backlog outside Triage; tickets verified as hypotheses before coding; Done only after merge and verification"
+    failure_mode: "invisible work, or unconstrained agent filing turning Linear into duplicate, unowned, unverifiable backlog spam"
     introduced_in: 0.1.0
 
   - id: P4

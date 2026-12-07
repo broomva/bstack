@@ -77,7 +77,7 @@ The twenty primitives. Each closes one specific failure mode that drifts into en
 |---|---|---|
 | **P1** | Conversation Bridge | session amnesia |
 | **P2** | Control Gate | destructive ops the model didn't authorize |
-| **P3** | Linear Tickets | invisible work |
+| **P3** | Linear Tickets | invisible work; duplicate, unowned, or unverifiable agent backlog spam |
 | **P4** | PR Pipeline | merging unreviewed code |
 | **P5** | Parallel Agents | sequential bottleneck; unaddressable sessions colliding in the same files |
 | **P6** | Knowledge Bookkeeping | knowledge graph rot |
@@ -99,6 +99,8 @@ The twenty primitives. Each closes one specific failure mode that drifts into en
 Full reference: see [references/primitives.md](references/primitives.md). The operating rule for one primitive: `bstack primitive <Pn>`, from [references/primer-rules.md](references/primer-rules.md).
 
 **Primitive operationalization references** (loaded on demand by the agent applying the primitive):
+
+- **Tickets (P3) — Linear as a shared context & orchestration layer**: [references/linear-agent-orchestration.md](references/linear-agent-orchestration.md). Git-owns-why vs Linear-owns-now split, Linear AIG accountability (human Assignee vs agent Delegate, explicit `Triage` quarantine), Guarded Issue Creation Contract (search-first dedup, `## Agent brief` + executable `## Verify`, active project/parent, verified labels, anti-spam budgets), Tickets-as-Hypotheses verification, Fanout (P5) sub-issue DAGs, and read-only fanout → single-writer portfolio hygiene.
 
 - **Empirical (P11) — dogfood patterns cookbook**: [references/dogfood-patterns.md](references/dogfood-patterns.md). Per-tech-stack interaction surfaces matrix (Tauri+sidecar / Next.js / Expo RN / Rust CLI / REST API / MCP server). Names the skill toolkit (Interceptor mandatory for visual deploy verification; gstack / cliclick / screencapture / curl+jq compose per stack), the canonical arc per stack, the gotchas, the Dogfood Plan contract, and the receipt template. `bstack doctor` §13 enforces stack-keyed plan presence (informational until rule-of-three).
 - **Tiered delegation** (≥ 0.47.0): [references/delegation.md](references/delegation.md). Which model does a piece of work, what it is given, how it is verified, and how the plan moves as the work reveals itself. Computed tiers (mechanical · standard · frontier · apex), frontier-written specs and agent graphs that standard executors work from, reviewers pinned, raises allowed at any depth and measured. Refines Fanout (P5) and Orchestrate (P19); no new primitive.
