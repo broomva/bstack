@@ -319,6 +319,23 @@ Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
         with self.assertRaisesRegex(guard.GuardError, "Invalid `assignee`"):
             guard.validate_mcp_save_issue_payload(payload)
 
+    def test_mcp_triage_rejects_malformed_non_string_assignee(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Evaluate semantic duplicate scoring for incoming Linear tickets",
+            "description": """## Agent brief
+Assess whether semantic embeddings improve duplicate recall over token Jaccard.
+
+## Verify
+Produce benchmark table comparing precision and recall on 50 archived issues.""",
+            "project": "Workspace Governance",
+            "assignee": 42,
+            "state": "Triage",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `assignee`"):
+            guard.validate_mcp_save_issue_payload(payload)
+
     def test_mcp_create_routed_to_triage_passes(self) -> None:
         payload = {
             "team": "ENG",
@@ -388,6 +405,43 @@ class LiveCreateGuardTests(unittest.TestCase):
         self.assertEqual(sent["labelIds"], ["lbl-gov"])
         self.assertNotIn("stateId", sent)
 
+    def test_unpinned_create_fails_closed(self) -> None:
+        fake = FakeLinear()
+        with self.assertRaisesRegex(guard.GuardError, "Missing target pin"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+        self.assertEqual(fake.created_inputs, [])
+
+    def test_malformed_project_id_or_missing_archived_at_fails_closed(self) -> None:
+        fake_null_id = FakeLinear(
+            projects=[{
+                "id": None,
+                "name": "Workspace Governance",
+                "slugId": "workspace-governance",
+                "archivedAt": None,
+                "status": {"type": "started"},
+                "initiatives": {"nodes": []},
+            }]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear project ID"):
+            guard.create_issue(
+                valid_draft(), team_key="ENG", transport=fake_null_id, workspace_slug="example-org"
+            )
+        fake_no_archived = FakeLinear(
+            projects=[{
+                "id": "proj-1",
+                "name": "Workspace Governance",
+                "slugId": "workspace-governance",
+                "status": {"type": "started"},
+                "initiatives": {"nodes": []},
+            }]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing archive status"):
+            guard.create_issue(
+                valid_draft(), team_key="ENG", transport=fake_no_archived, workspace_slug="example-org"
+            )
+        self.assertEqual(fake_null_id.created_inputs, [])
+        self.assertEqual(fake_no_archived.created_inputs, [])
+
     def test_workspace_or_team_id_mismatch_fails_closed(self) -> None:
         fake = FakeLinear()
         with self.assertRaisesRegex(guard.GuardError, "Workspace mismatch"):
@@ -412,6 +466,7 @@ class LiveCreateGuardTests(unittest.TestCase):
             valid_draft(owner="Triage", estimate=0),
             team_key="ENG",
             transport=fake,
+            workspace_slug="example-org",
         )
         sent = fake.created_inputs[0]
         self.assertEqual(sent["stateId"], "st-triage")
@@ -424,6 +479,7 @@ class LiveCreateGuardTests(unittest.TestCase):
             valid_draft(project=None, parent="ENG-900"),
             team_key="ENG",
             transport=fake,
+            workspace_slug="example-org",
             initiative_slug="meta-layer",
         )
         self.assertEqual(fake.created_inputs[0]["parentId"], "iss-parent-1")
@@ -435,6 +491,7 @@ class LiveCreateGuardTests(unittest.TestCase):
                 valid_draft(project=None, parent="ENG-900"),
                 team_key="ENG",
                 transport=fake,
+                workspace_slug="example-org",
                 initiative_slug="other-initiative",
             )
         self.assertEqual(len(fake.created_inputs), 1)
@@ -461,21 +518,21 @@ class LiveCreateGuardTests(unittest.TestCase):
             ]
         )
         with self.assertRaisesRegex(guard.GuardError, "Potential duplicate of existing issue ENG-2"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake, workspace_slug="example-org")
         self.assertEqual(fake.created_inputs, [])
 
     def test_incomplete_catalog_and_bad_pageinfo_fail_closed(self) -> None:
         # Missing pageInfo
         fake_no_pi = FakeLinear(issues_pages=[{"nodes": []}])
         with self.assertRaisesRegex(guard.GuardError, "missing pageInfo"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_pi)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_pi, workspace_slug="example-org")
 
         # Non-boolean hasNextPage (0)
         fake_int_pi = FakeLinear(
             issues_pages=[{"nodes": [], "pageInfo": {"hasNextPage": 0, "endCursor": None}}]
         )
         with self.assertRaisesRegex(guard.GuardError, "non-boolean hasNextPage"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_int_pi)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_int_pi, workspace_slug="example-org")
 
         # Issue node missing title
         fake_no_title = FakeLinear(
@@ -487,14 +544,14 @@ class LiveCreateGuardTests(unittest.TestCase):
             ]
         )
         with self.assertRaisesRegex(guard.GuardError, "missing a title"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_title)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_title, workspace_slug="example-org")
 
         # Cursor loop
         fake_loop = FakeLinear(
             issues_pages=[{"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "cursor-0"}}]
         )
         with self.assertRaisesRegex(guard.GuardError, "broken pagination cursor"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_loop)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_loop, workspace_slug="example-org")
 
     def test_archived_project_rejected(self) -> None:
         fake = FakeLinear()
@@ -503,6 +560,7 @@ class LiveCreateGuardTests(unittest.TestCase):
                 valid_draft(project="Retired Project"),
                 team_key="ENG",
                 transport=fake,
+                workspace_slug="example-org",
             )
 
     def test_unknown_label_rejected(self) -> None:
@@ -512,35 +570,36 @@ class LiveCreateGuardTests(unittest.TestCase):
                 valid_draft(labels=["nonexistent"]),
                 team_key="ENG",
                 transport=fake,
+                workspace_slug="example-org",
             )
 
     def test_inactive_missing_active_or_app_owner_rejected(self) -> None:
         # Inactive human
         fake = FakeLinear()
         with self.assertRaisesRegex(guard.GuardError, "active human team member"):
-            guard.create_issue(valid_draft(owner="inactive@example.com"), team_key="ENG", transport=fake)
+            guard.create_issue(valid_draft(owner="inactive@example.com"), team_key="ENG", transport=fake, workspace_slug="example-org")
 
         # App/bot user (active=True, app=True)
         with self.assertRaisesRegex(guard.GuardError, "active human team member"):
-            guard.create_issue(valid_draft(owner="bot@example.com"), team_key="ENG", transport=fake)
+            guard.create_issue(valid_draft(owner="bot@example.com"), team_key="ENG", transport=fake, workspace_slug="example-org")
 
         # Missing active flag
         fake_missing = FakeLinear(
             members=[{"id": "44444444-4444-4444-8444-444444444444", "email": "owner@example.com", "app": False}]
         )
         with self.assertRaisesRegex(guard.GuardError, "active human team member"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_missing)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_missing, workspace_slug="example-org")
 
     def test_unconfirmed_or_string_success_mutation_fails_closed(self) -> None:
         fake_false = FakeLinear(create_result={"success": False, "issue": None})
         with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_false)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_false, workspace_slug="example-org")
 
         fake_str = FakeLinear(
             create_result={"success": "false", "issue": {"identifier": "ENG-4500"}}
         )
         with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_str)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_str, workspace_slug="example-org")
 
 
 class CliTests(unittest.TestCase):

@@ -294,10 +294,21 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             "Missing scope binding: specify an active `project` or a verified `parentId`."
         )
 
-    assignee_raw = payload.get("assignee") or payload.get("assigneeId")
+    assignee_present = (
+        ("assignee" in payload and payload.get("assignee") is not None)
+        or ("assigneeId" in payload and payload.get("assigneeId") is not None)
+    )
+    assignee_raw = payload.get("assignee") if payload.get("assignee") is not None else payload.get("assigneeId")
     state = payload.get("state") or payload.get("stateId")
-    assignee = assignee_raw.strip() if isinstance(assignee_raw, str) and assignee_raw.strip() else None
     is_triage_state = isinstance(state, str) and state.strip().lower() == "triage"
+
+    assignee: str | None = None
+    if assignee_present:
+        if not isinstance(assignee_raw, str) or not assignee_raw.strip():
+            raise GuardError(
+                f"Invalid `assignee` `{assignee_raw!r}`: must be a non-empty email address, Linear user UUID, or 'me'."
+            )
+        assignee = assignee_raw.strip()
 
     if assignee is not None:
         if assignee.lower() != "me" and not (EMAIL_RE.match(assignee) or UUID_RE.match(assignee)):
@@ -464,9 +475,12 @@ def _assert_project_active(
     *,
     label: str,
     initiative_slug: str | None = None,
-) -> None:
-    if project.get("archivedAt"):
-        raise GuardError(f"Project `{label}` is archived.")
+) -> str:
+    proj_id = project.get("id")
+    if not isinstance(proj_id, str) or not proj_id.strip():
+        raise GuardError(f"Project `{label}` is missing a valid Linear project ID.")
+    if "archivedAt" not in project or project["archivedAt"] is not None:
+        raise GuardError(f"Project `{label}` is archived or missing archive status.")
     status_type = str(
         (project.get("status") or {}).get("type") or project.get("state") or ""
     ).lower()
@@ -494,6 +508,7 @@ def _assert_project_active(
             raise GuardError(
                 f"Project `{label}` does not belong to required initiative `{initiative_slug}`."
             )
+    return proj_id.strip()
 
 
 def _resolve_project(
@@ -659,10 +674,17 @@ def create_issue(
     """Validate draft, verify live Linear catalog (workspace/dedup/project/labels/owner), and create issue."""
     clean = validate_draft(draft)
 
-    if workspace_slug:
-        _verify_workspace(transport, workspace_slug)
+    ws_pin = workspace_slug.strip() if isinstance(workspace_slug, str) and workspace_slug.strip() else None
+    tid_pin = team_id_pin.strip() if isinstance(team_id_pin, str) and team_id_pin.strip() else None
+    if not ws_pin and not tid_pin:
+        raise GuardError(
+            "Missing target pin: pass --workspace ($LINEAR_WORKSPACE_SLUG) or --team-id ($LINEAR_TEAM_ID) to prevent cross-workspace writes."
+        )
 
-    team = _resolve_team(transport, team_key, expected_team_id=team_id_pin)
+    if ws_pin:
+        _verify_workspace(transport, ws_pin)
+
+    team = _resolve_team(transport, team_key, expected_team_id=tid_pin)
     team_id = team["id"]
 
     # 1. Paginated duplicate check across team catalog (including archived issues).
@@ -697,16 +719,18 @@ def create_issue(
                 raise GuardError(
                     f"Parent issue `{clean['parent']}` has no active project; specify `project` explicitly."
                 )
-            _assert_project_active(
+            project_id = _assert_project_active(
                 parent_proj,
                 label=str(parent_proj.get("name") or parent_proj.get("id") or clean["parent"]),
                 initiative_slug=initiative_slug,
             )
-            project_id = str(parent_proj["id"])
 
     if clean["project"]:
         project = _resolve_project(transport, clean["project"], initiative_slug=initiative_slug)
-        project_id = project["id"]
+        project_id = str(project["id"]).strip()
+
+    if not project_id:
+        raise GuardError("Scope resolution failed: no verified active project ID resolved.")
 
     # 3. Taxonomy & accountability resolution.
     label_ids = _resolve_labels(transport, clean["labels"], team_id=team_id)

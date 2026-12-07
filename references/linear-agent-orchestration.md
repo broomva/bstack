@@ -67,14 +67,14 @@ backed by `scripts/linear_issue_guard.py`) alongside operator-configured host bo
 ### Enforced by `bstack ticket` (`validate`, `check-mcp`, `create`)
 1. **Draft JSON Shape:**
    - `title`: specific outcome (>= 4 distinct words, no stub markers like `TBD`, `TODO:`, `FIXME`, `<placeholder>`).
-   - `brief` (rendered as `## Agent brief`): expected change, why it is needed, and canonical repo link (>= 8 words).
-   - `verify` (rendered as `## Verify`): executable check command or observable artifact and expected result (>= 5 words, passing the Disagreement Test).
+   - `brief` (rendered as `## Agent brief`): >= 8 distinct words, no stub markers (CLI-enforced); include expected change, why it is needed, and a canonical repo link (author/review discipline).
+   - `verify` (rendered as `## Verify`): >= 5 distinct words, no stub markers (CLI-enforced); state an executable check command or observable artifact and expected result passing the Disagreement Test (author/review discipline).
    - `project` or `parent`: active, non-archived `project` (`planned`/`started`) or a verified `parent` issue supplying one (both paths enforce `--initiative` / `$LINEAR_INITIATIVE_SLUG` when set).
    - `owner`: verified active human (`active === true`, `app === false`, email/UUID) OR literal `"Triage"` (routed to the team's verified triage workflow state).
    - `labels`: >= 1 verified existing label.
    - `estimate`: non-negative integer (`0` allowed only for explicit `"Triage"` intake; assigned issues require `>= 1`).
    - Optional: `invariants` (string array), `priority` (`0..4`).
-2. **Workspace & Team Pinning (`create`):** Pass `--team` (`$LINEAR_TEAM_KEY`) plus `--workspace` (`$LINEAR_WORKSPACE_SLUG`) and/or `--team-id` (`$LINEAR_TEAM_ID`) so `create` fails closed against cross-workspace or same-key team collisions.
+2. **Workspace & Team Pinning (`create`, required):** Pass `--team` (`$LINEAR_TEAM_KEY`) **and** at least one target pin — `--workspace` (`$LINEAR_WORKSPACE_SLUG`) and/or `--team-id` (`$LINEAR_TEAM_ID`) — so `create` fails closed against unpinned invocations and cross-workspace or same-key team collisions.
 3. **Fail-Closed Catalog Dedup (`create`):** Paginates team issues (including archived) with strict `pageInfo`/title validation and rejects exact or near-duplicate titles (Jaccard >= 0.75).
 4. **Offline MCP Preflight (`check-mcp`):** Validates raw `save_issue` payloads locally (`team`, `## Agent brief`, `## Verify`, project/parent, email/UUID/`me` assignee or `state: "Triage"`, labels) and reports `"scope": "offline_schema_only"` so callers still run search-first dedup against Linear MCP before creating.
 
