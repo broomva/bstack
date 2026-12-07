@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: broomva/skills
-          ref: 42b690f64f310de708d1878926951381c5893a82
+          ref: 463bfba317163aca3016184079aa7c75df35b2bf
           path: .tools/skills
           persist-credentials: false
       - uses: actions/setup-python@v5
