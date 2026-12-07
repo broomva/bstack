@@ -450,7 +450,7 @@ class LiveCreateGuardTests(unittest.TestCase):
                 "initiatives": {"nodes": []},
             }]
         )
-        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear project ID"):
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear ID"):
             guard.create_issue(
                 valid_draft(), team_key="ENG", transport=fake_null_id, workspace_slug="example-org"
             )
