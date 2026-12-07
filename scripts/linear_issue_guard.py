@@ -3,17 +3,25 @@
 
 Enforces the bstack P3 Linear issue-creation contract before any ticket reaches Linear:
   1. Actionable content: title (>=4 distinct words), brief (>=8 distinct words),
-     verify (>=5 distinct words), zero placeholder tokens (TBD/TODO/placeholder/lorem ipsum).
+     verify (>=5 distinct words), zero stub/placeholder markers (TBD, lorem ipsum,
+     TODO:/<TODO>/[TODO], FIXME, XXX, <placeholder>/[placeholder]).
   2. Active scope binding: an explicit `project` OR a verified `parent` issue.
-  3. Explicit accountability (Linear AIG): an active human `owner` (email/UUID) OR
-     the literal "Triage" (routed to the team's verified triage workflow state).
+  3. Explicit accountability (Linear AIG): an active human `owner` (email/UUID,
+     `active === true` and `app === false`) OR the literal "Triage" (routed to the
+     team's verified triage workflow state).
   4. Strict taxonomy: >=1 non-empty label; non-negative integer estimate.
-  5. Live GraphQL guard (`create`): paginated team catalog dedup (exact + Jaccard >=0.75,
-     including archived issues), cursor-loop / incomplete-catalog fail-closed checks,
-     live active non-archived project verification, exact unambiguous label resolution,
-     active user vs verified triage state routing, and mutation confirmation.
-  6. MCP payload guard (`check-mcp`): validates a `save_issue` MCP tool payload against
-     the same actionable content, accountability, scope, and taxonomy invariants.
+  5. Live GraphQL guard (`create`): optional workspace (`--workspace` /
+     `$LINEAR_WORKSPACE_SLUG`) and team ID (`--team-id` / `$LINEAR_TEAM_ID`)
+     pinning, paginated team catalog dedup (exact + Jaccard >=0.75, including
+     archived issues) with strict fail-closed pagination and title checks, live
+     active non-archived project + `--initiative` verification (both direct and
+     parent-inherited), exact unambiguous label resolution, active human vs
+     verified triage state routing, and strict boolean mutation confirmation.
+  6. Offline MCP payload preflight (`check-mcp`): validates a `save_issue` MCP tool
+     payload's offline schema (team, actionable title/brief/verify, project/parent,
+     accountable assignee email/UUID/`me` or state=Triage, non-empty labels) and
+     explicitly reports `"scope": "offline_schema_only"` (live catalog dedup and
+     remote reference checks still occur at Linear/MCP execution time).
 
 Stdlib-only. Supports injectable transport for hermetic fixture testing.
 """
@@ -40,7 +48,13 @@ MIN_BRIEF_WORDS = 8
 MIN_VERIFY_WORDS = 5
 
 WORD_RE = re.compile(r"[A-Za-z0-9]+")
-PLACEHOLDER_RE = re.compile(r"\b(?:tbd|todo|placeholder|lorem ipsum)\b", re.IGNORECASE)
+# Unambiguous stub markers only; avoids false positives on Linear's "Todo" state or UI "placeholder".
+PLACEHOLDER_RE = re.compile(
+    r"(?:\b(?:tbd|fixme|xxx|lorem\s+ipsum)\b"
+    r"|(?:\[|<)\s*(?:todo|placeholder|tbd)\s*(?:\]|>)"
+    r"|\btodo\s*:)",
+    re.IGNORECASE,
+)
 ISSUE_ID_RE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[1-9][0-9]*$")
 UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
@@ -74,7 +88,7 @@ def check_actionable_text(value: Any, *, field: str, minimum_words: int) -> str:
     cleaned = value.strip()
     if PLACEHOLDER_RE.search(cleaned):
         raise GuardError(
-            f"Placeholder text rejected in `{field}`: replace TBD/TODO/placeholder with concrete content."
+            f"Placeholder text rejected in `{field}`: replace stub markers (TBD/TODO:/FIXME/<placeholder>) with concrete content."
         )
     distinct = set(tokenize(cleaned))
     if len(distinct) < minimum_words:
@@ -107,8 +121,16 @@ def find_duplicate_issue(
     threshold: float = SIMILARITY_THRESHOLD,
 ) -> Mapping[str, Any] | None:
     norm_title = " ".join(tokenize(title))
-    for issue in issues:
-        other = str(issue.get("title") or "")
+    for idx, issue in enumerate(issues):
+        if not isinstance(issue, Mapping):
+            raise GuardError(
+                f"Incomplete Linear catalog (issues): entry {idx} is not an object."
+            )
+        other = issue.get("title")
+        if not isinstance(other, str) or not other.strip():
+            raise GuardError(
+                f"Incomplete Linear catalog (issues): entry {issue.get('identifier') or idx} is missing a title."
+            )
         if " ".join(tokenize(other)) == norm_title or is_near_duplicate(
             title, other, threshold=threshold
         ):
@@ -117,7 +139,7 @@ def find_duplicate_issue(
 
 
 def render_description(brief: str, verify: str, invariants: list[str] | None = None) -> str:
-    nl = chr(10)
+    nl = "\n"
     sections = [
         f"## Agent brief{nl}{brief}",
         f"## Verify{nl}{verify}",
@@ -219,17 +241,22 @@ def validate_draft(draft: Any) -> dict[str, Any]:
 
 
 def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
-    """Validate a raw Linear MCP `save_issue` argument payload (creation path).
+    """Offline schema preflight for a Linear MCP `save_issue` argument payload.
 
-    Updates (payloads containing an `id`) are allowed through with minimal checks
-    because editing state/links on an existing issue is not new-issue creation.
+    Validates local invariants (team, actionable title/brief/verify, project/parent,
+    accountable assignee email/UUID/`me` or state=Triage, non-empty labels). Existing
+    issue updates (payloads containing `id`) pass through with mode="update".
     """
     if not isinstance(payload, Mapping):
         raise GuardError("MCP save_issue payload must be a JSON object.")
 
-    # Existing issue updates are not subject to the new-issue creation gate.
     if isinstance(payload.get("id"), str) and payload["id"].strip():
-        return {"mode": "update", "id": payload["id"].strip()}
+        return {"mode": "update", "scope": "offline_schema_only", "id": payload["id"].strip()}
+
+    team_raw = payload.get("team") or payload.get("teamId")
+    if not isinstance(team_raw, str) or not team_raw.strip():
+        raise GuardError("Missing `team` (or `teamId`): target team must be declared explicitly.")
+    team = team_raw.strip()
 
     title = check_actionable_text(
         payload.get("title"), field="title", minimum_words=MIN_TITLE_WORDS
@@ -267,14 +294,20 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             "Missing scope binding: specify an active `project` or a verified `parentId`."
         )
 
-    assignee = payload.get("assignee") or payload.get("assigneeId")
+    assignee_raw = payload.get("assignee") or payload.get("assigneeId")
     state = payload.get("state") or payload.get("stateId")
-    has_assignee = isinstance(assignee, str) and bool(assignee.strip())
+    assignee = assignee_raw.strip() if isinstance(assignee_raw, str) and assignee_raw.strip() else None
     is_triage_state = isinstance(state, str) and state.strip().lower() == "triage"
-    if not has_assignee and not is_triage_state:
+
+    if assignee is not None:
+        if assignee.lower() != "me" and not (EMAIL_RE.match(assignee) or UUID_RE.match(assignee)):
+            raise GuardError(
+                f"Invalid `assignee` `{assignee}`: must be an email address, Linear user UUID, or 'me'."
+            )
+    elif not is_triage_state:
         raise GuardError(
             "Unassigned issue outside Triage: set an accountable human `assignee` "
-            'or route explicitly to `state: "Triage"`.'
+            '(email/UUID/`me`) or route explicitly to `state: "Triage"`.'
         )
 
     labels = _validate_string_list(
@@ -285,12 +318,14 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
 
     return {
         "mode": "create",
+        "scope": "offline_schema_only",
+        "team": team,
         "title": title,
         "brief": brief,
         "verify": verify,
         "project": project.strip() if has_project else None,
         "parent": parent.strip() if has_parent else None,
-        "assignee": assignee.strip() if has_assignee else None,
+        "assignee": assignee,
         "state": state.strip() if isinstance(state, str) and state.strip() else None,
         "labels": labels,
     }
@@ -315,7 +350,14 @@ def make_http_transport(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SECOND
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 raw = response.read().decode("utf-8")
         except urllib.error.HTTPError as exc:
-            raise GuardError(f"Linear HTTP error {exc.code}: {exc.reason}") from exc
+            detail = ""
+            try:
+                snippet = exc.read().decode("utf-8", errors="replace").strip()[:500]
+                if snippet:
+                    detail = f" — {snippet}"
+            except Exception:
+                pass
+            raise GuardError(f"Linear HTTP error {exc.code}: {exc.reason}{detail}") from exc
         except urllib.error.URLError as exc:
             raise GuardError(f"Linear network error: {exc.reason}") from exc
 
@@ -355,8 +397,17 @@ def _paginate(
             raise GuardError(f"Incomplete Linear catalog ({catalog_name}): missing nodes.")
         nodes.extend(page_nodes)
 
-        page_info = connection.get("pageInfo") or {}
-        if not page_info.get("hasNextPage"):
+        page_info = connection.get("pageInfo")
+        if not isinstance(page_info, Mapping):
+            raise GuardError(
+                f"Incomplete Linear catalog ({catalog_name}): missing pageInfo."
+            )
+        has_next = page_info.get("hasNextPage")
+        if not isinstance(has_next, bool):
+            raise GuardError(
+                f"Incomplete Linear catalog ({catalog_name}): non-boolean hasNextPage."
+            )
+        if not has_next:
             return nodes
         next_cursor = page_info.get("endCursor")
         if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
@@ -367,16 +418,82 @@ def _paginate(
         cursor = next_cursor
 
 
-def _resolve_team(transport: Transport, team_key: str) -> dict[str, Any]:
+def _verify_workspace(transport: Transport, expected_workspace: str) -> dict[str, Any]:
+    data = transport("query { organization { id urlKey name } }", {})
+    org = data.get("organization")
+    if not isinstance(org, Mapping):
+        raise GuardError("Workspace verification failed: organization not returned by Linear.")
+    needle = expected_workspace.strip().lower()
+    candidates = {
+        str(org.get("id") or "").strip().lower(),
+        str(org.get("urlKey") or "").strip().lower(),
+    }
+    if needle not in candidates:
+        raise GuardError(
+            f"Workspace mismatch: API key belongs to `{org.get('urlKey') or org.get('id')}`, "
+            f"expected `{expected_workspace}`."
+        )
+    return dict(org)
+
+
+def _resolve_team(
+    transport: Transport,
+    team_key: str,
+    *,
+    expected_team_id: str | None = None,
+) -> dict[str, Any]:
     data = transport(
         "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { id key name } } }",
         {"key": team_key},
     )
     teams = (data.get("teams") or {}).get("nodes") or []
-    matches = [t for t in teams if t.get("key") == team_key]
+    matches = [t for t in teams if isinstance(t, Mapping) and t.get("key") == team_key]
     if len(matches) != 1:
         raise GuardError(f"Team `{team_key}` could not be uniquely resolved in Linear.")
-    return matches[0]
+    team = dict(matches[0])
+    if expected_team_id and str(team.get("id") or "").lower() != expected_team_id.strip().lower():
+        raise GuardError(
+            f"Team ID mismatch for `{team_key}`: resolved `{team.get('id')}`, "
+            f"expected `{expected_team_id}`."
+        )
+    return team
+
+
+def _assert_project_active(
+    project: Mapping[str, Any],
+    *,
+    label: str,
+    initiative_slug: str | None = None,
+) -> None:
+    if project.get("archivedAt"):
+        raise GuardError(f"Project `{label}` is archived.")
+    status_type = str(
+        (project.get("status") or {}).get("type") or project.get("state") or ""
+    ).lower()
+    if status_type not in ACTIVE_PROJECT_STATE_TYPES:
+        raise GuardError(
+            f"Project `{label}` is not active (status `{status_type}`; expected planned or started)."
+        )
+    if initiative_slug:
+        inits_conn = project.get("initiatives")
+        if not isinstance(inits_conn, Mapping) or not isinstance(inits_conn.get("nodes"), list):
+            raise GuardError(
+                f"Project `{label}` initiative membership could not be verified."
+            )
+        inits = inits_conn["nodes"]
+        if not any(
+            isinstance(i, Mapping)
+            and initiative_slug.strip().lower()
+            in {
+                str(i.get("id") or "").strip().lower(),
+                str(i.get("slugId") or "").strip().lower(),
+                str(i.get("name") or "").strip().lower(),
+            }
+            for i in inits
+        ):
+            raise GuardError(
+                f"Project `{label}` does not belong to required initiative `{initiative_slug}`."
+            )
 
 
 def _resolve_project(
@@ -401,7 +518,8 @@ def _resolve_project(
     matches = [
         p
         for p in projects
-        if needle
+        if isinstance(p, Mapping)
+        and needle
         in {
             str(p.get("id") or "").lower(),
             str(p.get("slugId") or "").lower(),
@@ -412,24 +530,8 @@ def _resolve_project(
         raise GuardError(
             f"Project `{project_ref}` must uniquely match an active Linear project (found {len(matches)})."
         )
-    project = matches[0]
-    if project.get("archivedAt"):
-        raise GuardError(f"Project `{project_ref}` is archived.")
-    status_type = str((project.get("status") or {}).get("type") or project.get("state") or "").lower()
-    if status_type not in ACTIVE_PROJECT_STATE_TYPES:
-        raise GuardError(
-            f"Project `{project_ref}` is not active (status `{status_type}`; expected planned or started)."
-        )
-    if initiative_slug:
-        inits = ((project.get("initiatives") or {}).get("nodes") or [])
-        if not any(
-            initiative_slug.lower()
-            in {str(i.get("slugId") or "").lower(), str(i.get("name") or "").lower()}
-            for i in inits
-        ):
-            raise GuardError(
-                f"Project `{project_ref}` does not belong to required initiative `{initiative_slug}`."
-            )
+    project = dict(matches[0])
+    _assert_project_active(project, label=project_ref, initiative_slug=initiative_slug)
     return project
 
 
@@ -441,7 +543,8 @@ def _resolve_parent(
 ) -> dict[str, Any]:
     data = transport(
         "query($id: String!) { issue(id: $id) { id identifier archivedAt "
-        "team { id key } project { id name slugId archivedAt state status { type } } } }",
+        "team { id key } project { id name slugId archivedAt state status { type } "
+        "initiatives { nodes { id slugId name } } } } }",
         {"id": parent_identifier},
     )
     parent = data.get("issue")
@@ -472,7 +575,8 @@ def _resolve_labels(
     scoped = [
         lbl
         for lbl in all_labels
-        if lbl.get("team") is None or (lbl.get("team") or {}).get("id") == team_id
+        if isinstance(lbl, Mapping)
+        and (lbl.get("team") is None or (lbl.get("team") or {}).get("id") == team_id)
     ]
     resolved_ids: list[str] = []
     for name in requested:
@@ -504,16 +608,19 @@ def _resolve_owner_or_triage(
             lambda d: d.get("workflowStates"),
             catalog_name="workflowStates",
         )
-        triage_states = [s for s in states if str(s.get("type") or "").lower() == "triage"]
+        triage_states = [
+            s for s in states if isinstance(s, Mapping) and str(s.get("type") or "").lower() == "triage"
+        ]
         if len(triage_states) != 1:
             raise GuardError(
                 f"Team has {len(triage_states)} triage workflow states; expected exactly 1."
             )
         return {"stateId": triage_states[0]["id"]}
 
+    # Linear schema: team(id: String!): Team!; User.active: Boolean!; User.app: Boolean!
     query = (
-        f"query($teamId: ID!, $after: String) {{ team(id: $teamId) {{ "
-        f"members(first: 100, after: $after) {{ nodes {{ id email name active }} {PAGE_INFO} }} }} }}"
+        f"query($teamId: String!, $after: String) {{ team(id: $teamId) {{ "
+        f"members(first: 100, after: $after) {{ nodes {{ id email name active app }} {PAGE_INFO} }} }} }}"
     )
     members = _paginate(
         transport,
@@ -526,12 +633,15 @@ def _resolve_owner_or_triage(
     matches = [
         m
         for m in members
-        if m.get("active", True)
+        if isinstance(m, Mapping)
+        and m.get("active") is True
+        and m.get("app") is False
         and needle in {str(m.get("id") or "").lower(), str(m.get("email") or "").lower()}
     ]
     if len(matches) != 1:
         raise GuardError(
-            f"Owner `{owner}` must uniquely match an active human team member (found {len(matches)})."
+            f"Owner `{owner}` must uniquely match an active human team member "
+            f"(active=true, app=false; found {len(matches)})."
         )
     return {"assigneeId": matches[0]["id"]}
 
@@ -541,17 +651,24 @@ def create_issue(
     *,
     team_key: str,
     transport: Transport,
+    workspace_slug: str | None = None,
+    team_id_pin: str | None = None,
     initiative_slug: str | None = None,
     similarity_threshold: float = SIMILARITY_THRESHOLD,
 ) -> dict[str, Any]:
-    """Validate draft, verify live Linear catalog (dedup/project/labels/owner), and create issue."""
+    """Validate draft, verify live Linear catalog (workspace/dedup/project/labels/owner), and create issue."""
     clean = validate_draft(draft)
-    team = _resolve_team(transport, team_key)
+
+    if workspace_slug:
+        _verify_workspace(transport, workspace_slug)
+
+    team = _resolve_team(transport, team_key, expected_team_id=team_id_pin)
     team_id = team["id"]
 
     # 1. Paginated duplicate check across team catalog (including archived issues).
+    # Linear schema: team(id: String!): Team!
     issues_query = (
-        f"query($teamId: ID!, $after: String) {{ team(id: $teamId) {{ "
+        f"query($teamId: String!, $after: String) {{ team(id: $teamId) {{ "
         f"issues(first: 250, includeArchived: true, after: $after) {{ "
         f"nodes {{ id identifier title }} {PAGE_INFO} }} }} }}"
     )
@@ -568,7 +685,7 @@ def create_issue(
             f"Potential duplicate of existing issue {dup.get('identifier')}: {dup.get('title')}"
         )
 
-    # 2. Scope resolution (explicit active project or verified parent).
+    # 2. Scope resolution (explicit active project or verified parent, honoring initiative_slug in both paths).
     parent_id: str | None = None
     project_id: str | None = None
     if clean["parent"]:
@@ -576,18 +693,16 @@ def create_issue(
         parent_id = parent["id"]
         if not clean["project"]:
             parent_proj = parent.get("project")
-            if not isinstance(parent_proj, dict) or parent_proj.get("archivedAt"):
+            if not isinstance(parent_proj, Mapping):
                 raise GuardError(
                     f"Parent issue `{clean['parent']}` has no active project; specify `project` explicitly."
                 )
-            p_status = str(
-                (parent_proj.get("status") or {}).get("type") or parent_proj.get("state") or ""
-            ).lower()
-            if p_status not in ACTIVE_PROJECT_STATE_TYPES:
-                raise GuardError(
-                    f"Parent issue `{clean['parent']}` project is not active (status `{p_status}`)."
-                )
-            project_id = parent_proj["id"]
+            _assert_project_active(
+                parent_proj,
+                label=str(parent_proj.get("name") or parent_proj.get("id") or clean["parent"]),
+                initiative_slug=initiative_slug,
+            )
+            project_id = str(parent_proj["id"])
 
     if clean["project"]:
         project = _resolve_project(transport, clean["project"], initiative_slug=initiative_slug)
@@ -618,9 +733,15 @@ def create_issue(
         "success issue { id identifier url title } } }",
         {"input": issue_input},
     )
-    created = result.get("issueCreate") or {}
-    issue = created.get("issue")
-    if not created.get("success") or not isinstance(issue, dict) or not issue.get("identifier"):
+    created = result.get("issueCreate")
+    issue = created.get("issue") if isinstance(created, Mapping) else None
+    if (
+        not isinstance(created, Mapping)
+        or created.get("success") is not True
+        or not isinstance(issue, dict)
+        or not isinstance(issue.get("identifier"), str)
+        or not issue["identifier"].strip()
+    ):
         raise GuardError("Linear issueCreate mutation did not return a confirmed issue.")
     return issue
 
@@ -648,7 +769,8 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     p_mcp = sub.add_parser(
-        "check-mcp", help="Validate a Linear MCP save_issue payload JSON file."
+        "check-mcp",
+        help="Offline schema preflight for a Linear MCP save_issue payload JSON file.",
     )
     p_mcp.add_argument("payload", help="Path to MCP payload JSON file (or '-' for stdin).")
 
@@ -662,9 +784,19 @@ def main(argv: list[str] | None = None) -> int:
         help="Linear team key (required unless $LINEAR_TEAM_KEY is set).",
     )
     p_create.add_argument(
+        "--workspace",
+        default=os.environ.get("LINEAR_WORKSPACE_SLUG") or None,
+        help="Optional Linear organization urlKey or UUID to pin against cross-workspace writes ($LINEAR_WORKSPACE_SLUG).",
+    )
+    p_create.add_argument(
+        "--team-id",
+        default=os.environ.get("LINEAR_TEAM_ID") or None,
+        help="Optional Linear team UUID to pin against same-key cross-workspace collisions ($LINEAR_TEAM_ID).",
+    )
+    p_create.add_argument(
         "--initiative",
         default=os.environ.get("LINEAR_INITIATIVE_SLUG") or None,
-        help="Optional initiative slugId/name that the target project must belong to.",
+        help="Optional initiative slugId/id/name that the target project (direct or parent-inherited) must belong to.",
     )
 
     args = parser.parse_args(argv)
@@ -681,7 +813,7 @@ def main(argv: list[str] | None = None) -> int:
                     raise GuardError(
                         f"Potential duplicate of existing issue {dup.get('identifier')}: {dup.get('title')}"
                     )
-            print(json.dumps({"ok": True, "draft": clean}, indent=2))
+            print(json.dumps({"ok": True, "scope": "offline_draft", "draft": clean}, indent=2))
             return 0
 
         if args.command == "check-mcp":
@@ -699,6 +831,8 @@ def main(argv: list[str] | None = None) -> int:
                 draft,
                 team_key=args.team,
                 transport=transport,
+                workspace_slug=args.workspace,
+                team_id_pin=args.team_id,
                 initiative_slug=args.initiative,
             )
             print(json.dumps({"ok": True, "issue": issue}, indent=2))

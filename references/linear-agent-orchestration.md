@@ -61,26 +61,26 @@ A one-way link is not linkage.
 ## 4. Guarded Issue Creation Contract
 
 Unconstrained agent issue creation floods trackers with duplicates, missing ownership, and
-unverifiable prose. Enforce the deterministic creation guard shipped in `bstack` (`bstack ticket validate|check-mcp|create`,
-backed by `scripts/linear_issue_guard.py`) before new issues reach Linear:
+unverifiable prose. `bstack` ships a deterministic validator/creator (`bstack ticket validate|check-mcp|create`,
+backed by `scripts/linear_issue_guard.py`) alongside operator-configured host boundaries:
 
-1. **Workspace Routing Boundary:** Pin every checkout/worktree to its own Linear workspace
-   and team key; block cross-workspace writes and never rely on an unverified default CLI context.
-2. **Search Before Create + Programmatic Dedup:** Search with canonical terms and alternate
-   wording; reuse existing issues when covered. Immediately before creation, check exact and
-   near-matching titles (e.g., Jaccard token similarity >= 0.75 across paginated team issues,
-   including archived issues) with fail-closed pagination.
-3. **Verifiable Content (The Disagreement Test):**
-   - `title`: specific outcome (>= 4 distinct words, zero placeholders like `TBD`/`TODO`).
-   - `## Agent brief`: expected change, why it is needed, and link to canonical repo context (>= 8 words).
-   - `## Verify`: executable check command or observable artifact and expected result (>= 5 words)
-     so two engineers or agents cannot disagree on pass/fail.
-4. **Active Scope Binding:** Require an active, non-archived `project` (`planned`/`started`)
-   or a verified `parent` issue supplying one.
-5. **Explicit Accountability:** Require a verified active human `owner`/Assignee OR literal `"Triage"`.
-6. **Verified Taxonomy & Budgets ("Four Walls"):** Require >= 1 verified existing label,
-   cap new tickets per autonomous run, and strip raw issue-creation tools from read-only or
-   customer-facing agents.
+### Enforced by `bstack ticket` (`validate`, `check-mcp`, `create`)
+1. **Draft JSON Shape:**
+   - `title`: specific outcome (>= 4 distinct words, no stub markers like `TBD`, `TODO:`, `FIXME`, `<placeholder>`).
+   - `brief` (rendered as `## Agent brief`): expected change, why it is needed, and canonical repo link (>= 8 words).
+   - `verify` (rendered as `## Verify`): executable check command or observable artifact and expected result (>= 5 words, passing the Disagreement Test).
+   - `project` or `parent`: active, non-archived `project` (`planned`/`started`) or a verified `parent` issue supplying one (both paths enforce `--initiative` / `$LINEAR_INITIATIVE_SLUG` when set).
+   - `owner`: verified active human (`active === true`, `app === false`, email/UUID) OR literal `"Triage"` (routed to the team's verified triage workflow state).
+   - `labels`: >= 1 verified existing label.
+   - `estimate`: non-negative integer (`0` allowed only for explicit `"Triage"` intake; assigned issues require `>= 1`).
+   - Optional: `invariants` (string array), `priority` (`0..4`).
+2. **Workspace & Team Pinning (`create`):** Pass `--team` (`$LINEAR_TEAM_KEY`) plus `--workspace` (`$LINEAR_WORKSPACE_SLUG`) and/or `--team-id` (`$LINEAR_TEAM_ID`) so `create` fails closed against cross-workspace or same-key team collisions.
+3. **Fail-Closed Catalog Dedup (`create`):** Paginates team issues (including archived) with strict `pageInfo`/title validation and rejects exact or near-duplicate titles (Jaccard >= 0.75).
+4. **Offline MCP Preflight (`check-mcp`):** Validates raw `save_issue` payloads locally (`team`, `## Agent brief`, `## Verify`, project/parent, email/UUID/`me` assignee or `state: "Triage"`, labels) and reports `"scope": "offline_schema_only"` so callers still run search-first dedup against Linear MCP before creating.
+
+### Enforced by Host Hooks & Operator Config ("Four Walls")
+- **Cross-workspace MCP routing hook:** Pin MCP servers per checkout root so a session in one repository cannot call another organization's Linear MCP server.
+- **Per-run creation caps & tool stripping:** Cap newly created issues per autonomous loop run and strip raw `save_issue` tools from read-only or customer-facing agents.
 
 ---
 

@@ -24,10 +24,10 @@ def valid_draft(**overrides: Any) -> dict[str, Any]:
         "title": "Add guarded issue creation validator for workspace",
         "brief": (
             "Enforce actionable content, active project binding, human ownership or Triage "
-            "routing, and duplicate detection before creating any Linear ticket."
+            "routing, and duplicate detection before creating any Linear ticket. See docs/conventions.md."
         ),
         "verify": (
-            "Run python3 -I scripts/test_linear_issue_guard.py and confirm all contract "
+            "Run python3 -I tests/test_linear_issue_guard.py and confirm all contract "
             "proofs and controls pass with exit code 0."
         ),
         "project": "Workspace Governance",
@@ -42,21 +42,32 @@ def valid_draft(**overrides: Any) -> dict[str, Any]:
 
 
 class FakeLinear:
-    """In-memory Linear GraphQL fixture transport exercising the exact create_issue path."""
+    """In-memory Linear GraphQL fixture transport exercising the exact create_issue path.
+
+    Also enforces Linear's actual GraphQL scalar types:
+      - team(id: String!) requires `$teamId: String!`
+      - workflowStates(filter: { team: { id: { eq: $teamId } } }) requires `$teamId: ID!`
+    """
 
     def __init__(
         self,
         *,
+        organization: dict[str, Any] | None = None,
         issues_pages: list[dict[str, Any]] | None = None,
         projects: list[dict[str, Any]] | None = None,
         labels: list[dict[str, Any]] | None = None,
         members: list[dict[str, Any]] | None = None,
         states: list[dict[str, Any]] | None = None,
         parent_issue: dict[str, Any] | None = None,
-        create_success: bool = True,
+        create_result: dict[str, Any] | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        self.issues_pages = issues_pages or [
+        self.organization = organization or {
+            "id": "org-1",
+            "urlKey": "example-org",
+            "name": "Example Org",
+        }
+        self.issues_pages = issues_pages if issues_pages is not None else [
             {
                 "nodes": [
                     {
@@ -100,12 +111,21 @@ class FakeLinear:
                 "email": "owner@example.com",
                 "name": "Owner",
                 "active": True,
+                "app": False,
             },
             {
                 "id": "22222222-2222-4222-8222-222222222222",
                 "email": "inactive@example.com",
                 "name": "Inactive",
                 "active": False,
+                "app": False,
+            },
+            {
+                "id": "33333333-3333-4333-8333-333333333333",
+                "email": "bot@example.com",
+                "name": "Agent Bot",
+                "active": True,
+                "app": True,
             },
         ]
         self.states = states if states is not None else [
@@ -119,21 +139,36 @@ class FakeLinear:
             "team": {"id": "team-eng", "key": "ENG"},
             "project": self.projects[0],
         }
-        self.create_success = create_success
+        self.create_result = create_result
         self.created_inputs: list[dict[str, Any]] = []
 
     def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((query, variables))
+        if "organization {" in query:
+            return {"organization": self.organization}
         if "teams(" in query:
             if variables.get("key") == "ENG":
                 return {"teams": {"nodes": [{"id": "team-eng", "key": "ENG", "name": "Engineering"}]}}
             return {"teams": {"nodes": []}}
-        if "issues(first:" in query:
-            cursor = variables.get("after")
-            if cursor is None:
-                return {"team": {"issues": self.issues_pages[0]}}
-            idx = int(cursor.replace("cursor-", ""))
-            return {"team": {"issues": self.issues_pages[idx]}}
+        if "team(id: $teamId)" in query:
+            # Linear schema strictly types team(id: String!)
+            if "$teamId: String!" not in query:
+                raise guard.GuardError('Linear GraphQL error: Variable "$teamId" of type "ID!" used in position expecting type "String!"')
+            if "issues(first:" in query:
+                cursor = variables.get("after")
+                if cursor is None:
+                    return {"team": {"issues": self.issues_pages[0]}}
+                idx = int(cursor.replace("cursor-", ""))
+                return {"team": {"issues": self.issues_pages[idx]}}
+            if "members(first:" in query:
+                return {
+                    "team": {
+                        "members": {
+                            "nodes": self.members,
+                            "pageInfo": {"hasNextPage": False, "endCursor": None},
+                        }
+                    }
+                }
         if "issue(id:" in query:
             if self.parent_issue and variables.get("id") == self.parent_issue["identifier"]:
                 return {"issue": self.parent_issue}
@@ -153,25 +188,18 @@ class FakeLinear:
                 }
             }
         if "workflowStates(" in query:
+            if "$teamId: ID!" not in query:
+                raise guard.GuardError('Linear GraphQL error: workflowStates expects $teamId: ID!')
             return {
                 "workflowStates": {
                     "nodes": self.states,
                     "pageInfo": {"hasNextPage": False, "endCursor": None},
                 }
             }
-        if "members(first:" in query:
-            return {
-                "team": {
-                    "members": {
-                        "nodes": self.members,
-                        "pageInfo": {"hasNextPage": False, "endCursor": None},
-                    }
-                }
-            }
         if "issueCreate(" in query:
             self.created_inputs.append(variables["input"])
-            if not self.create_success:
-                return {"issueCreate": {"success": False, "issue": None}}
+            if self.create_result is not None:
+                return {"issueCreate": self.create_result}
             return {
                 "issueCreate": {
                     "success": True,
@@ -189,10 +217,28 @@ class FakeLinear:
 class DraftValidationTests(unittest.TestCase):
     def test_valid_draft_passes_and_renders_sections(self) -> None:
         clean = guard.validate_draft(valid_draft())
-        nl = chr(10)
-        self.assertIn(f"## Agent brief{nl}", clean["description"])
-        self.assertIn(f"## Verify{nl}", clean["description"])
-        self.assertIn(f"## Invariants{nl}- No unassigned issues outside Triage", clean["description"])
+        self.assertIn("## Agent brief\n", clean["description"])
+        self.assertIn("## Verify\n", clean["description"])
+        self.assertIn("## Invariants\n- No unassigned issues outside Triage", clean["description"])
+
+    def test_domain_terms_todo_and_placeholder_allowed(self) -> None:
+        clean = guard.validate_draft(
+            valid_draft(
+                title="Fix input placeholder overlap when moving issues to Todo",
+                brief="Ensure UI input placeholder text does not overlap when transitioning issues from Backlog to Todo state.",
+            )
+        )
+        self.assertIn("Todo", clean["title"])
+
+    def test_stub_markers_rejected(self) -> None:
+        for bad in (
+            "TBD run tests later when CI finishes green",
+            "TODO: fill in actual check command before merging",
+            "Run <placeholder> test suite and confirm exit zero",
+            "FIXME verify output later after deploy completes",
+        ):
+            with self.assertRaisesRegex(guard.GuardError, "Placeholder text"):
+                guard.validate_draft(valid_draft(verify=bad))
 
     def test_triage_route_allows_zero_estimate(self) -> None:
         clean = guard.validate_draft(valid_draft(owner="Triage", estimate=0))
@@ -203,13 +249,9 @@ class DraftValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardError, "Estimate `0`"):
             guard.validate_draft(valid_draft(owner="owner@example.com", estimate=0))
 
-    def test_short_or_placeholder_fields_rejected(self) -> None:
+    def test_short_fields_rejected(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `title`"):
             guard.validate_draft(valid_draft(title="Fix bug"))
-        with self.assertRaisesRegex(guard.GuardError, "Placeholder text"):
-            guard.validate_draft(
-                valid_draft(verify="TBD run tests later when CI finishes green")
-            )
         with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `brief`"):
             guard.validate_draft(valid_draft(brief="Fix the thing now"))
 
@@ -229,7 +271,7 @@ class DraftValidationTests(unittest.TestCase):
 
 
 class McpPayloadGuardTests(unittest.TestCase):
-    def test_valid_mcp_create_payload_passes(self) -> None:
+    def test_valid_mcp_create_payload_passes_with_offline_scope(self) -> None:
         payload = {
             "team": "ENG",
             "title": "Add guarded Linear issue validator for workspace",
@@ -237,13 +279,45 @@ class McpPayloadGuardTests(unittest.TestCase):
 Enforce actionable ticket content, active project binding, and owner routing.
 
 ## Verify
-Run python3 -I scripts/test_linear_issue_guard.py and confirm exit code 0.""",
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
             "project": "Workspace Governance",
             "assignee": "owner@example.com",
             "labels": ["governance"],
         }
         res = guard.validate_mcp_save_issue_payload(payload)
         self.assertEqual(res["mode"], "create")
+        self.assertEqual(res["scope"], "offline_schema_only")
+
+    def test_mcp_create_missing_team_rejected(self) -> None:
+        payload = {
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `team`"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_create_invalid_assignee_rejected(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "unassigned",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `assignee`"):
+            guard.validate_mcp_save_issue_payload(payload)
 
     def test_mcp_create_routed_to_triage_passes(self) -> None:
         payload = {
@@ -269,7 +343,7 @@ Produce benchmark table comparing precision and recall on 50 archived issues."""
 Enforce actionable ticket content, active project binding, and owner routing.
 
 ## Verify
-Run python3 -I scripts/test_linear_issue_guard.py and confirm exit code 0.""",
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
             "project": "Workspace Governance",
             "state": "Backlog",
             "labels": ["governance"],
@@ -296,12 +370,14 @@ Enforce actionable ticket content, active project binding, and owner routing."""
 
 
 class LiveCreateGuardTests(unittest.TestCase):
-    def test_create_issue_succeeds_with_verified_owner(self) -> None:
+    def test_create_issue_succeeds_with_workspace_and_team_pin(self) -> None:
         fake = FakeLinear()
         issue = guard.create_issue(
             valid_draft(),
             team_key="ENG",
             transport=fake,
+            workspace_slug="example-org",
+            team_id_pin="team-eng",
             initiative_slug="meta-layer",
         )
         self.assertEqual(issue["identifier"], "ENG-4500")
@@ -311,6 +387,24 @@ class LiveCreateGuardTests(unittest.TestCase):
         self.assertEqual(sent["assigneeId"], "11111111-1111-4111-8111-111111111111")
         self.assertEqual(sent["labelIds"], ["lbl-gov"])
         self.assertNotIn("stateId", sent)
+
+    def test_workspace_or_team_id_mismatch_fails_closed(self) -> None:
+        fake = FakeLinear()
+        with self.assertRaisesRegex(guard.GuardError, "Workspace mismatch"):
+            guard.create_issue(
+                valid_draft(),
+                team_key="ENG",
+                transport=fake,
+                workspace_slug="other-org",
+            )
+        with self.assertRaisesRegex(guard.GuardError, "Team ID mismatch"):
+            guard.create_issue(
+                valid_draft(),
+                team_key="ENG",
+                transport=fake,
+                team_id_pin="team-other",
+            )
+        self.assertEqual(fake.created_inputs, [])
 
     def test_create_issue_routes_triage_to_verified_triage_state(self) -> None:
         fake = FakeLinear()
@@ -323,16 +417,27 @@ class LiveCreateGuardTests(unittest.TestCase):
         self.assertEqual(sent["stateId"], "st-triage")
         self.assertNotIn("assigneeId", sent)
 
-    def test_create_issue_inherits_active_project_from_parent(self) -> None:
+    def test_parent_inherited_project_honors_initiative_requirement(self) -> None:
         fake = FakeLinear()
+        # Passes when initiative matches parent's project initiative
         guard.create_issue(
             valid_draft(project=None, parent="ENG-900"),
             team_key="ENG",
             transport=fake,
+            initiative_slug="meta-layer",
         )
-        sent = fake.created_inputs[0]
-        self.assertEqual(sent["parentId"], "iss-parent-1")
-        self.assertEqual(sent["projectId"], "proj-1")
+        self.assertEqual(fake.created_inputs[0]["parentId"], "iss-parent-1")
+        self.assertEqual(fake.created_inputs[0]["projectId"], "proj-1")
+
+        # Fails closed when parent's project is outside the required initiative
+        with self.assertRaisesRegex(guard.GuardError, "does not belong to required initiative"):
+            guard.create_issue(
+                valid_draft(project=None, parent="ENG-900"),
+                team_key="ENG",
+                transport=fake,
+                initiative_slug="other-initiative",
+            )
+        self.assertEqual(len(fake.created_inputs), 1)
 
     def test_duplicate_detected_across_paginated_catalog(self) -> None:
         fake = FakeLinear(
@@ -359,18 +464,37 @@ class LiveCreateGuardTests(unittest.TestCase):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
         self.assertEqual(fake.created_inputs, [])
 
-    def test_cursor_loop_fails_closed(self) -> None:
-        fake = FakeLinear(
+    def test_incomplete_catalog_and_bad_pageinfo_fail_closed(self) -> None:
+        # Missing pageInfo
+        fake_no_pi = FakeLinear(issues_pages=[{"nodes": []}])
+        with self.assertRaisesRegex(guard.GuardError, "missing pageInfo"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_pi)
+
+        # Non-boolean hasNextPage (0)
+        fake_int_pi = FakeLinear(
+            issues_pages=[{"nodes": [], "pageInfo": {"hasNextPage": 0, "endCursor": None}}]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "non-boolean hasNextPage"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_int_pi)
+
+        # Issue node missing title
+        fake_no_title = FakeLinear(
             issues_pages=[
                 {
-                    "nodes": [],
-                    "pageInfo": {"hasNextPage": True, "endCursor": "cursor-0"},
+                    "nodes": [{"id": "1", "identifier": "ENG-1"}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
                 }
             ]
         )
+        with self.assertRaisesRegex(guard.GuardError, "missing a title"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_title)
+
+        # Cursor loop
+        fake_loop = FakeLinear(
+            issues_pages=[{"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": "cursor-0"}}]
+        )
         with self.assertRaisesRegex(guard.GuardError, "broken pagination cursor"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
-        self.assertEqual(fake.created_inputs, [])
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_loop)
 
     def test_archived_project_rejected(self) -> None:
         fake = FakeLinear()
@@ -390,19 +514,33 @@ class LiveCreateGuardTests(unittest.TestCase):
                 transport=fake,
             )
 
-    def test_inactive_owner_rejected(self) -> None:
+    def test_inactive_missing_active_or_app_owner_rejected(self) -> None:
+        # Inactive human
         fake = FakeLinear()
         with self.assertRaisesRegex(guard.GuardError, "active human team member"):
-            guard.create_issue(
-                valid_draft(owner="inactive@example.com"),
-                team_key="ENG",
-                transport=fake,
-            )
+            guard.create_issue(valid_draft(owner="inactive@example.com"), team_key="ENG", transport=fake)
 
-    def test_unconfirmed_mutation_fails_closed(self) -> None:
-        fake = FakeLinear(create_success=False)
+        # App/bot user (active=True, app=True)
+        with self.assertRaisesRegex(guard.GuardError, "active human team member"):
+            guard.create_issue(valid_draft(owner="bot@example.com"), team_key="ENG", transport=fake)
+
+        # Missing active flag
+        fake_missing = FakeLinear(
+            members=[{"id": "44444444-4444-4444-8444-444444444444", "email": "owner@example.com", "app": False}]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "active human team member"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_missing)
+
+    def test_unconfirmed_or_string_success_mutation_fails_closed(self) -> None:
+        fake_false = FakeLinear(create_result={"success": False, "issue": None})
         with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
-            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_false)
+
+        fake_str = FakeLinear(
+            create_result={"success": "false", "issue": {"identifier": "ENG-4500"}}
+        )
+        with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_str)
 
 
 class CliTests(unittest.TestCase):
