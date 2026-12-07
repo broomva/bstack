@@ -257,6 +257,11 @@ class DraftValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardError, "Invalid `project`"):
             guard.validate_draft(valid_draft(project={"id": "proj-invalid"}, parent="ENG-900"))
 
+    def test_unclosed_fence_in_brief_rejected(self) -> None:
+        bad_brief = "Enforce actionable ticket content and project binding before creating tickets.\n```text\nexample only"
+        with self.assertRaisesRegex(guard.GuardError, "unclosed fenced code block"):
+            guard.validate_draft(valid_draft(brief=bad_brief))
+
     def test_short_fields_rejected(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `title`"):
             guard.validate_draft(valid_draft(title="Fix bug"))
@@ -342,6 +347,23 @@ Produce benchmark table comparing precision and recall on 50 archived issues."""
             "labels": ["governance"],
         }
         with self.assertRaisesRegex(guard.GuardError, "Invalid `assignee`"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_create_malformed_non_string_state_rejected(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "state": 42,
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `state`"):
             guard.validate_mcp_save_issue_payload(payload)
 
     def test_mcp_create_routed_to_triage_passes(self) -> None:
@@ -624,9 +646,30 @@ class LiveCreateGuardTests(unittest.TestCase):
                 workspace_slug="example-org",
             )
 
+    def test_parent_identifier_mismatch_fails_closed(self) -> None:
+        fake = FakeLinear()
+        orig_call = fake.__call__
+        def mismatched(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+            if "issue(id:" in query:
+                return {"issue": fake.parent_issue}  # returns ENG-900 even when ENG-901 asked
+            return orig_call(query, variables)
+        with self.assertRaisesRegex(guard.GuardError, "Parent issue mismatch"):
+            guard.create_issue(
+                valid_draft(project=None, parent="ENG-901"),
+                team_key="ENG",
+                transport=mismatched,
+                workspace_slug="example-org",
+            )
+
     def test_label_missing_team_scope_or_id_fails_closed(self) -> None:
-        fake_no_scope = FakeLinear(labels=[{"id": "lbl-gov", "name": "governance"}])
-        with self.assertRaisesRegex(guard.GuardError, "Label `governance`"):
+        # Even alongside a valid label, a malformed sibling entry must fail closed (cannot hide ambiguity).
+        fake_no_scope = FakeLinear(
+            labels=[
+                {"id": "lbl-gov-1", "name": "governance", "team": None},
+                {"id": "lbl-gov-2", "name": "governance"},
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing required `team` scope"):
             guard.create_issue(
                 valid_draft(), team_key="ENG", transport=fake_no_scope, workspace_slug="example-org"
             )
@@ -693,6 +736,19 @@ class LiveCreateGuardTests(unittest.TestCase):
 
 
 class CliTests(unittest.TestCase):
+    def test_cli_blank_initiative_override_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            good_path = Path(tmp) / "good.json"
+            good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = guard.main([
+                    "create", str(good_path), "--team", "ENG", "--workspace", "example-org", "--initiative", ""
+                ])
+            self.assertEqual(code, 1)
+            self.assertIn("Empty `--initiative`", err.getvalue())
+
+
     def test_cli_validate_passes_and_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             good_path = Path(tmp) / "good.json"

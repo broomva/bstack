@@ -274,11 +274,18 @@ def validate_draft(draft: Any) -> dict[str, Any]:
         if isinstance(priority, bool) or not isinstance(priority, int) or priority not in range(0, 5):
             raise GuardError("Invalid `priority`: expected integer 0..4 (Linear priority scale).")
 
+    description = render_description(brief, verify, invariants)
+    sections = _extract_h2_sections(description)
+    if "agent brief" not in sections or "verify" not in sections:
+        raise GuardError(
+            "Invalid markdown structure: unclosed fenced code block in `brief` or `verify` swallowed a required section heading."
+        )
+
     return {
         "title": title,
         "brief": brief,
         "verify": verify,
-        "description": render_description(brief, verify, invariants),
+        "description": description,
         "project": project,
         "parent": parent,
         "owner": owner,
@@ -355,8 +362,19 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
         or ("assigneeId" in payload and payload.get("assigneeId") is not None)
     )
     assignee_raw = payload.get("assignee") if payload.get("assignee") is not None else payload.get("assigneeId")
-    state = payload.get("state") or payload.get("stateId")
-    is_triage_state = isinstance(state, str) and state.strip().lower() == "triage"
+    state_present = (
+        ("state" in payload and payload.get("state") is not None)
+        or ("stateId" in payload and payload.get("stateId") is not None)
+    )
+    state_raw = payload.get("state") if payload.get("state") is not None else payload.get("stateId")
+    state: str | None = None
+    if state_present:
+        if not isinstance(state_raw, str) or not state_raw.strip():
+            raise GuardError(
+                f"Invalid `state` `{state_raw!r}`: must be a non-empty string when provided."
+            )
+        state = state_raw.strip()
+    is_triage_state = state is not None and state.lower() == "triage"
 
     assignee: str | None = None
     if assignee_present:
@@ -622,6 +640,11 @@ def _resolve_parent(
     if not isinstance(parent, dict):
         raise GuardError(f"Parent issue `{parent_identifier}` not found.")
     parent_id = _require_non_empty_id(parent, label=f"Parent issue `{parent_identifier}`")
+    returned_key = parent.get("identifier")
+    if not isinstance(returned_key, str) or returned_key.strip().upper() != parent_identifier.strip().upper():
+        raise GuardError(
+            f"Parent issue mismatch: requested `{parent_identifier}`, Linear returned `{returned_key!r}`."
+        )
     if "archivedAt" not in parent or parent["archivedAt"] is not None:
         raise GuardError(f"Parent issue `{parent_identifier}` is archived or missing archive status.")
     parent_team = parent.get("team")
@@ -649,12 +672,22 @@ def _resolve_labels(
         catalog_name="labels",
     )
     scoped = []
-    for lbl in all_labels:
+    for idx, lbl in enumerate(all_labels):
         if not isinstance(lbl, Mapping) or "team" not in lbl:
-            continue
+            raise GuardError(
+                f"Incomplete Linear catalog (labels): entry {idx} is missing required `team` scope."
+            )
         team_obj = lbl["team"]
-        if team_obj is None or (isinstance(team_obj, Mapping) and team_obj.get("id") == team_id):
+        if team_obj is None:
             scoped.append(lbl)
+        elif isinstance(team_obj, Mapping):
+            lbl_team_id = _require_non_empty_id(team_obj, label=f"Label `{lbl.get('name') or idx}` team")
+            if lbl_team_id == team_id:
+                scoped.append(lbl)
+        else:
+            raise GuardError(
+                f"Incomplete Linear catalog (labels): entry {idx} has malformed `team` scope."
+            )
     resolved_ids: list[str] = []
     for name in requested:
         matches = [lbl for lbl in scoped if str(lbl.get("name") or "").lower() == name.lower()]
@@ -866,23 +899,23 @@ def main(argv: list[str] | None = None) -> int:
     p_create.add_argument("draft", help="Path to draft JSON file (or '-' for stdin).")
     p_create.add_argument(
         "--team",
-        default=os.environ.get("LINEAR_TEAM_KEY"),
+        default=None,
         help="Linear team key (required unless $LINEAR_TEAM_KEY is set).",
     )
     p_create.add_argument(
         "--workspace",
-        default=os.environ.get("LINEAR_WORKSPACE_SLUG") or None,
-        help="Optional Linear organization urlKey or UUID to pin against cross-workspace writes ($LINEAR_WORKSPACE_SLUG).",
+        default=None,
+        help="Linear organization urlKey or UUID to pin against cross-workspace writes ($LINEAR_WORKSPACE_SLUG).",
     )
     p_create.add_argument(
         "--team-id",
-        default=os.environ.get("LINEAR_TEAM_ID") or None,
-        help="Optional Linear team UUID to pin against same-key cross-workspace collisions ($LINEAR_TEAM_ID).",
+        default=None,
+        help="Linear team UUID to pin against same-key cross-workspace collisions ($LINEAR_TEAM_ID).",
     )
     p_create.add_argument(
         "--initiative",
-        default=os.environ.get("LINEAR_INITIATIVE_SLUG") or None,
-        help="Optional initiative slugId/id/name that the target project (direct or parent-inherited) must belong to.",
+        default=None,
+        help="Optional initiative slugId/id/name that the target project (direct or parent-inherited) must belong to ($LINEAR_INITIATIVE_SLUG).",
     )
 
     args = parser.parse_args(argv)
@@ -909,17 +942,30 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if args.command == "create":
-            if not args.team:
+            def _opt_pin(cli_val: str | None, env_name: str, flag_name: str) -> str | None:
+                if cli_val is not None:
+                    if not cli_val.strip():
+                        raise GuardError(f"Empty `{flag_name}` argument is not allowed.")
+                    return cli_val.strip()
+                env_val = os.environ.get(env_name)
+                return env_val.strip() if isinstance(env_val, str) and env_val.strip() else None
+
+            team_key = _opt_pin(args.team, "LINEAR_TEAM_KEY", "--team")
+            if not team_key:
                 raise GuardError("Missing team key: pass --team <KEY> or set $LINEAR_TEAM_KEY.")
+            workspace_slug = _opt_pin(args.workspace, "LINEAR_WORKSPACE_SLUG", "--workspace")
+            team_id_pin = _opt_pin(args.team_id, "LINEAR_TEAM_ID", "--team-id")
+            initiative_slug = _opt_pin(args.initiative, "LINEAR_INITIATIVE_SLUG", "--initiative")
+
             draft = _read_json_file(args.draft)
             transport = make_http_transport(os.environ.get("LINEAR_API_KEY", ""))
             issue = create_issue(
                 draft,
-                team_key=args.team,
+                team_key=team_key,
                 transport=transport,
-                workspace_slug=args.workspace,
-                team_id_pin=args.team_id,
-                initiative_slug=args.initiative,
+                workspace_slug=workspace_slug,
+                team_id_pin=team_id_pin,
+                initiative_slug=initiative_slug,
             )
             print(json.dumps({"ok": True, "issue": issue}, indent=2))
             return 0
