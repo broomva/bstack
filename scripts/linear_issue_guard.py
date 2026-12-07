@@ -10,13 +10,14 @@ Enforces the bstack P3 Linear issue-creation contract before any ticket reaches 
      `active === true` and `app === false`) OR the literal "Triage" (routed to the
      team's verified triage workflow state).
   4. Strict taxonomy: >=1 non-empty label; non-negative integer estimate.
-  5. Live GraphQL guard (`create`): optional workspace (`--workspace` /
-     `$LINEAR_WORKSPACE_SLUG`) and team ID (`--team-id` / `$LINEAR_TEAM_ID`)
-     pinning, paginated team catalog dedup (exact + Jaccard >=0.75, including
-     archived issues) with strict fail-closed pagination and title checks, live
+  5. Live GraphQL guard (`create`): required target pinning via `--workspace`
+     (`$LINEAR_WORKSPACE_SLUG`) and/or `--team-id` (`$LINEAR_TEAM_ID`),
+     paginated team catalog dedup (exact + Jaccard >=0.75, including archived
+     issues) with strict fail-closed pagination and entry schema checks, live
      active non-archived project + `--initiative` verification (both direct and
      parent-inherited), exact unambiguous label resolution, active human vs
-     verified triage state routing, and strict boolean mutation confirmation.
+     verified triage state routing, and strict mutation confirmation (`success`
+     plus `id`, `identifier`, and `url`).
   6. Offline MCP payload preflight (`check-mcp`): validates a `save_issue` MCP tool
      payload's offline schema (team, actionable title/brief/verify, project/parent,
      accountable assignee email/UUID/`me` or state=Triage, non-empty labels) and
@@ -64,47 +65,66 @@ HEADING_H1_RE = re.compile(r"^ {0,3}#\s+(.+?)\s*$")
 HEADING_H2_RE = re.compile(r"^ {0,3}##\s+(.+?)\s*$")
 OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CLOSE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
-HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-
-
 def _strip_html_comments_outside_fences(markdown: str) -> str:
-    """Remove HTML comments (including multi-line) outside CommonMark fenced code blocks."""
-    out_parts: list[str] = []
-    plain_buf: list[str] = []
+    """Remove HTML comments outside CommonMark fenced code blocks in a single pass.
+
+    Fences inside HTML comments are ignored (comment text is not parsed as Markdown);
+    HTML comment markers inside fenced code blocks are preserved literally.
+    Both unclosed fenced code blocks and unclosed HTML comments fail closed.
+    """
+    out_lines: list[str] = []
     in_fence_char: str | None = None
     in_fence_len = 0
-
-    def _flush_plain() -> None:
-        if plain_buf:
-            chunk = "\n".join(plain_buf)
-            out_parts.append(HTML_COMMENT_RE.sub("", chunk))
-            plain_buf.clear()
+    in_comment = False
 
     for line in markdown.splitlines():
-        if in_fence_char is None:
-            opened = OPEN_FENCE_RE.match(line)
-            if opened:
-                marker, info = opened.group(1), opened.group(2)
-                if marker[0] != "`" or "`" not in info:
-                    _flush_plain()
-                    in_fence_char = marker[0]
-                    in_fence_len = len(marker)
-                    out_parts.append(line)
-                    continue
-            plain_buf.append(line)
-        else:
-            out_parts.append(line)
+        if in_fence_char is not None:
+            out_lines.append(line)
             closed = CLOSE_FENCE_RE.match(line)
             if closed:
                 marker = closed.group(1)
                 if marker[0] == in_fence_char and len(marker) >= in_fence_len:
                     in_fence_char = None
                     in_fence_len = 0
+            continue
 
-    _flush_plain()
+        if not in_comment:
+            opened = OPEN_FENCE_RE.match(line)
+            if opened:
+                marker, info = opened.group(1), opened.group(2)
+                if marker[0] != "`" or "`" not in info:
+                    in_fence_char = marker[0]
+                    in_fence_len = len(marker)
+                    out_lines.append(line)
+                    continue
+
+        pos = 0
+        kept: list[str] = []
+        n = len(line)
+        while pos < n:
+            if in_comment:
+                end = line.find("-->", pos)
+                if end == -1:
+                    pos = n
+                else:
+                    in_comment = False
+                    pos = end + 3
+            else:
+                start = line.find("<!--", pos)
+                if start == -1:
+                    kept.append(line[pos:])
+                    pos = n
+                else:
+                    kept.append(line[pos:start])
+                    in_comment = True
+                    pos = start + 4
+        out_lines.append("".join(kept))
+
     if in_fence_char is not None:
         raise GuardError("Invalid markdown structure: unclosed fenced code block.")
-    return "\n".join(out_parts)
+    if in_comment:
+        raise GuardError("Invalid markdown structure: unclosed HTML comment.")
+    return "\n".join(out_lines)
 
 
 def _extract_h2_sections(markdown: str) -> dict[str, str]:
@@ -381,10 +401,21 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             )
         return {"mode": "update", "scope": "offline_schema_only", "id": raw_id.strip()}
 
-    team_raw = payload.get("team") or payload.get("teamId")
-    if not isinstance(team_raw, str) or not team_raw.strip():
+    def _resolve_alias_str(primary: str, alt: str) -> str | None:
+        vals: list[str] = []
+        for k in (primary, alt):
+            if k in payload and payload.get(k) is not None:
+                v = payload.get(k)
+                if not isinstance(v, str) or not v.strip():
+                    raise GuardError(
+                        f"Invalid `{k}` `{v!r}`: must be a non-empty string when provided."
+                    )
+                vals.append(v.strip())
+        return vals[0] if vals else None
+
+    team = _resolve_alias_str("team", "teamId")
+    if not team:
         raise GuardError("Missing `team` (or `teamId`): target team must be declared explicitly.")
-    team = team_raw.strip()
 
     title = check_actionable_text(
         payload.get("title"), field="title", minimum_words=MIN_TITLE_WORDS
@@ -412,15 +443,8 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
         sections["verify"], field="description.## Verify", minimum_words=MIN_VERIFY_WORDS
     )
 
-    project_raw = payload.get("project") if payload.get("project") is not None else payload.get("projectId")
-    if project_raw is not None and (not isinstance(project_raw, str) or not project_raw.strip()):
-        raise GuardError("Invalid `project`: must be a non-empty string when provided.")
-    project = project_raw.strip() if isinstance(project_raw, str) else None
-
-    parent_raw = payload.get("parentId") if payload.get("parentId") is not None else payload.get("parent")
-    if parent_raw is not None and (not isinstance(parent_raw, str) or not parent_raw.strip()):
-        raise GuardError("Invalid `parent`: must be a non-empty string when provided.")
-    parent = parent_raw.strip() if isinstance(parent_raw, str) else None
+    project = _resolve_alias_str("project", "projectId")
+    parent = _resolve_alias_str("parentId", "parent")
 
     has_project = project is not None
     has_parent = parent is not None
@@ -429,32 +453,9 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             "Missing scope binding: specify an active `project` or a verified `parentId`."
         )
 
-    assignee_present = (
-        ("assignee" in payload and payload.get("assignee") is not None)
-        or ("assigneeId" in payload and payload.get("assigneeId") is not None)
-    )
-    assignee_raw = payload.get("assignee") if payload.get("assignee") is not None else payload.get("assigneeId")
-    state_present = (
-        ("state" in payload and payload.get("state") is not None)
-        or ("stateId" in payload and payload.get("stateId") is not None)
-    )
-    state_raw = payload.get("state") if payload.get("state") is not None else payload.get("stateId")
-    state: str | None = None
-    if state_present:
-        if not isinstance(state_raw, str) or not state_raw.strip():
-            raise GuardError(
-                f"Invalid `state` `{state_raw!r}`: must be a non-empty string when provided."
-            )
-        state = state_raw.strip()
+    assignee = _resolve_alias_str("assignee", "assigneeId")
+    state = _resolve_alias_str("state", "stateId")
     is_triage_state = state is not None and state.lower() == "triage"
-
-    assignee: str | None = None
-    if assignee_present:
-        if not isinstance(assignee_raw, str) or not assignee_raw.strip():
-            raise GuardError(
-                f"Invalid `assignee` `{assignee_raw!r}`: must be a non-empty email address, Linear user UUID, or 'me'."
-            )
-        assignee = assignee_raw.strip()
 
     if assignee is not None:
         if assignee.lower() != "me" and not (EMAIL_RE.match(assignee) or UUID_RE.match(assignee)):
@@ -617,8 +618,18 @@ def _resolve_team(
         "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { id key name } } }",
         {"key": team_key},
     )
-    teams = (data.get("teams") or {}).get("nodes") or []
-    matches = [t for t in teams if isinstance(t, Mapping) and t.get("key") == team_key]
+    teams_conn = data.get("teams")
+    if not isinstance(teams_conn, Mapping) or not isinstance(teams_conn.get("nodes"), list):
+        raise GuardError("Incomplete Linear catalog (teams): missing `teams.nodes` list.")
+    teams = teams_conn["nodes"]
+    matches = []
+    for idx, t in enumerate(teams):
+        if not isinstance(t, Mapping) or not isinstance(t.get("key"), str) or not t["key"].strip():
+            raise GuardError(
+                f"Incomplete Linear catalog (teams): entry {idx} is missing required string `key`."
+            )
+        if t["key"].strip() == team_key.strip():
+            matches.append(t)
     if len(matches) != 1:
         raise GuardError(f"Team `{team_key}` could not be uniquely resolved in Linear.")
     team = dict(matches[0])
@@ -641,9 +652,24 @@ def _assert_project_active(
     proj_id = _require_non_empty_id(project, label=f"Project `{label}`")
     if "archivedAt" not in project or project["archivedAt"] is not None:
         raise GuardError(f"Project `{label}` is archived or missing archive status.")
-    status_type = str(
-        (project.get("status") or {}).get("type") or project.get("state") or ""
-    ).lower()
+    if "status" in project and project["status"] is not None:
+        status_obj = project["status"]
+        if (
+            not isinstance(status_obj, Mapping)
+            or not isinstance(status_obj.get("type"), str)
+            or not status_obj["type"].strip()
+        ):
+            raise GuardError(
+                f"Project `{label}` has malformed `status` field: expected object with non-empty string `type`."
+            )
+        status_type = status_obj["type"].strip().lower()
+    else:
+        raw_state = project.get("state")
+        if not isinstance(raw_state, str) or not raw_state.strip():
+            raise GuardError(
+                f"Project `{label}` is missing active status (`status.type` or legacy `state`)."
+            )
+        status_type = raw_state.strip().lower()
     if status_type not in ACTIVE_PROJECT_STATE_TYPES:
         raise GuardError(
             f"Project `{label}` is not active (status `{status_type}`; expected planned or started)."
@@ -1014,12 +1040,12 @@ def main(argv: list[str] | None = None) -> int:
     p_create.add_argument(
         "--workspace",
         default=None,
-        help="Linear organization urlKey or UUID to pin against cross-workspace writes ($LINEAR_WORKSPACE_SLUG).",
+        help="Linear organization urlKey or UUID to pin against cross-workspace writes ($LINEAR_WORKSPACE_SLUG). Required unless --team-id is set.",
     )
     p_create.add_argument(
         "--team-id",
         default=None,
-        help="Linear team UUID to pin against same-key cross-workspace collisions ($LINEAR_TEAM_ID).",
+        help="Linear team UUID to pin against same-key cross-workspace collisions ($LINEAR_TEAM_ID). Required unless --workspace is set.",
     )
     p_create.add_argument(
         "--initiative",
@@ -1032,7 +1058,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate":
             draft = _read_json_file(args.draft)
             clean = validate_draft(draft)
-            if args.catalog:
+            if args.catalog is not None:
+                if not args.catalog.strip():
+                    raise GuardError("Empty `--catalog` argument is not allowed.")
                 catalog = _read_json_file(args.catalog)
                 if not isinstance(catalog, list):
                     raise GuardError("Catalog file must be a JSON array of issue objects.")

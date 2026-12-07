@@ -53,6 +53,7 @@ class FakeLinear:
         self,
         *,
         organization: dict[str, Any] | None = None,
+        teams: list[dict[str, Any]] | None = None,
         issues_pages: list[dict[str, Any]] | None = None,
         projects: list[dict[str, Any]] | None = None,
         labels: list[dict[str, Any]] | None = None,
@@ -62,6 +63,7 @@ class FakeLinear:
         create_result: dict[str, Any] | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.teams = teams
         self.organization = organization or {
             "id": "org-1",
             "urlKey": "example-org",
@@ -147,6 +149,8 @@ class FakeLinear:
         if "organization {" in query:
             return {"organization": self.organization}
         if "teams(" in query:
+            if self.teams is not None:
+                return {"teams": {"nodes": self.teams}}
             if variables.get("key") == "ENG":
                 return {"teams": {"nodes": [{"id": "team-eng", "key": "ENG", "name": "Engineering"}]}}
             return {"teams": {"nodes": []}}
@@ -261,6 +265,69 @@ class DraftValidationTests(unittest.TestCase):
         bad_verify = "## Smoke test\nRun the issue guard test suite and confirm exit code zero."
         with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
             guard.validate_draft(valid_draft(verify=bad_verify))
+
+    def test_html_comment_spanning_fence_and_unclosed_comment_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "unclosed HTML comment"):
+            guard.validate_draft(
+                valid_draft(verify="<!-- Run the test suite and confirm exit code zero")
+            )
+        with self.assertRaisesRegex(guard.GuardError, "unclosed HTML comment|Missing|required"):
+            guard.validate_draft(
+                valid_draft(
+                    brief="Enforce actionable ticket content and active project binding.\n<!--\n```sh\necho x\n```",
+                    verify="-->\nRun the test suite and confirm exit code zero.",
+                )
+            )
+        commented_template = {
+            "team": "ENG",
+            "title": "Hidden markdown template inside HTML comment with code fence",
+            "description": """<!--
+## Agent brief
+Enforce actionable ticket content and active project binding today.
+```sh
+echo template
+```
+## Verify
+Run test suite and confirm zero exit.
+-->""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
+            guard.validate_mcp_save_issue_payload(commented_template)
+        commented_fence_ok = {
+            "team": "ENG",
+            "title": "Valid description preceded by commented-out fence opener",
+            "description": """<!-- ```sh -->
+## Agent brief
+Enforce actionable ticket content and active project binding today.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        res = guard.validate_mcp_save_issue_payload(commented_fence_ok)
+        self.assertEqual(res["mode"], "create")
+
+    def test_mcp_malformed_alias_not_masked_by_valid_twin(self) -> None:
+        bad_alias = {
+            "team": False,
+            "teamId": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `team`"):
+            guard.validate_mcp_save_issue_payload(bad_alias)
 
     def test_html_comment_only_verify_or_unclosed_verify_fence_rejected(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
@@ -853,6 +920,29 @@ class LiveCreateGuardTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardError, "missing required `name` or `slugId`"):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_bad_proj, workspace_slug="example-org")
 
+        fake_bad_team = FakeLinear(
+            teams=[
+                {"id": "team-eng", "key": "ENG", "name": "Engineering"},
+                {"id": "team-broken"},
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing required string `key`"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_bad_team, workspace_slug="example-org")
+
+        fake_bad_status = FakeLinear(
+            projects=[{
+                "id": "proj-1",
+                "name": "Workspace Governance",
+                "slugId": "workspace-governance",
+                "archivedAt": None,
+                "status": {"type": False},
+                "state": "started",
+                "initiatives": {"nodes": []},
+            }]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "malformed `status` field"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_bad_status, workspace_slug="example-org")
+
 
 class HttpEnvelopeTests(unittest.TestCase):
     def test_malformed_errors_object_fails_closed(self) -> None:
@@ -889,6 +979,16 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("Empty `LINEAR_INITIATIVE_SLUG`", err.getvalue())
 
+
+    def test_cli_empty_catalog_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            good_path = Path(tmp) / "good.json"
+            good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = guard.main(["validate", str(good_path), "--catalog", ""])
+            self.assertEqual(code, 1)
+            self.assertIn("Empty `--catalog`", err.getvalue())
 
     def test_cli_blank_initiative_override_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
