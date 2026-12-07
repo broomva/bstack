@@ -60,24 +60,66 @@ UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HEADING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+HEADING_H1_RE = re.compile(r"^ {0,3}#\s+(.+?)\s*$")
+HEADING_H2_RE = re.compile(r"^ {0,3}##\s+(.+?)\s*$")
 OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CLOSE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
-def _extract_h2_sections(markdown: str) -> dict[str, str]:
-    """Extract top-level `## <Heading>` sections while ignoring headings inside CommonMark fenced code blocks."""
-    sections: dict[str, list[str]] = {}
-    current: str | None = None
+def _strip_html_comments_outside_fences(markdown: str) -> str:
+    """Remove HTML comments (including multi-line) outside CommonMark fenced code blocks."""
+    out_parts: list[str] = []
+    plain_buf: list[str] = []
     in_fence_char: str | None = None
     in_fence_len = 0
+
+    def _flush_plain() -> None:
+        if plain_buf:
+            chunk = "\n".join(plain_buf)
+            out_parts.append(HTML_COMMENT_RE.sub("", chunk))
+            plain_buf.clear()
 
     for line in markdown.splitlines():
         if in_fence_char is None:
             opened = OPEN_FENCE_RE.match(line)
             if opened:
                 marker, info = opened.group(1), opened.group(2)
-                # CommonMark §4.5: backtick info strings cannot contain backticks.
+                if marker[0] != "`" or "`" not in info:
+                    _flush_plain()
+                    in_fence_char = marker[0]
+                    in_fence_len = len(marker)
+                    out_parts.append(line)
+                    continue
+            plain_buf.append(line)
+        else:
+            out_parts.append(line)
+            closed = CLOSE_FENCE_RE.match(line)
+            if closed:
+                marker = closed.group(1)
+                if marker[0] == in_fence_char and len(marker) >= in_fence_len:
+                    in_fence_char = None
+                    in_fence_len = 0
+
+    _flush_plain()
+    if in_fence_char is not None:
+        raise GuardError("Invalid markdown structure: unclosed fenced code block.")
+    return "\n".join(out_parts)
+
+
+def _extract_h2_sections(markdown: str) -> dict[str, str]:
+    """Extract visible top-level `## <Heading>` sections (ignoring HTML comments and fenced code blocks)."""
+    visible = _strip_html_comments_outside_fences(markdown)
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    in_fence_char: str | None = None
+    in_fence_len = 0
+
+    for line in visible.splitlines():
+        if in_fence_char is None:
+            opened = OPEN_FENCE_RE.match(line)
+            if opened:
+                marker, info = opened.group(1), opened.group(2)
                 if marker[0] != "`" or "`" not in info:
                     in_fence_char = marker[0]
                     in_fence_len = len(marker)
@@ -96,6 +138,9 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
             continue
 
         if in_fence_char is None:
+            if HEADING_H1_RE.match(line):
+                current = None
+                continue
             heading = HEADING_H2_RE.match(line)
             if heading:
                 key = " ".join(heading.group(1).lower().split())
@@ -106,6 +151,8 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
         if current is not None:
             sections[current].append(line)
 
+    if in_fence_char is not None:
+        raise GuardError("Invalid markdown structure: unclosed fenced code block.")
     return {k: "\n".join(v).strip() for k, v in sections.items()}
 
 
@@ -288,7 +335,11 @@ def validate_draft(draft: Any) -> dict[str, Any]:
     sections = _extract_h2_sections(description)
     if "agent brief" not in sections or "verify" not in sections:
         raise GuardError(
-            "Invalid markdown structure: unclosed fenced code block in `brief` or `verify` swallowed a required section heading."
+            "Invalid markdown structure: required `## Agent brief` or `## Verify` heading missing from visible rendered description."
+        )
+    if invariants and "invariants" not in sections:
+        raise GuardError(
+            "Invalid markdown structure: `## Invariants` heading missing from visible rendered description."
         )
     check_actionable_text(
         sections["agent brief"], field="rendered.## Agent brief", minimum_words=MIN_BRIEF_WORDS
@@ -322,8 +373,13 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
     if not isinstance(payload, Mapping):
         raise GuardError("MCP save_issue payload must be a JSON object.")
 
-    if isinstance(payload.get("id"), str) and payload["id"].strip():
-        return {"mode": "update", "scope": "offline_schema_only", "id": payload["id"].strip()}
+    if "id" in payload and payload["id"] is not None:
+        raw_id = payload["id"]
+        if not isinstance(raw_id, str) or not raw_id.strip():
+            raise GuardError(
+                f"Invalid `id` `{raw_id!r}`: must be a non-empty string when updating an existing issue."
+            )
+        return {"mode": "update", "scope": "offline_schema_only", "id": raw_id.strip()}
 
     team_raw = payload.get("team") or payload.get("teamId")
     if not isinstance(team_raw, str) or not team_raw.strip():
@@ -634,17 +690,24 @@ def _resolve_project(
         catalog_name="projects",
     )
     needle = project_ref.strip().lower()
-    matches = [
-        p
-        for p in projects
-        if isinstance(p, Mapping)
-        and needle
-        in {
-            str(p.get("id") or "").lower(),
-            str(p.get("slugId") or "").lower(),
-            str(p.get("name") or "").lower(),
+    matches = []
+    for idx, p in enumerate(projects):
+        if (
+            not isinstance(p, Mapping)
+            or not isinstance(p.get("name"), str)
+            or not p["name"].strip()
+            or "slugId" not in p
+        ):
+            raise GuardError(
+                f"Incomplete Linear catalog (projects): entry {idx} is missing required `name` or `slugId`."
+            )
+        keys = {
+            str(p.get("id") or "").strip().lower(),
+            str(p.get("slugId") or "").strip().lower(),
+            p["name"].strip().lower(),
         }
-    ]
+        if needle in keys:
+            matches.append(p)
     if len(matches) != 1:
         raise GuardError(
             f"Project `{project_ref}` must uniquely match an active Linear project (found {len(matches)})."
@@ -748,9 +811,14 @@ def _resolve_owner_or_triage(
             lambda d: d.get("workflowStates"),
             catalog_name="workflowStates",
         )
-        triage_states = [
-            s for s in states if isinstance(s, Mapping) and str(s.get("type") or "").lower() == "triage"
-        ]
+        triage_states = []
+        for idx, s in enumerate(states):
+            if not isinstance(s, Mapping) or not isinstance(s.get("type"), str) or not s["type"].strip():
+                raise GuardError(
+                    f"Incomplete Linear catalog (workflowStates): entry {idx} is missing required `type`."
+                )
+            if s["type"].strip().lower() == "triage":
+                triage_states.append(s)
         if len(triage_states) != 1:
             raise GuardError(
                 f"Team has {len(triage_states)} triage workflow states; expected exactly 1."
@@ -770,14 +838,21 @@ def _resolve_owner_or_triage(
         catalog_name="members",
     )
     needle = owner.lower()
-    matches = [
-        m
-        for m in members
-        if isinstance(m, Mapping)
-        and m.get("active") is True
-        and m.get("app") is False
-        and needle in {str(m.get("id") or "").lower(), str(m.get("email") or "").lower()}
-    ]
+    matches = []
+    for idx, m in enumerate(members):
+        if (
+            not isinstance(m, Mapping)
+            or not isinstance(m.get("active"), bool)
+            or not isinstance(m.get("app"), bool)
+        ):
+            raise GuardError(
+                f"Incomplete Linear catalog (members): entry {idx} is missing boolean `active` or `app`."
+            )
+        if m["active"] is True and m["app"] is False and needle in {
+            str(m.get("id") or "").strip().lower(),
+            str(m.get("email") or "").strip().lower(),
+        }:
+            matches.append(m)
     if len(matches) != 1:
         raise GuardError(
             f"Owner `{owner}` must uniquely match an active human team member "
@@ -888,10 +963,14 @@ def create_issue(
         not isinstance(created, Mapping)
         or created.get("success") is not True
         or not isinstance(issue, dict)
+        or not isinstance(issue.get("id"), str)
+        or not issue["id"].strip()
         or not isinstance(issue.get("identifier"), str)
         or not issue["identifier"].strip()
+        or not isinstance(issue.get("url"), str)
+        or not issue["url"].strip()
     ):
-        raise GuardError("Linear issueCreate mutation did not return a confirmed issue.")
+        raise GuardError("Linear issueCreate mutation did not return a confirmed issue (id, identifier, url).")
     return issue
 
 

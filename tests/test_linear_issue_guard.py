@@ -259,8 +259,21 @@ class DraftValidationTests(unittest.TestCase):
 
     def test_h2_heading_at_start_of_verify_cannot_empty_verify_section(self) -> None:
         bad_verify = "## Smoke test\nRun the issue guard test suite and confirm exit code zero."
-        with self.assertRaisesRegex(guard.GuardError, "rendered\.## Verify"):
+        with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
             guard.validate_draft(valid_draft(verify=bad_verify))
+
+    def test_html_comment_only_verify_or_unclosed_verify_fence_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
+            guard.validate_draft(
+                valid_draft(verify="<!-- Run python3 tests and verify everything passes green -->")
+            )
+        with self.assertRaisesRegex(guard.GuardError, "unclosed fenced code block"):
+            guard.validate_draft(
+                valid_draft(
+                    verify="Run python3 tests and confirm exit zero.\n```text\nunclosed fence",
+                    invariants=["No unassigned issues outside Triage"],
+                )
+            )
 
     def test_unclosed_fence_in_brief_rejected(self) -> None:
         bad_brief = "Enforce actionable ticket content and project binding before creating tickets.\n```text\nexample only"
@@ -456,6 +469,57 @@ Enforce actionable ticket content, active project binding, and owner routing."""
         }
         with self.assertRaisesRegex(guard.GuardError, "Missing `## Verify`"):
             guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_rejects_html_comment_headings_h1_bleed_and_non_string_id(self) -> None:
+        html_comment_payload = {
+            "team": "ENG",
+            "title": "Hidden markdown sections inside HTML comment",
+            "description": """<!--
+## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing for new issues.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.
+-->""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
+            guard.validate_mcp_save_issue_payload(html_comment_payload)
+
+        h1_bleed_payload = {
+            "team": "ENG",
+            "title": "Empty verify followed by H1 release notes heading",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing for new issues.
+
+## Verify
+
+# Release notes
+Ships the new guarded ticket workflow with full test coverage.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing actionable ticket content"):
+            guard.validate_mcp_save_issue_payload(h1_bleed_payload)
+
+        bad_id_payload = {
+            "id": 42,
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `id`"):
+            guard.validate_mcp_save_issue_payload(bad_id_payload)
 
     def test_mcp_existing_issue_update_passes_without_creation_fields(self) -> None:
         res = guard.validate_mcp_save_issue_payload({"id": "ENG-4500", "state": "Done"})
@@ -746,7 +810,7 @@ class LiveCreateGuardTests(unittest.TestCase):
         fake_missing = FakeLinear(
             members=[{"id": "44444444-4444-4444-8444-444444444444", "email": "owner@example.com", "app": False}]
         )
-        with self.assertRaisesRegex(guard.GuardError, "active human team member"):
+        with self.assertRaisesRegex(guard.GuardError, "missing boolean `active` or `app`"):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_missing, workspace_slug="example-org")
 
     def test_unconfirmed_or_string_success_mutation_fails_closed(self) -> None:
@@ -755,10 +819,39 @@ class LiveCreateGuardTests(unittest.TestCase):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_false, workspace_slug="example-org")
 
         fake_str = FakeLinear(
-            create_result={"success": "false", "issue": {"identifier": "ENG-4500"}}
+            create_result={"success": "false", "issue": {"id": "i1", "identifier": "ENG-4500", "url": "https://linear.app/x"}}
         )
         with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_str, workspace_slug="example-org")
+
+        fake_incomplete = FakeLinear(
+            create_result={"success": True, "issue": {"identifier": "ENG-4500"}}
+        )
+        with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_incomplete, workspace_slug="example-org")
+
+        fake_bad_state = FakeLinear(
+            states=[
+                {"id": "st-triage", "name": "Triage", "type": "triage"},
+                {"id": "st-bad", "name": "Broken"},
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing required `type`"):
+            guard.create_issue(
+                valid_draft(owner="Triage", estimate=0),
+                team_key="ENG",
+                transport=fake_bad_state,
+                workspace_slug="example-org",
+            )
+
+        fake_bad_proj = FakeLinear(
+            projects=[
+                FakeLinear().projects[0],
+                {"id": "proj-bad", "slugId": "broken"},
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing required `name` or `slugId`"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_bad_proj, workspace_slug="example-org")
 
 
 class HttpEnvelopeTests(unittest.TestCase):
