@@ -143,8 +143,6 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
                 if marker[0] != "`" or "`" not in info:
                     in_fence_char = marker[0]
                     in_fence_len = len(marker)
-                    if current is not None:
-                        sections[current].append(line)
                     continue
         else:
             closed = CLOSE_FENCE_RE.match(line)
@@ -153,6 +151,7 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
                 if marker[0] == in_fence_char and len(marker) >= in_fence_len:
                     in_fence_char = None
                     in_fence_len = 0
+                    continue
             if current is not None:
                 sections[current].append(line)
             continue
@@ -411,6 +410,10 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
                         f"Invalid `{k}` `{v!r}`: must be a non-empty string when provided."
                     )
                 vals.append(v.strip())
+        if len(vals) > 1 and vals[0].lower() != vals[1].lower():
+            raise GuardError(
+                f"Conflicting `{primary}` (`{vals[0]}`) and `{alt}` (`{vals[1]}`) values."
+            )
         return vals[0] if vals else None
 
     team = _resolve_alias_str("team", "teamId")
@@ -468,11 +471,15 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             '(email/UUID/`me`) or route explicitly to `state: "Triage"`.'
         )
 
-    labels = _validate_string_list(
-        payload.get("labels") if payload.get("labels") is not None else payload.get("labelIds"),
-        field="labels",
-        require_non_empty=True,
-    )
+    label_lists: list[list[str]] = []
+    for k in ("labels", "labelIds"):
+        if k in payload and payload.get(k) is not None:
+            label_lists.append(_validate_string_list(payload.get(k), field=k, require_non_empty=True))
+    if not label_lists:
+        raise GuardError(
+            "Missing taxonomy: `labels` (or `labelIds`) must be a non-empty list of strings."
+        )
+    labels = label_lists[0]
 
     return {
         "mode": "create",
@@ -525,7 +532,7 @@ def make_http_transport(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SECOND
             raise GuardError(f"Linear GraphQL returned invalid JSON: {exc}") from exc
         if not isinstance(payload, Mapping):
             raise GuardError("Linear GraphQL returned a non-object envelope.")
-        if "errors" in payload and payload["errors"] is not None:
+        if "errors" in payload:
             errs = payload["errors"]
             if not isinstance(errs, list):
                 raise GuardError(
@@ -595,14 +602,15 @@ def _verify_workspace(transport: Transport, expected_workspace: str) -> dict[str
     org = data.get("organization")
     if not isinstance(org, Mapping):
         raise GuardError("Workspace verification failed: organization not returned by Linear.")
+    org_id = _require_non_empty_id(org, label="Linear organization")
+    url_key = org.get("urlKey")
+    if not isinstance(url_key, str) or not url_key.strip():
+        raise GuardError("Workspace verification failed: organization is missing string `urlKey`.")
     needle = expected_workspace.strip().lower()
-    candidates = {
-        str(org.get("id") or "").strip().lower(),
-        str(org.get("urlKey") or "").strip().lower(),
-    }
+    candidates = {org_id.lower(), url_key.strip().lower()}
     if needle not in candidates:
         raise GuardError(
-            f"Workspace mismatch: API key belongs to `{org.get('urlKey') or org.get('id')}`, "
+            f"Workspace mismatch: API key belongs to `{url_key}` ({org_id}), "
             f"expected `{expected_workspace}`."
         )
     return dict(org)
@@ -681,16 +689,23 @@ def _assert_project_active(
                 f"Project `{label}` initiative membership could not be verified."
             )
         inits = inits_conn["nodes"]
-        if not any(
-            isinstance(i, Mapping)
-            and initiative_slug.strip().lower()
-            in {
-                str(i.get("id") or "").strip().lower(),
-                str(i.get("slugId") or "").strip().lower(),
-                str(i.get("name") or "").strip().lower(),
-            }
-            for i in inits
-        ):
+        needle_init = initiative_slug.strip().lower()
+        init_matched = False
+        for idx, i in enumerate(inits):
+            if not isinstance(i, Mapping):
+                raise GuardError(
+                    f"Incomplete Linear catalog (initiatives): entry {idx} is not an object."
+                )
+            i_id = _require_non_empty_id(i, label=f"Initiative {idx}")
+            i_slug = i.get("slugId")
+            i_name = i.get("name")
+            if not isinstance(i_slug, str) or not i_slug.strip() or not isinstance(i_name, str) or not i_name.strip():
+                raise GuardError(
+                    f"Incomplete Linear catalog (initiatives): entry {idx} is missing string `slugId` or `name`."
+                )
+            if needle_init in {i_id.lower(), i_slug.strip().lower(), i_name.strip().lower()}:
+                init_matched = True
+        if not init_matched:
             raise GuardError(
                 f"Project `{label}` does not belong to required initiative `{initiative_slug}`."
             )
@@ -722,16 +737,20 @@ def _resolve_project(
             not isinstance(p, Mapping)
             or not isinstance(p.get("name"), str)
             or not p["name"].strip()
-            or "slugId" not in p
+            or not isinstance(p.get("slugId"), str)
+            or not p["slugId"].strip()
         ):
             raise GuardError(
                 f"Incomplete Linear catalog (projects): entry {idx} is missing required `name` or `slugId`."
             )
-        keys = {
-            str(p.get("id") or "").strip().lower(),
-            str(p.get("slugId") or "").strip().lower(),
-            p["name"].strip().lower(),
-        }
+        p_id = p.get("id")
+        if p_id is not None and (not isinstance(p_id, str) or not p_id.strip()):
+            raise GuardError(
+                f"Project `{p['name']}` is missing a valid Linear ID."
+            )
+        keys = {p["slugId"].strip().lower(), p["name"].strip().lower()}
+        if isinstance(p_id, str):
+            keys.add(p_id.strip().lower())
         if needle in keys:
             matches.append(p)
     if len(matches) != 1:
@@ -792,9 +811,14 @@ def _resolve_labels(
     )
     scoped = []
     for idx, lbl in enumerate(all_labels):
-        if not isinstance(lbl, Mapping) or "team" not in lbl:
+        if (
+            not isinstance(lbl, Mapping)
+            or not isinstance(lbl.get("name"), str)
+            or not lbl["name"].strip()
+            or "team" not in lbl
+        ):
             raise GuardError(
-                f"Incomplete Linear catalog (labels): entry {idx} is missing required `team` scope."
+                f"Incomplete Linear catalog (labels): entry {idx} is missing required `name` or `team` scope."
             )
         team_obj = lbl["team"]
         if team_obj is None:
@@ -809,7 +833,7 @@ def _resolve_labels(
             )
     resolved_ids: list[str] = []
     for name in requested:
-        matches = [lbl for lbl in scoped if str(lbl.get("name") or "").lower() == name.lower()]
+        matches = [lbl for lbl in scoped if lbl["name"].strip().lower() == name.lower()]
         if len(matches) != 1:
             raise GuardError(
                 f"Label `{name}` must match exactly one workspace/team label (found {len(matches)})."
@@ -874,10 +898,18 @@ def _resolve_owner_or_triage(
             raise GuardError(
                 f"Incomplete Linear catalog (members): entry {idx} is missing boolean `active` or `app`."
             )
-        if m["active"] is True and m["app"] is False and needle in {
-            str(m.get("id") or "").strip().lower(),
-            str(m.get("email") or "").strip().lower(),
-        }:
+        m_id = m.get("id")
+        m_email = m.get("email")
+        if m_id is not None and not isinstance(m_id, str):
+            raise GuardError(f"Incomplete Linear catalog (members): entry {idx} has non-string `id`.")
+        if m_email is not None and not isinstance(m_email, str):
+            raise GuardError(f"Incomplete Linear catalog (members): entry {idx} has non-string `email`.")
+        keys = set()
+        if isinstance(m_id, str) and m_id.strip():
+            keys.add(m_id.strip().lower())
+        if isinstance(m_email, str) and m_email.strip():
+            keys.add(m_email.strip().lower())
+        if m["active"] is True and m["app"] is False and needle in keys:
             matches.append(m)
     if len(matches) != 1:
         raise GuardError(

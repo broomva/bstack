@@ -312,6 +312,47 @@ Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.""",
         res = guard.validate_mcp_save_issue_payload(commented_fence_ok)
         self.assertEqual(res["mode"], "create")
 
+    def test_empty_fence_with_long_info_string_cannot_satisfy_verify(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
+            guard.validate_draft(
+                valid_draft(
+                    verify='```bash title="Run the targeted regression test suite"\n```'
+                )
+            )
+
+    def test_mcp_conflicting_aliases_and_malformed_label_ids_rejected(self) -> None:
+        conflict_state = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "state": "Triage",
+            "stateId": "st-backlog",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Conflicting `state`.*`stateId`"):
+            guard.validate_mcp_save_issue_payload(conflict_state)
+
+        bad_label_ids = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+            "labelIds": [],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "labelIds"):
+            guard.validate_mcp_save_issue_payload(bad_label_ids)
+
     def test_mcp_malformed_alias_not_masked_by_valid_twin(self) -> None:
         bad_alias = {
             "team": False,
@@ -649,6 +690,12 @@ class LiveCreateGuardTests(unittest.TestCase):
         self.assertEqual(fake_null_id.created_inputs, [])
         self.assertEqual(fake_no_archived.created_inputs, [])
 
+    def test_malformed_boolean_workspace_url_key_fails_closed(self) -> None:
+        fake = FakeLinear(organization={"id": "org-other", "urlKey": True, "name": "Other"})
+        with self.assertRaisesRegex(guard.GuardError, "missing string `urlKey`"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake, workspace_slug="true")
+        self.assertEqual(fake.created_inputs, [])
+
     def test_workspace_or_team_id_mismatch_fails_closed(self) -> None:
         fake = FakeLinear()
         with self.assertRaisesRegex(guard.GuardError, "Workspace mismatch"):
@@ -826,7 +873,7 @@ class LiveCreateGuardTests(unittest.TestCase):
                 {"id": "lbl-gov-2", "name": "governance"},
             ]
         )
-        with self.assertRaisesRegex(guard.GuardError, "missing required `team` scope"):
+        with self.assertRaisesRegex(guard.GuardError, "missing required `name` or `team` scope"):
             guard.create_issue(
                 valid_draft(), team_key="ENG", transport=fake_no_scope, workspace_slug="example-org"
             )
@@ -961,6 +1008,18 @@ class HttpEnvelopeTests(unittest.TestCase):
             with self.assertRaisesRegex(guard.GuardError, "malformed `errors` field"):
                 transport("query { viewer { id } }", {})
 
+        class _NullErrResp:
+            def __enter__(self) -> "_NullErrResp":
+                return self
+            def __exit__(self, *_: Any) -> None:
+                return None
+            def read(self) -> bytes:
+                return json.dumps({"data": {"ok": True}, "errors": None}).encode("utf-8")
+
+        with mock.patch("urllib.request.urlopen", return_value=_NullErrResp()):
+            with self.assertRaisesRegex(guard.GuardError, "malformed `errors` field"):
+                transport("query { viewer { id } }", {})
+
 
 class CliTests(unittest.TestCase):
     def test_cli_whitespace_initiative_env_rejected(self) -> None:
@@ -971,7 +1030,9 @@ class CliTests(unittest.TestCase):
             good_path = Path(tmp) / "good.json"
             good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, {"LINEAR_INITIATIVE_SLUG": "   "}, clear=False):
+            clean_env = {k: v for k, v in os.environ.items() if not k.startswith("LINEAR_")}
+            clean_env["LINEAR_INITIATIVE_SLUG"] = "   "
+            with mock.patch.dict(os.environ, clean_env, clear=True):
                 with redirect_stdout(out), redirect_stderr(err):
                     code = guard.main([
                         "create", str(good_path), "--team", "ENG", "--workspace", "example-org"
@@ -991,14 +1052,19 @@ class CliTests(unittest.TestCase):
             self.assertIn("Empty `--catalog`", err.getvalue())
 
     def test_cli_blank_initiative_override_rejected(self) -> None:
+        import os
+        import unittest.mock as mock
+
         with tempfile.TemporaryDirectory() as tmp:
             good_path = Path(tmp) / "good.json"
             good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
-            with redirect_stdout(out), redirect_stderr(err):
-                code = guard.main([
-                    "create", str(good_path), "--team", "ENG", "--workspace", "example-org", "--initiative", ""
-                ])
+            clean_env = {k: v for k, v in os.environ.items() if not k.startswith("LINEAR_")}
+            with mock.patch.dict(os.environ, clean_env, clear=True):
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = guard.main([
+                        "create", str(good_path), "--team", "ENG", "--workspace", "example-org", "--initiative", ""
+                    ])
             self.assertEqual(code, 1)
             self.assertIn("Empty `--initiative`", err.getvalue())
 
