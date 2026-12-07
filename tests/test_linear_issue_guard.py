@@ -257,6 +257,11 @@ class DraftValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardError, "Invalid `project`"):
             guard.validate_draft(valid_draft(project={"id": "proj-invalid"}, parent="ENG-900"))
 
+    def test_h2_heading_at_start_of_verify_cannot_empty_verify_section(self) -> None:
+        bad_verify = "## Smoke test\nRun the issue guard test suite and confirm exit code zero."
+        with self.assertRaisesRegex(guard.GuardError, "rendered\.## Verify"):
+            guard.validate_draft(valid_draft(verify=bad_verify))
+
     def test_unclosed_fence_in_brief_rejected(self) -> None:
         bad_brief = "Enforce actionable ticket content and project binding before creating tickets.\n```text\nexample only"
         with self.assertRaisesRegex(guard.GuardError, "unclosed fenced code block"):
@@ -396,6 +401,27 @@ Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
             "labels": ["governance"],
         }
         with self.assertRaisesRegex(guard.GuardError, "Unassigned issue outside Triage"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_create_nested_info_fence_does_not_close_outer_fence(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Document nested markdown fence example for contributors",
+            "description": """Example only:
+
+```markdown
+```markdown
+## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing for new issues.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.
+```""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
             guard.validate_mcp_save_issue_payload(payload)
 
     def test_mcp_create_ignores_headings_inside_fenced_code_blocks(self) -> None:
@@ -735,7 +761,42 @@ class LiveCreateGuardTests(unittest.TestCase):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_str, workspace_slug="example-org")
 
 
+class HttpEnvelopeTests(unittest.TestCase):
+    def test_malformed_errors_object_fails_closed(self) -> None:
+        import unittest.mock as mock
+
+        class _Resp:
+            def __enter__(self) -> "_Resp":
+                return self
+            def __exit__(self, *_: Any) -> None:
+                return None
+            def read(self) -> bytes:
+                return json.dumps({"data": {"ok": True}, "errors": {}}).encode("utf-8")
+
+        transport = guard.make_http_transport("test-key")
+        with mock.patch("urllib.request.urlopen", return_value=_Resp()):
+            with self.assertRaisesRegex(guard.GuardError, "malformed `errors` field"):
+                transport("query { viewer { id } }", {})
+
+
 class CliTests(unittest.TestCase):
+    def test_cli_whitespace_initiative_env_rejected(self) -> None:
+        import os
+        import unittest.mock as mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            good_path = Path(tmp) / "good.json"
+            good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
+            out, err = io.StringIO(), io.StringIO()
+            with mock.patch.dict(os.environ, {"LINEAR_INITIATIVE_SLUG": "   "}, clear=False):
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = guard.main([
+                        "create", str(good_path), "--team", "ENG", "--workspace", "example-org"
+                    ])
+            self.assertEqual(code, 1)
+            self.assertIn("Empty `LINEAR_INITIATIVE_SLUG`", err.getvalue())
+
+
     def test_cli_blank_initiative_override_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             good_path = Path(tmp) / "good.json"

@@ -61,26 +61,36 @@ UUID_RE = re.compile(
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 HEADING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
-FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CLOSE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 
 
 def _extract_h2_sections(markdown: str) -> dict[str, str]:
-    """Extract top-level `## <Heading>` sections while ignoring headings inside fenced code blocks."""
+    """Extract top-level `## <Heading>` sections while ignoring headings inside CommonMark fenced code blocks."""
     sections: dict[str, list[str]] = {}
     current: str | None = None
     in_fence_char: str | None = None
     in_fence_len = 0
 
     for line in markdown.splitlines():
-        fence = FENCE_RE.match(line)
-        if fence:
-            marker = fence.group(1)
-            if in_fence_char is None:
-                in_fence_char = marker[0]
-                in_fence_len = len(marker)
-            elif marker[0] == in_fence_char and len(marker) >= in_fence_len:
-                in_fence_char = None
-                in_fence_len = 0
+        if in_fence_char is None:
+            opened = OPEN_FENCE_RE.match(line)
+            if opened:
+                marker, info = opened.group(1), opened.group(2)
+                # CommonMark §4.5: backtick info strings cannot contain backticks.
+                if marker[0] != "`" or "`" not in info:
+                    in_fence_char = marker[0]
+                    in_fence_len = len(marker)
+                    if current is not None:
+                        sections[current].append(line)
+                    continue
+        else:
+            closed = CLOSE_FENCE_RE.match(line)
+            if closed:
+                marker = closed.group(1)
+                if marker[0] == in_fence_char and len(marker) >= in_fence_len:
+                    in_fence_char = None
+                    in_fence_len = 0
             if current is not None:
                 sections[current].append(line)
             continue
@@ -280,6 +290,12 @@ def validate_draft(draft: Any) -> dict[str, Any]:
         raise GuardError(
             "Invalid markdown structure: unclosed fenced code block in `brief` or `verify` swallowed a required section heading."
         )
+    check_actionable_text(
+        sections["agent brief"], field="rendered.## Agent brief", minimum_words=MIN_BRIEF_WORDS
+    )
+    check_actionable_text(
+        sections["verify"], field="rendered.## Verify", minimum_words=MIN_VERIFY_WORDS
+    )
 
     return {
         "title": title,
@@ -446,10 +462,24 @@ def make_http_transport(api_key: str, *, timeout: float = DEFAULT_TIMEOUT_SECOND
         except urllib.error.URLError as exc:
             raise GuardError(f"Linear network error: {exc.reason}") from exc
 
-        payload = json.loads(raw)
-        if payload.get("errors"):
-            messages = "; ".join(str(err.get("message", err)) for err in payload["errors"])
-            raise GuardError(f"Linear GraphQL error: {messages}")
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise GuardError(f"Linear GraphQL returned invalid JSON: {exc}") from exc
+        if not isinstance(payload, Mapping):
+            raise GuardError("Linear GraphQL returned a non-object envelope.")
+        if "errors" in payload and payload["errors"] is not None:
+            errs = payload["errors"]
+            if not isinstance(errs, list):
+                raise GuardError(
+                    f"Linear GraphQL returned malformed `errors` field: {errs!r}"
+                )
+            if len(errs) > 0:
+                messages = "; ".join(
+                    str(err.get("message", err)) if isinstance(err, Mapping) else str(err)
+                    for err in errs
+                )
+                raise GuardError(f"Linear GraphQL error: {messages}")
         if not isinstance(payload.get("data"), dict):
             raise GuardError("Linear GraphQL returned no data object.")
         return payload["data"]
@@ -947,8 +977,12 @@ def main(argv: list[str] | None = None) -> int:
                     if not cli_val.strip():
                         raise GuardError(f"Empty `{flag_name}` argument is not allowed.")
                     return cli_val.strip()
-                env_val = os.environ.get(env_name)
-                return env_val.strip() if isinstance(env_val, str) and env_val.strip() else None
+                if env_name in os.environ:
+                    env_val = os.environ[env_name]
+                    if not env_val.strip():
+                        raise GuardError(f"Empty `{env_name}` environment variable is not allowed.")
+                    return env_val.strip()
+                return None
 
             team_key = _opt_pin(args.team, "LINEAR_TEAM_KEY", "--team")
             if not team_key:
