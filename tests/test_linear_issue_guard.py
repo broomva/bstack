@@ -249,6 +249,14 @@ class DraftValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(guard.GuardError, "Estimate `0`"):
             guard.validate_draft(valid_draft(owner="owner@example.com", estimate=0))
 
+    def test_unicode_words_not_split_into_extra_tokens(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `title`"):
+            guard.validate_draft(valid_draft(title="Añadir opción rápida"))
+
+    def test_malformed_non_string_project_rejected_even_with_parent(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `project`"):
+            guard.validate_draft(valid_draft(project={"id": "proj-invalid"}, parent="ENG-900"))
+
     def test_short_fields_rejected(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `title`"):
             guard.validate_draft(valid_draft(title="Fix bug"))
@@ -366,6 +374,26 @@ Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.""",
             "labels": ["governance"],
         }
         with self.assertRaisesRegex(guard.GuardError, "Unassigned issue outside Triage"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_create_ignores_headings_inside_fenced_code_blocks(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Document ticket template markdown format for contributors",
+            "description": """Example template only:
+
+```markdown
+## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing for new issues.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit code 0.
+```""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
             guard.validate_mcp_save_issue_payload(payload)
 
     def test_mcp_create_missing_verify_section_rejected(self) -> None:
@@ -560,6 +588,68 @@ class LiveCreateGuardTests(unittest.TestCase):
                 valid_draft(project="Retired Project"),
                 team_key="ENG",
                 transport=fake,
+                workspace_slug="example-org",
+            )
+
+    def test_parent_missing_id_or_archived_at_fails_closed(self) -> None:
+        fake_no_arch = FakeLinear(
+            parent_issue={
+                "id": "iss-parent-1",
+                "identifier": "ENG-900",
+                "team": {"id": "team-eng", "key": "ENG"},
+                "project": FakeLinear().projects[0],
+            }
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing archive status"):
+            guard.create_issue(
+                valid_draft(project=None, parent="ENG-900"),
+                team_key="ENG",
+                transport=fake_no_arch,
+                workspace_slug="example-org",
+            )
+        fake_null_id = FakeLinear(
+            parent_issue={
+                "id": None,
+                "identifier": "ENG-900",
+                "archivedAt": None,
+                "team": {"id": "team-eng", "key": "ENG"},
+                "project": FakeLinear().projects[0],
+            }
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear ID"):
+            guard.create_issue(
+                valid_draft(project=None, parent="ENG-900"),
+                team_key="ENG",
+                transport=fake_null_id,
+                workspace_slug="example-org",
+            )
+
+    def test_label_missing_team_scope_or_id_fails_closed(self) -> None:
+        fake_no_scope = FakeLinear(labels=[{"id": "lbl-gov", "name": "governance"}])
+        with self.assertRaisesRegex(guard.GuardError, "Label `governance`"):
+            guard.create_issue(
+                valid_draft(), team_key="ENG", transport=fake_no_scope, workspace_slug="example-org"
+            )
+        fake_null_id = FakeLinear(labels=[{"id": None, "name": "governance", "team": None}])
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear ID"):
+            guard.create_issue(
+                valid_draft(), team_key="ENG", transport=fake_null_id, workspace_slug="example-org"
+            )
+
+    def test_owner_or_triage_null_id_fails_closed(self) -> None:
+        fake_null_owner = FakeLinear(
+            members=[{"id": None, "email": "owner@example.com", "active": True, "app": False}]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear ID"):
+            guard.create_issue(
+                valid_draft(), team_key="ENG", transport=fake_null_owner, workspace_slug="example-org"
+            )
+        fake_null_triage = FakeLinear(states=[{"id": None, "name": "Triage", "type": "triage"}])
+        with self.assertRaisesRegex(guard.GuardError, "missing a valid Linear ID"):
+            guard.create_issue(
+                valid_draft(owner="Triage", estimate=0),
+                team_key="ENG",
+                transport=fake_null_triage,
                 workspace_slug="example-org",
             )
 

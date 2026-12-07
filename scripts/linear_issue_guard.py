@@ -47,7 +47,7 @@ MIN_TITLE_WORDS = 4
 MIN_BRIEF_WORDS = 8
 MIN_VERIFY_WORDS = 5
 
-WORD_RE = re.compile(r"[A-Za-z0-9]+")
+WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 # Unambiguous stub markers only; avoids false positives on Linear's "Todo" state or UI "placeholder".
 PLACEHOLDER_RE = re.compile(
     r"(?:\b(?:tbd|fixme|xxx|lorem\s+ipsum)\b"
@@ -60,12 +60,50 @@ UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-SECTION_BRIEF_RE = re.compile(
-    r"^##\s+Agent\s+brief\s*$(.*?)(?=^##\s+|\Z)", re.IGNORECASE | re.MULTILINE | re.DOTALL
-)
-SECTION_VERIFY_RE = re.compile(
-    r"^##\s+Verify\s*$(.*?)(?=^##\s+|\Z)", re.IGNORECASE | re.MULTILINE | re.DOTALL
-)
+HEADING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+
+
+def _extract_h2_sections(markdown: str) -> dict[str, str]:
+    """Extract top-level `## <Heading>` sections while ignoring headings inside fenced code blocks."""
+    sections: dict[str, list[str]] = {}
+    current: str | None = None
+    in_fence_char: str | None = None
+    in_fence_len = 0
+
+    for line in markdown.splitlines():
+        fence = FENCE_RE.match(line)
+        if fence:
+            marker = fence.group(1)
+            if in_fence_char is None:
+                in_fence_char = marker[0]
+                in_fence_len = len(marker)
+            elif marker[0] == in_fence_char and len(marker) >= in_fence_len:
+                in_fence_char = None
+                in_fence_len = 0
+            if current is not None:
+                sections[current].append(line)
+            continue
+
+        if in_fence_char is None:
+            heading = HEADING_H2_RE.match(line)
+            if heading:
+                key = " ".join(heading.group(1).lower().split())
+                current = key
+                sections.setdefault(key, [])
+                continue
+
+        if current is not None:
+            sections[current].append(line)
+
+    return {k: "\n".join(v).strip() for k, v in sections.items()}
+
+
+def _require_non_empty_id(obj: Mapping[str, Any], *, label: str) -> str:
+    raw = obj.get("id")
+    if not isinstance(raw, str) or not raw.strip():
+        raise GuardError(f"{label} is missing a valid Linear ID.")
+    return raw.strip()
 
 PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 
@@ -182,9 +220,20 @@ def validate_draft(draft: Any) -> dict[str, Any]:
     )
 
     project_raw = draft.get("project")
+    if project_raw is not None:
+        if not isinstance(project_raw, str) or not project_raw.strip():
+            raise GuardError("Invalid `project`: must be a non-empty string when provided.")
+        project: str | None = project_raw.strip()
+    else:
+        project = None
+
     parent_raw = draft.get("parent")
-    project = project_raw.strip() if isinstance(project_raw, str) and project_raw.strip() else None
-    parent = parent_raw.strip() if isinstance(parent_raw, str) and parent_raw.strip() else None
+    if parent_raw is not None:
+        if not isinstance(parent_raw, str) or not parent_raw.strip():
+            raise GuardError("Invalid `parent`: must be a non-empty Linear issue key when provided.")
+        parent: str | None = parent_raw.strip()
+    else:
+        parent = None
 
     if not project and not parent:
         raise GuardError(
@@ -267,28 +316,35 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
             "Missing `description`: new Linear issues must include `## Agent brief` and `## Verify` sections."
         )
 
-    brief_match = SECTION_BRIEF_RE.search(description)
-    verify_match = SECTION_VERIFY_RE.search(description)
-    if not brief_match:
+    sections = _extract_h2_sections(description)
+    if "agent brief" not in sections:
         raise GuardError(
             "Missing `## Agent brief` section in `description`: state the expected change and why it is needed."
         )
-    if not verify_match:
+    if "verify" not in sections:
         raise GuardError(
             "Missing `## Verify` section in `description`: state an executable check and expected result."
         )
 
     brief = check_actionable_text(
-        brief_match.group(1), field="description.## Agent brief", minimum_words=MIN_BRIEF_WORDS
+        sections["agent brief"], field="description.## Agent brief", minimum_words=MIN_BRIEF_WORDS
     )
     verify = check_actionable_text(
-        verify_match.group(1), field="description.## Verify", minimum_words=MIN_VERIFY_WORDS
+        sections["verify"], field="description.## Verify", minimum_words=MIN_VERIFY_WORDS
     )
 
-    project = payload.get("project") or payload.get("projectId")
-    parent = payload.get("parentId") or payload.get("parent")
-    has_project = isinstance(project, str) and bool(project.strip())
-    has_parent = isinstance(parent, str) and bool(parent.strip())
+    project_raw = payload.get("project") if payload.get("project") is not None else payload.get("projectId")
+    if project_raw is not None and (not isinstance(project_raw, str) or not project_raw.strip()):
+        raise GuardError("Invalid `project`: must be a non-empty string when provided.")
+    project = project_raw.strip() if isinstance(project_raw, str) else None
+
+    parent_raw = payload.get("parentId") if payload.get("parentId") is not None else payload.get("parent")
+    if parent_raw is not None and (not isinstance(parent_raw, str) or not parent_raw.strip()):
+        raise GuardError("Invalid `parent`: must be a non-empty string when provided.")
+    parent = parent_raw.strip() if isinstance(parent_raw, str) else None
+
+    has_project = project is not None
+    has_parent = parent is not None
     if not has_project and not has_parent:
         raise GuardError(
             "Missing scope binding: specify an active `project` or a verified `parentId`."
@@ -462,11 +518,13 @@ def _resolve_team(
     if len(matches) != 1:
         raise GuardError(f"Team `{team_key}` could not be uniquely resolved in Linear.")
     team = dict(matches[0])
-    if expected_team_id and str(team.get("id") or "").lower() != expected_team_id.strip().lower():
+    team_id = _require_non_empty_id(team, label=f"Team `{team_key}`")
+    if expected_team_id and team_id.lower() != expected_team_id.strip().lower():
         raise GuardError(
-            f"Team ID mismatch for `{team_key}`: resolved `{team.get('id')}`, "
+            f"Team ID mismatch for `{team_key}`: resolved `{team_id}`, "
             f"expected `{expected_team_id}`."
         )
+    team["id"] = team_id
     return team
 
 
@@ -476,9 +534,7 @@ def _assert_project_active(
     label: str,
     initiative_slug: str | None = None,
 ) -> str:
-    proj_id = project.get("id")
-    if not isinstance(proj_id, str) or not proj_id.strip():
-        raise GuardError(f"Project `{label}` is missing a valid Linear project ID.")
+    proj_id = _require_non_empty_id(project, label=f"Project `{label}`")
     if "archivedAt" not in project or project["archivedAt"] is not None:
         raise GuardError(f"Project `{label}` is archived or missing archive status.")
     status_type = str(
@@ -563,10 +619,15 @@ def _resolve_parent(
         {"id": parent_identifier},
     )
     parent = data.get("issue")
-    if not isinstance(parent, dict) or parent.get("archivedAt"):
-        raise GuardError(f"Parent issue `{parent_identifier}` not found or archived.")
-    if (parent.get("team") or {}).get("id") != team_id:
+    if not isinstance(parent, dict):
+        raise GuardError(f"Parent issue `{parent_identifier}` not found.")
+    parent_id = _require_non_empty_id(parent, label=f"Parent issue `{parent_identifier}`")
+    if "archivedAt" not in parent or parent["archivedAt"] is not None:
+        raise GuardError(f"Parent issue `{parent_identifier}` is archived or missing archive status.")
+    parent_team = parent.get("team")
+    if not isinstance(parent_team, Mapping) or parent_team.get("id") != team_id:
         raise GuardError(f"Parent issue `{parent_identifier}` belongs to a different team.")
+    parent["id"] = parent_id
     return parent
 
 
@@ -587,12 +648,13 @@ def _resolve_labels(
         lambda d: d.get("issueLabels"),
         catalog_name="labels",
     )
-    scoped = [
-        lbl
-        for lbl in all_labels
-        if isinstance(lbl, Mapping)
-        and (lbl.get("team") is None or (lbl.get("team") or {}).get("id") == team_id)
-    ]
+    scoped = []
+    for lbl in all_labels:
+        if not isinstance(lbl, Mapping) or "team" not in lbl:
+            continue
+        team_obj = lbl["team"]
+        if team_obj is None or (isinstance(team_obj, Mapping) and team_obj.get("id") == team_id):
+            scoped.append(lbl)
     resolved_ids: list[str] = []
     for name in requested:
         matches = [lbl for lbl in scoped if str(lbl.get("name") or "").lower() == name.lower()]
@@ -600,7 +662,7 @@ def _resolve_labels(
             raise GuardError(
                 f"Label `{name}` must match exactly one workspace/team label (found {len(matches)})."
             )
-        resolved_ids.append(matches[0]["id"])
+        resolved_ids.append(_require_non_empty_id(matches[0], label=f"Label `{name}`"))
     return resolved_ids
 
 
@@ -630,7 +692,7 @@ def _resolve_owner_or_triage(
             raise GuardError(
                 f"Team has {len(triage_states)} triage workflow states; expected exactly 1."
             )
-        return {"stateId": triage_states[0]["id"]}
+        return {"stateId": _require_non_empty_id(triage_states[0], label="Triage workflow state")}
 
     # Linear schema: team(id: String!): Team!; User.active: Boolean!; User.app: Boolean!
     query = (
@@ -658,7 +720,7 @@ def _resolve_owner_or_triage(
             f"Owner `{owner}` must uniquely match an active human team member "
             f"(active=true, app=false; found {len(matches)})."
         )
-    return {"assigneeId": matches[0]["id"]}
+    return {"assigneeId": _require_non_empty_id(matches[0], label=f"Owner `{owner}`")}
 
 
 def create_issue(
