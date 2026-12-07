@@ -70,15 +70,15 @@ Each primitive carries a **short name** for use in agent prose. When referencing
 
 ## P3 — Linear Tickets
 
-**Closes**: invisible work. Autonomous work without tracking is unaccountable.
+**Closes**: invisible work — and unconstrained agent filing that turns Linear into duplicate, unowned, unverifiable backlog spam.
 
-**How**: Linear MCP — agents call `save_issue` directly. State transitions Backlog → Todo → In Progress → Done track real progress. Symphony uses Linear as its dispatch source.
+**How**: Linear acts as the **live execution and coordination ledger** (ownership, priority, status, `blocks`/`blocked_by` DAG, PR/merge linkage), while Git (`intent/`, `docs/specs/`, `docs/adrs/`, `.control/initiatives/`) remains the canon for *why*. Every new issue follows the **Guarded Issue Creation Contract** (`bstack ticket validate|check-mcp|create`; [linear-agent-orchestration.md](linear-agent-orchestration.md)): search first (exact + alternate wording + programmatic duplicate check), require actionable `## Agent brief` + executable `## Verify` (Disagreement Test), bind to an active non-archived `project` (or verified `parent`), attach ≥1 verified label, and honor Linear's Agent Interaction Guidelines (**Delegate vs. Assignee**: human owner or explicit `Triage` quarantine — never silent unassigned Backlog). Verify tickets as **hypotheses** against live repo state (Snapshot P15 + Dep-Chain P14) before editing.
 
-**Invariant**: no significant work without a ticket. State must reflect reality (do not mark Done until merged + verified).
+**Invariant**: no significant work without a ticket; no silent unassigned issues outside `Triage`; no duplicate or placeholder tickets; state must reflect reality (never mark `Done` until merged + verified).
 
-**Artifact chain**: work that starts outside an existing ticket starts as a committed `intent/<date>-<slug>.md` (`bstack intent new`). The link runs both directions. Commits carry the ticket ID forward; after merge, the PR URL and merge SHA are attached back to the ticket (`save_issue` `links`, or `workflows/linear-backlink.yml`). A one-way link is not linkage. See [ai-native-sdlc.md](ai-native-sdlc.md).
+**Artifact chain**: work that starts outside an existing ticket starts as a committed `intent/<date>-<slug>.md` (`bstack intent new`). The link runs both directions. Commits carry the ticket ID forward; after merge, the PR URL and merge SHA are attached back to the ticket (`save_issue` `links`, or `workflows/linear-backlink.yml`). A one-way link is not linkage. See [ai-native-sdlc.md](ai-native-sdlc.md) and [linear-agent-orchestration.md](linear-agent-orchestration.md).
 
-**Memory rule**: `feedback_linear_workspace.md` — never use the Linear CLI (defaults to wrong workspace), always use the MCP server.
+**Routing rule**: always target the checkout's verified Linear MCP server/workspace — never fall back to an unverified default CLI workspace.
 
 ---
 

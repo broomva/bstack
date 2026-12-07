@@ -24,13 +24,13 @@ The design record for each primitive is in [primitives.md](primitives.md); the m
 
 **Invariant**: G1–G4 are blocking and cannot be overridden. G5–G6 are soft warnings.
 
-### P3 — Tickets: Linear Tickets (Work Tracking)
+### P3 — Tickets: Linear Tickets (Shared Context & Work Tracking)
 
-**What**: Every unit of work maps to a Linear ticket; state transitions Backlog → Todo → In Progress → Done track real progress.
+**What**: Every significant unit of work maps to a Linear ticket inside an active Initiative → Project → Issue hierarchy. Linear owns live execution state, ownership, dependency DAG (`blocks`/`blocked_by`), and PR linkage; Git owns canonical specs and *why*.
 
-**How**: Linear MCP — agents call `save_issue` directly.
+**How**: Target the checkout's verified Linear MCP workspace. Before creating a ticket, search Linear first and validate drafts with `bstack ticket validate|check-mcp|create` (`references/linear-agent-orchestration.md`): actionable `## Agent brief` + executable `## Verify`, active non-archived `project` (or verified `parent`), ≥1 verified label, and explicit human Assignee or `Triage` quarantine (Linear AIG: agents act as Delegates, never silent unowned assignees). Verify existing tickets as hypotheses against live state before editing; attach PR URL and merge SHA bidirectionally.
 
-**Invariant**: No significant work without a ticket. Don't mark Done until merged + verified.
+**Invariant**: No significant work without a ticket; no silent unassigned Backlog outside `Triage`; no duplicate or placeholder tickets; don't mark `Done` until merged + verified.
 
 ### P4 — Pipeline: PR Pipeline (CI/CD Gate)
 

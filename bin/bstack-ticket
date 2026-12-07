@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# bstack-ticket — Guarded Linear issue creation & contract validator (Tickets P3).
+#
+# Thin shim that dispatches to scripts/linear_issue_guard.py. Forwards argv unchanged.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="$SCRIPT_DIR/scripts/linear_issue_guard.py"
+
+if [ ! -f "$PY" ]; then
+  echo "bstack-ticket: scripts/linear_issue_guard.py not found at $PY" >&2
+  exit 1
+fi
+
+exec python3 -I "$PY" "$@"

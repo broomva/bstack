@@ -1,0 +1,430 @@
+#!/usr/bin/env -S python3 -I
+"""Hermetic tests for bstack scripts/linear_issue_guard.py (Tickets P3 contract)."""
+
+from __future__ import annotations
+
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from typing import Any
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import linear_issue_guard as guard  # noqa: E402
+
+
+def valid_draft(**overrides: Any) -> dict[str, Any]:
+    base: dict[str, Any] = {
+        "title": "Add guarded issue creation validator for workspace",
+        "brief": (
+            "Enforce actionable content, active project binding, human ownership or Triage "
+            "routing, and duplicate detection before creating any Linear ticket."
+        ),
+        "verify": (
+            "Run python3 -I scripts/test_linear_issue_guard.py and confirm all contract "
+            "proofs and controls pass with exit code 0."
+        ),
+        "project": "Workspace Governance",
+        "owner": "owner@example.com",
+        "labels": ["governance"],
+        "invariants": ["No unassigned issues outside Triage"],
+        "estimate": 2,
+        "priority": 2,
+    }
+    base.update(overrides)
+    return base
+
+
+class FakeLinear:
+    """In-memory Linear GraphQL fixture transport exercising the exact create_issue path."""
+
+    def __init__(
+        self,
+        *,
+        issues_pages: list[dict[str, Any]] | None = None,
+        projects: list[dict[str, Any]] | None = None,
+        labels: list[dict[str, Any]] | None = None,
+        members: list[dict[str, Any]] | None = None,
+        states: list[dict[str, Any]] | None = None,
+        parent_issue: dict[str, Any] | None = None,
+        create_success: bool = True,
+    ) -> None:
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.issues_pages = issues_pages or [
+            {
+                "nodes": [
+                    {
+                        "id": "iss-existing-1",
+                        "identifier": "ENG-100",
+                        "title": "Harden conversation bridge hook on macOS",
+                    }
+                ],
+                "pageInfo": {"hasNextPage": False, "endCursor": None},
+            }
+        ]
+        self.projects = projects if projects is not None else [
+            {
+                "id": "proj-1",
+                "name": "Workspace Governance",
+                "slugId": "workspace-governance",
+                "archivedAt": None,
+                "state": "started",
+                "status": {"type": "started"},
+                "initiatives": {
+                    "nodes": [{"id": "init-1", "slugId": "meta-layer", "name": "Meta Layer"}]
+                },
+            },
+            {
+                "id": "proj-archived",
+                "name": "Retired Project",
+                "slugId": "retired-project",
+                "archivedAt": "2026-01-01T00:00:00Z",
+                "state": "completed",
+                "status": {"type": "completed"},
+                "initiatives": {"nodes": []},
+            },
+        ]
+        self.labels = labels if labels is not None else [
+            {"id": "lbl-gov", "name": "governance", "team": None},
+            {"id": "lbl-sec", "name": "security", "team": {"id": "team-eng"}},
+        ]
+        self.members = members if members is not None else [
+            {
+                "id": "11111111-1111-4111-8111-111111111111",
+                "email": "owner@example.com",
+                "name": "Owner",
+                "active": True,
+            },
+            {
+                "id": "22222222-2222-4222-8222-222222222222",
+                "email": "inactive@example.com",
+                "name": "Inactive",
+                "active": False,
+            },
+        ]
+        self.states = states if states is not None else [
+            {"id": "st-triage", "name": "Triage", "type": "triage"},
+            {"id": "st-backlog", "name": "Backlog", "type": "backlog"},
+        ]
+        self.parent_issue = parent_issue or {
+            "id": "iss-parent-1",
+            "identifier": "ENG-900",
+            "archivedAt": None,
+            "team": {"id": "team-eng", "key": "ENG"},
+            "project": self.projects[0],
+        }
+        self.create_success = create_success
+        self.created_inputs: list[dict[str, Any]] = []
+
+    def __call__(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        self.calls.append((query, variables))
+        if "teams(" in query:
+            if variables.get("key") == "ENG":
+                return {"teams": {"nodes": [{"id": "team-eng", "key": "ENG", "name": "Engineering"}]}}
+            return {"teams": {"nodes": []}}
+        if "issues(first:" in query:
+            cursor = variables.get("after")
+            if cursor is None:
+                return {"team": {"issues": self.issues_pages[0]}}
+            idx = int(cursor.replace("cursor-", ""))
+            return {"team": {"issues": self.issues_pages[idx]}}
+        if "issue(id:" in query:
+            if self.parent_issue and variables.get("id") == self.parent_issue["identifier"]:
+                return {"issue": self.parent_issue}
+            return {"issue": None}
+        if "projects(first:" in query:
+            return {
+                "projects": {
+                    "nodes": self.projects,
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }
+            }
+        if "issueLabels(" in query:
+            return {
+                "issueLabels": {
+                    "nodes": self.labels,
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }
+            }
+        if "workflowStates(" in query:
+            return {
+                "workflowStates": {
+                    "nodes": self.states,
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                }
+            }
+        if "members(first:" in query:
+            return {
+                "team": {
+                    "members": {
+                        "nodes": self.members,
+                        "pageInfo": {"hasNextPage": False, "endCursor": None},
+                    }
+                }
+            }
+        if "issueCreate(" in query:
+            self.created_inputs.append(variables["input"])
+            if not self.create_success:
+                return {"issueCreate": {"success": False, "issue": None}}
+            return {
+                "issueCreate": {
+                    "success": True,
+                    "issue": {
+                        "id": "iss-new-1",
+                        "identifier": "ENG-4500",
+                        "url": "https://linear.app/example/issue/ENG-4500",
+                        "title": variables["input"]["title"],
+                    },
+                }
+            }
+        raise AssertionError(f"Unexpected GraphQL query: {query}")
+
+
+class DraftValidationTests(unittest.TestCase):
+    def test_valid_draft_passes_and_renders_sections(self) -> None:
+        clean = guard.validate_draft(valid_draft())
+        nl = chr(10)
+        self.assertIn(f"## Agent brief{nl}", clean["description"])
+        self.assertIn(f"## Verify{nl}", clean["description"])
+        self.assertIn(f"## Invariants{nl}- No unassigned issues outside Triage", clean["description"])
+
+    def test_triage_route_allows_zero_estimate(self) -> None:
+        clean = guard.validate_draft(valid_draft(owner="Triage", estimate=0))
+        self.assertEqual(clean["owner"], "Triage")
+        self.assertEqual(clean["estimate"], 0)
+
+    def test_assigned_owner_rejects_zero_estimate(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Estimate `0`"):
+            guard.validate_draft(valid_draft(owner="owner@example.com", estimate=0))
+
+    def test_short_or_placeholder_fields_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `title`"):
+            guard.validate_draft(valid_draft(title="Fix bug"))
+        with self.assertRaisesRegex(guard.GuardError, "Placeholder text"):
+            guard.validate_draft(
+                valid_draft(verify="TBD run tests later when CI finishes green")
+            )
+        with self.assertRaisesRegex(guard.GuardError, "Insufficient detail in `brief`"):
+            guard.validate_draft(valid_draft(brief="Fix the thing now"))
+
+    def test_missing_project_and_parent_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Missing scope binding"):
+            guard.validate_draft(valid_draft(project=None, parent=None))
+
+    def test_missing_or_invalid_owner_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "Missing accountability"):
+            guard.validate_draft(valid_draft(owner=""))
+        with self.assertRaisesRegex(guard.GuardError, "Invalid `owner`"):
+            guard.validate_draft(valid_draft(owner="unassigned"))
+
+    def test_empty_labels_rejected(self) -> None:
+        with self.assertRaisesRegex(guard.GuardError, "at least one verified label"):
+            guard.validate_draft(valid_draft(labels=[]))
+
+
+class McpPayloadGuardTests(unittest.TestCase):
+    def test_valid_mcp_create_payload_passes(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I scripts/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        res = guard.validate_mcp_save_issue_payload(payload)
+        self.assertEqual(res["mode"], "create")
+
+    def test_mcp_create_routed_to_triage_passes(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Evaluate semantic duplicate scoring for incoming Linear tickets",
+            "description": """## Agent brief
+Assess whether semantic embeddings improve duplicate recall over token Jaccard.
+
+## Verify
+Produce benchmark table comparing precision and recall on 50 archived issues.""",
+            "project": "Workspace Governance",
+            "state": "Triage",
+            "labels": ["governance"],
+        }
+        res = guard.validate_mcp_save_issue_payload(payload)
+        self.assertEqual(res["state"], "Triage")
+
+    def test_mcp_create_unassigned_outside_triage_rejected(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I scripts/test_linear_issue_guard.py and confirm exit code 0.""",
+            "project": "Workspace Governance",
+            "state": "Backlog",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Unassigned issue outside Triage"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_create_missing_verify_section_rejected(self) -> None:
+        payload = {
+            "team": "ENG",
+            "title": "Add guarded Linear issue validator for workspace",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Verify`"):
+            guard.validate_mcp_save_issue_payload(payload)
+
+    def test_mcp_existing_issue_update_passes_without_creation_fields(self) -> None:
+        res = guard.validate_mcp_save_issue_payload({"id": "ENG-4500", "state": "Done"})
+        self.assertEqual(res["mode"], "update")
+
+
+class LiveCreateGuardTests(unittest.TestCase):
+    def test_create_issue_succeeds_with_verified_owner(self) -> None:
+        fake = FakeLinear()
+        issue = guard.create_issue(
+            valid_draft(),
+            team_key="ENG",
+            transport=fake,
+            initiative_slug="meta-layer",
+        )
+        self.assertEqual(issue["identifier"], "ENG-4500")
+        self.assertEqual(len(fake.created_inputs), 1)
+        sent = fake.created_inputs[0]
+        self.assertEqual(sent["projectId"], "proj-1")
+        self.assertEqual(sent["assigneeId"], "11111111-1111-4111-8111-111111111111")
+        self.assertEqual(sent["labelIds"], ["lbl-gov"])
+        self.assertNotIn("stateId", sent)
+
+    def test_create_issue_routes_triage_to_verified_triage_state(self) -> None:
+        fake = FakeLinear()
+        guard.create_issue(
+            valid_draft(owner="Triage", estimate=0),
+            team_key="ENG",
+            transport=fake,
+        )
+        sent = fake.created_inputs[0]
+        self.assertEqual(sent["stateId"], "st-triage")
+        self.assertNotIn("assigneeId", sent)
+
+    def test_create_issue_inherits_active_project_from_parent(self) -> None:
+        fake = FakeLinear()
+        guard.create_issue(
+            valid_draft(project=None, parent="ENG-900"),
+            team_key="ENG",
+            transport=fake,
+        )
+        sent = fake.created_inputs[0]
+        self.assertEqual(sent["parentId"], "iss-parent-1")
+        self.assertEqual(sent["projectId"], "proj-1")
+
+    def test_duplicate_detected_across_paginated_catalog(self) -> None:
+        fake = FakeLinear(
+            issues_pages=[
+                {
+                    "nodes": [
+                        {"id": "1", "identifier": "ENG-1", "title": "Completely unrelated task here"}
+                    ],
+                    "pageInfo": {"hasNextPage": True, "endCursor": "cursor-1"},
+                },
+                {
+                    "nodes": [
+                        {
+                            "id": "2",
+                            "identifier": "ENG-2",
+                            "title": "Add guarded issue creation validator for workspace",
+                        }
+                    ],
+                    "pageInfo": {"hasNextPage": False, "endCursor": None},
+                },
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "Potential duplicate of existing issue ENG-2"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+        self.assertEqual(fake.created_inputs, [])
+
+    def test_cursor_loop_fails_closed(self) -> None:
+        fake = FakeLinear(
+            issues_pages=[
+                {
+                    "nodes": [],
+                    "pageInfo": {"hasNextPage": True, "endCursor": "cursor-0"},
+                }
+            ]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "broken pagination cursor"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+        self.assertEqual(fake.created_inputs, [])
+
+    def test_archived_project_rejected(self) -> None:
+        fake = FakeLinear()
+        with self.assertRaisesRegex(guard.GuardError, "archived"):
+            guard.create_issue(
+                valid_draft(project="Retired Project"),
+                team_key="ENG",
+                transport=fake,
+            )
+
+    def test_unknown_label_rejected(self) -> None:
+        fake = FakeLinear()
+        with self.assertRaisesRegex(guard.GuardError, "Label `nonexistent`"):
+            guard.create_issue(
+                valid_draft(labels=["nonexistent"]),
+                team_key="ENG",
+                transport=fake,
+            )
+
+    def test_inactive_owner_rejected(self) -> None:
+        fake = FakeLinear()
+        with self.assertRaisesRegex(guard.GuardError, "active human team member"):
+            guard.create_issue(
+                valid_draft(owner="inactive@example.com"),
+                team_key="ENG",
+                transport=fake,
+            )
+
+    def test_unconfirmed_mutation_fails_closed(self) -> None:
+        fake = FakeLinear(create_success=False)
+        with self.assertRaisesRegex(guard.GuardError, "did not return a confirmed issue"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake)
+
+
+class CliTests(unittest.TestCase):
+    def test_cli_validate_passes_and_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            good_path = Path(tmp) / "good.json"
+            bad_path = Path(tmp) / "bad.json"
+            good_path.write_text(json.dumps(valid_draft()), encoding="utf-8")
+            bad_path.write_text(json.dumps(valid_draft(owner="")), encoding="utf-8")
+
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = guard.main(["validate", str(good_path)])
+            self.assertEqual(code, 0, err.getvalue())
+            self.assertTrue(json.loads(out.getvalue())["ok"])
+
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = guard.main(["validate", str(bad_path)])
+            self.assertEqual(code, 1)
+            self.assertIn("Missing accountability", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
