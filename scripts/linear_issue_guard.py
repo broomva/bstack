@@ -61,8 +61,9 @@ UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HEADING_H1_RE = re.compile(r"^ {0,3}#\s+(.+?)\s*$")
-HEADING_H2_RE = re.compile(r"^ {0,3}##\s+(.+?)\s*$")
+HEADING_H1_RE = re.compile(r"^#\s+(.+?)\s*$")
+HEADING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+SETEXT_H1_UNDERLINE_RE = re.compile(r"^=+\s*$")
 OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CLOSE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 def _strip_html_comments_outside_fences(markdown: str) -> str:
@@ -109,15 +110,25 @@ def _strip_html_comments_outside_fences(markdown: str) -> str:
                 else:
                     in_comment = False
                     pos = end + 3
-            else:
-                start = line.find("<!--", pos)
-                if start == -1:
-                    kept.append(line[pos:])
-                    pos = n
+            elif line[pos] == "`":
+                # Skip inline code span so literal `<!--` inside backticks is not treated as an HTML comment.
+                tick_end = pos
+                while tick_end < n and line[tick_end] == "`":
+                    tick_end += 1
+                ticks = line[pos:tick_end]
+                close = line.find(ticks, tick_end)
+                if close != -1:
+                    kept.append(line[pos : close + len(ticks)])
+                    pos = close + len(ticks)
                 else:
-                    kept.append(line[pos:start])
-                    in_comment = True
-                    pos = start + 4
+                    kept.append(ticks)
+                    pos = tick_end
+            elif line.startswith("<!--", pos):
+                in_comment = True
+                pos += 4
+            else:
+                kept.append(line[pos])
+                pos += 1
         out_lines.append("".join(kept))
 
     if in_fence_char is not None:
@@ -158,6 +169,12 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
 
         if in_fence_char is None:
             if HEADING_H1_RE.match(line):
+                current = None
+                continue
+            # Setext H1 underline (`===`) turns the immediately preceding non-empty line into an H1 heading,
+            # closing the active `##` section (and removing that heading line from the prior section).
+            if SETEXT_H1_UNDERLINE_RE.match(line) and current is not None and sections[current] and sections[current][-1].strip():
+                sections[current].pop()
                 current = None
                 continue
             heading = HEADING_H2_RE.match(line)

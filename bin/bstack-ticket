@@ -4,7 +4,7 @@
 # Thin shim that dispatches to scripts/linear_issue_guard.py. Forwards argv unchanged.
 set -euo pipefail
 
-SCRIPT_DIR="$(CDPATH= cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$SCRIPT_DIR/scripts/linear_issue_guard.py"
 
 if [ ! -f "$PY" ]; then

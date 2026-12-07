@@ -312,6 +312,48 @@ Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.""",
         res = guard.validate_mcp_save_issue_payload(commented_fence_ok)
         self.assertEqual(res["mode"], "create")
 
+    def test_inline_code_comment_marker_allowed_and_setext_or_indented_headings_handled(self) -> None:
+        # Inline backtick `<!--` in Verify is literal code, not an unclosed HTML comment
+        ok = guard.validate_draft(
+            valid_draft(verify="Run grep for the literal `<!--` marker and confirm one result.")
+        )
+        self.assertIn("`<!--`", ok["verify"])
+
+        # Setext H1 following empty Verify must not bleed into Verify
+        setext_payload = {
+            "team": "ENG",
+            "title": "Empty verify followed by Setext H1 heading",
+            "description": """## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+
+Release notes
+=============
+This release ships the new workspace routing workflow.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing actionable ticket content"):
+            guard.validate_mcp_save_issue_payload(setext_payload)
+
+        # Headings indented inside a list item are not top-level H2 sections
+        list_payload = {
+            "team": "ENG",
+            "title": "Headings nested inside markdown list item",
+            "description": """- Example issue:
+  ## Agent brief
+  Enforce actionable ticket content, active project binding, and owner routing.
+  ## Verify
+  Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
+            guard.validate_mcp_save_issue_payload(list_payload)
+
     def test_empty_fence_with_long_info_string_cannot_satisfy_verify(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
             guard.validate_draft(
