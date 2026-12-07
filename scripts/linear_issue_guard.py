@@ -61,9 +61,10 @@ UUID_RE = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
 )
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-HEADING_H1_RE = re.compile(r"^#\s+(.+?)\s*$")
-HEADING_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+HEADING_H1_RE = re.compile(r"^#[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
+HEADING_H2_RE = re.compile(r"^##[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 SETEXT_H1_UNDERLINE_RE = re.compile(r"^=+\s*$")
+RAW_HTML_OPEN_RE = re.compile(r"^ {0,3}<(pre|script|style|textarea)(?:[\s>/]|$)", re.IGNORECASE)
 OPEN_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CLOSE_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
 def _strip_html_comments_outside_fences(markdown: str) -> str:
@@ -145,9 +146,25 @@ def _extract_h2_sections(markdown: str) -> dict[str, str]:
     current: str | None = None
     in_fence_char: str | None = None
     in_fence_len = 0
+    in_raw_html_tag: str | None = None
 
     for line in visible.splitlines():
+        if in_raw_html_tag is not None:
+            if current is not None:
+                sections[current].append(line)
+            if f"</{in_raw_html_tag}>" in line.lower():
+                in_raw_html_tag = None
+            continue
+
         if in_fence_char is None:
+            raw_open = RAW_HTML_OPEN_RE.match(line)
+            if raw_open:
+                tag = raw_open.group(1).lower()
+                if current is not None:
+                    sections[current].append(line)
+                if f"</{tag}>" not in line.lower():
+                    in_raw_html_tag = tag
+                continue
             opened = OPEN_FENCE_RE.match(line)
             if opened:
                 marker, info = opened.group(1), opened.group(2)
@@ -496,6 +513,8 @@ def validate_mcp_save_issue_payload(payload: Any) -> dict[str, Any]:
         raise GuardError(
             "Missing taxonomy: `labels` (or `labelIds`) must be a non-empty list of strings."
         )
+    if len(label_lists) > 1 and {x.lower() for x in label_lists[0]} != {x.lower() for x in label_lists[1]}:
+        raise GuardError("Conflicting `labels` and `labelIds` values.")
     labels = label_lists[0]
 
     return {
@@ -603,9 +622,17 @@ def _paginate(
             raise GuardError(
                 f"Incomplete Linear catalog ({catalog_name}): non-boolean hasNextPage."
             )
+        if "endCursor" not in page_info:
+            raise GuardError(
+                f"Incomplete Linear catalog ({catalog_name}): missing `pageInfo.endCursor`."
+            )
+        next_cursor = page_info["endCursor"]
+        if next_cursor is not None and not isinstance(next_cursor, str):
+            raise GuardError(
+                f"Incomplete Linear catalog ({catalog_name}): invalid `pageInfo.endCursor`."
+            )
         if not has_next:
             return nodes
-        next_cursor = page_info.get("endCursor")
         if not isinstance(next_cursor, str) or not next_cursor or next_cursor in seen_cursors:
             raise GuardError(
                 f"Incomplete Linear catalog ({catalog_name}): broken pagination cursor."

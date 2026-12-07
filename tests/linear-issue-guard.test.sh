@@ -9,9 +9,10 @@ ok() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 bad() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); }
 
 echo "── linear-issue-guard (P3) ────────────────────────────"
-if python3 -I "$REPO/tests/test_linear_issue_guard.py" >/dev/null 2>&1; then
+if py_out="$(python3 -I "$REPO/tests/test_linear_issue_guard.py" 2>&1)"; then
   ok "python unit & mock-transport suite passes"
 else
+  printf '%s\n' "$py_out" >&2
   bad "python unit & mock-transport suite failed"
 fi
 

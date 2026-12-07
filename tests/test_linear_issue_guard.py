@@ -354,6 +354,44 @@ This release ships the new workspace routing workflow.""",
         with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
             guard.validate_mcp_save_issue_payload(list_payload)
 
+    def test_raw_html_pre_block_cannot_satisfy_headings_and_atx_closing_hashes_accepted(self) -> None:
+        pre_payload = {
+            "team": "ENG",
+            "title": "Headings wrapped inside raw HTML pre block",
+            "description": """<pre>
+## Agent brief
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.
+</pre>""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        with self.assertRaisesRegex(guard.GuardError, "Missing `## Agent brief`"):
+            guard.validate_mcp_save_issue_payload(pre_payload)
+
+        atx_closing = {
+            "team": "ENG",
+            "title": "Valid headings with optional ATX closing hashes",
+            "description": """## Agent brief ##
+Enforce actionable ticket content, active project binding, and owner routing.
+
+## Verify ##
+Run python3 -I tests/test_linear_issue_guard.py and confirm exit zero.""",
+            "project": "Workspace Governance",
+            "assignee": "owner@example.com",
+            "labels": ["governance"],
+        }
+        res = guard.validate_mcp_save_issue_payload(atx_closing)
+        self.assertEqual(res["mode"], "create")
+
+        conflict_labels = dict(atx_closing)
+        conflict_labels["labelIds"] = ["other-label"]
+        with self.assertRaisesRegex(guard.GuardError, "Conflicting `labels` and `labelIds`"):
+            guard.validate_mcp_save_issue_payload(conflict_labels)
+
     def test_empty_fence_with_long_info_string_cannot_satisfy_verify(self) -> None:
         with self.assertRaisesRegex(guard.GuardError, r"rendered\.## Verify"):
             guard.validate_draft(
@@ -829,6 +867,12 @@ class LiveCreateGuardTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(guard.GuardError, "non-boolean hasNextPage"):
             guard.create_issue(valid_draft(), team_key="ENG", transport=fake_int_pi, workspace_slug="example-org")
+
+        fake_no_cursor_key = FakeLinear(
+            issues_pages=[{"nodes": [], "pageInfo": {"hasNextPage": False}}]
+        )
+        with self.assertRaisesRegex(guard.GuardError, "missing `pageInfo.endCursor`"):
+            guard.create_issue(valid_draft(), team_key="ENG", transport=fake_no_cursor_key, workspace_slug="example-org")
 
         # Issue node missing title
         fake_no_title = FakeLinear(
