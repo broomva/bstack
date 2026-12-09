@@ -433,7 +433,13 @@ class WorkspaceFor(unittest.TestCase):
         result = self.sensor(SENSOR, "--json", cwd=nested)
         self.assertEqual(result.returncode, 0, result)
         self.assertEqual(json.loads(result.stdout)["workspace"], str(repo))
-        self.assertTrue((repo / CONTROL / "leverage-state.json").is_file())
+        # Runtime state follows the path registry. A repo with no legacy control
+        # directory is stored under the machine root, keyed by this exact path,
+        # trailing space included.
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            os.environ.pop("BROOMVA_HOME", None)
+            state = Path(PATHS["repo_path"]("leverage_state", repo))
+        self.assertTrue(state.is_file(), state)
 
     def test_l3_preserves_final_newline_in_workspace(self):
         (self.home / CONTROL).mkdir()
