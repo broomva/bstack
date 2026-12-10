@@ -631,6 +631,7 @@ def read_claude(path, seen_uuids):
     repo|None)] each stamped with its own line's time, so the window applies to the
     edit and not to the session; meta: cwd/entry."""
     ev, edits = [], []
+    local_uuids = set()
     cwd = edit_cwd = entry = None
     try:
         with open(path, errors="ignore") as fh:
@@ -643,9 +644,9 @@ def read_claude(path, seen_uuids):
                     continue
                 u = o.get("uuid")
                 if u:
-                    if u in seen_uuids:
+                    if u in seen_uuids or u in local_uuids:
                         continue
-                    seen_uuids.add(u)
+                    local_uuids.add(u)
                 row_cwd = o.get("cwd")
                 if isinstance(row_cwd, str) and os.path.isabs(row_cwd):
                     edit_cwd = row_cwd
@@ -682,6 +683,7 @@ def read_claude(path, seen_uuids):
                             edits += [(t, "shell", r) for r in shell_write_repos(inp.get("command"), edit_cwd)]
     except OSError:
         return None
+    seen_uuids.update(local_uuids)
     return {"events": ev, "edits": edits, "cwd": cwd, "entry": entry}
 
 
