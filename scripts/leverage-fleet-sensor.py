@@ -633,56 +633,55 @@ def read_claude(path, seen_uuids):
     ev, edits = [], []
     cwd = edit_cwd = entry = None
     try:
-        fh = open(path, errors="ignore")
+        with open(path, errors="ignore") as fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(o, dict) or o.get("isSidechain"):
+                    continue
+                u = o.get("uuid")
+                if u:
+                    if u in seen_uuids:
+                        continue
+                    seen_uuids.add(u)
+                row_cwd = o.get("cwd")
+                if isinstance(row_cwd, str) and os.path.isabs(row_cwd):
+                    edit_cwd = row_cwd
+                    cwd = cwd or row_cwd
+                entry = entry or o.get("entrypoint")
+                t = _ts(o.get("timestamp"))
+                typ = o.get("type")
+                msg = o.get("message") if isinstance(o.get("message"), dict) else {}
+                content = msg.get("content")
+                if typ == "user" and t is not None:
+                    items = content if isinstance(content, list) else []
+                    is_tool = any(isinstance(i, dict) and i.get("type") == "tool_result" for i in items)
+                    is_text = isinstance(content, str) or any(
+                        isinstance(i, dict) and i.get("type") == "text" for i in items)
+                    lead = content.lstrip() if isinstance(content, str) else ""
+                    if is_tool:
+                        ev.append((t, "agent"))
+                    elif (is_text and not o.get("isMeta") and not o.get("isCompactSummary")
+                          and not lead.startswith(("<local-command-stdout", "<local-command-caveat"))):
+                        machine = (o.get("turnOrigin") == "task_notification"
+                                   or lead.startswith("<task-notification"))
+                        ev.append((t, "machine" if machine else "human"))
+                elif typ == "assistant":
+                    if t is not None:
+                        ev.append((t, "agent"))
+                    for it in content if isinstance(content, list) else []:
+                        if not isinstance(it, dict) or it.get("type") != "tool_use" or t is None:
+                            continue
+                        inp = it.get("input") if isinstance(it.get("input"), dict) else {}
+                        name = it.get("name")
+                        if name in EDIT_TOOLS:
+                            edits.append((t, "tool", edit_repo(inp.get("file_path") or inp.get("notebook_path"), edit_cwd)))
+                        elif name == "Bash":
+                            edits += [(t, "shell", r) for r in shell_write_repos(inp.get("command"), edit_cwd)]
     except OSError:
         return None
-    with fh:
-        for line in fh:
-            try:
-                o = json.loads(line)
-            except Exception:
-                continue
-            if not isinstance(o, dict) or o.get("isSidechain"):
-                continue
-            u = o.get("uuid")
-            if u:
-                if u in seen_uuids:
-                    continue
-                seen_uuids.add(u)
-            row_cwd = o.get("cwd")
-            if isinstance(row_cwd, str) and os.path.isabs(row_cwd):
-                edit_cwd = row_cwd
-                cwd = cwd or row_cwd
-            entry = entry or o.get("entrypoint")
-            t = _ts(o.get("timestamp"))
-            typ = o.get("type")
-            msg = o.get("message") if isinstance(o.get("message"), dict) else {}
-            content = msg.get("content")
-            if typ == "user" and t is not None:
-                items = content if isinstance(content, list) else []
-                is_tool = any(isinstance(i, dict) and i.get("type") == "tool_result" for i in items)
-                is_text = isinstance(content, str) or any(
-                    isinstance(i, dict) and i.get("type") == "text" for i in items)
-                lead = content.lstrip() if isinstance(content, str) else ""
-                if is_tool:
-                    ev.append((t, "agent"))
-                elif (is_text and not o.get("isMeta") and not o.get("isCompactSummary")
-                      and not lead.startswith(("<local-command-stdout", "<local-command-caveat"))):
-                    machine = (o.get("turnOrigin") == "task_notification"
-                               or lead.startswith("<task-notification"))
-                    ev.append((t, "machine" if machine else "human"))
-            elif typ == "assistant":
-                if t is not None:
-                    ev.append((t, "agent"))
-                for it in content if isinstance(content, list) else []:
-                    if not isinstance(it, dict) or it.get("type") != "tool_use" or t is None:
-                        continue
-                    inp = it.get("input") if isinstance(it.get("input"), dict) else {}
-                    name = it.get("name")
-                    if name in EDIT_TOOLS:
-                        edits.append((t, "tool", edit_repo(inp.get("file_path") or inp.get("notebook_path"), edit_cwd)))
-                    elif name == "Bash":
-                        edits += [(t, "shell", r) for r in shell_write_repos(inp.get("command"), edit_cwd)]
     return {"events": ev, "edits": edits, "cwd": cwd, "entry": entry}
 
 
@@ -701,62 +700,61 @@ def read_codex(path, seen_turns):
     turn_edits = {}
     cur = None
     try:
-        fh = open(path, errors="ignore")
+        with open(path, errors="ignore") as fh:
+            for line in fh:
+                try:
+                    o = json.loads(line)
+                except Exception:
+                    continue
+                if not isinstance(o, dict):
+                    continue
+                p = o.get("payload") if isinstance(o.get("payload"), dict) else {}
+                if o.get("type") == "session_meta":
+                    if not meta_seen:
+                        cwd, src, meta_seen = p.get("cwd"), p.get("source"), True
+                    continue
+                pt, tid = p.get("type"), p.get("turn_id")
+                if pt == "task_started" and tid:
+                    cur = tid
+                    st = _num(p.get("started_at"))
+                    if st is not None:
+                        starts[tid] = st
+                    # A turn another agent or `codex exec` started is not a human
+                    # reply: its wait is not the human's latency.
+                    ta = p.get("turn_attribution") if isinstance(p.get("turn_attribution"), dict) else {}
+                    if ta.get("turn_trigger") or ta.get("parent_turn_id") or ta.get("initiating_agent_path"):
+                        machine_turns.add(tid)
+                elif pt == "task_complete" and tid:
+                    en = _num(p.get("completed_at"))
+                    if en is not None:
+                        ends[tid] = en
+                        st = _num(p.get("started_at"))
+                        starts.setdefault(tid, st if st is not None else en)
+                elif pt == "turn_aborted" and tid:
+                    aborted[tid] = _ts(o.get("timestamp"))
+                elif pt in ("custom_tool_call", "function_call") and cur is not None:
+                    raw_args = p.get("input") if p.get("input") is not None else p.get("arguments")
+                    s = raw_args if isinstance(raw_args, str) else json.dumps(raw_args or "")
+                    files = PATCH_FILE_RE.findall(s.replace("\\n", "\n"))
+                    bucket = turn_edits.setdefault(cur, [])
+                    lt = _ts(o.get("timestamp"))
+                    # The call's own working directory, when it names one, decides where
+                    # relative paths land -- for a patch header as much as a shell write.
+                    wd, cmd = cwd, s
+                    try:
+                        a = json.loads(s) if isinstance(s, str) and s.startswith("{") else None
+                        if isinstance(a, dict):
+                            wd = a.get("workdir") or a.get("cwd") or cwd
+                            c = a.get("cmd") if a.get("cmd") is not None else a.get("command")
+                            cmd = " ".join(c) if isinstance(c, list) else str(c or "")
+                    except Exception:
+                        pass
+                    if files:
+                        bucket += [(lt, "tool", edit_repo(f, wd)) for f in files]
+                    else:
+                        bucket += [(lt, "shell", r) for r in shell_write_repos(cmd, wd)]
     except OSError:
         return None
-    with fh:
-        for line in fh:
-            try:
-                o = json.loads(line)
-            except Exception:
-                continue
-            if not isinstance(o, dict):
-                continue
-            p = o.get("payload") if isinstance(o.get("payload"), dict) else {}
-            if o.get("type") == "session_meta":
-                if not meta_seen:
-                    cwd, src, meta_seen = p.get("cwd"), p.get("source"), True
-                continue
-            pt, tid = p.get("type"), p.get("turn_id")
-            if pt == "task_started" and tid:
-                cur = tid
-                st = _num(p.get("started_at"))
-                if st is not None:
-                    starts[tid] = st
-                # A turn another agent or `codex exec` started is not a human
-                # reply: its wait is not the human's latency.
-                ta = p.get("turn_attribution") if isinstance(p.get("turn_attribution"), dict) else {}
-                if ta.get("turn_trigger") or ta.get("parent_turn_id") or ta.get("initiating_agent_path"):
-                    machine_turns.add(tid)
-            elif pt == "task_complete" and tid:
-                en = _num(p.get("completed_at"))
-                if en is not None:
-                    ends[tid] = en
-                    st = _num(p.get("started_at"))
-                    starts.setdefault(tid, st if st is not None else en)
-            elif pt == "turn_aborted" and tid:
-                aborted[tid] = _ts(o.get("timestamp"))
-            elif pt in ("custom_tool_call", "function_call") and cur is not None:
-                raw_args = p.get("input") if p.get("input") is not None else p.get("arguments")
-                s = raw_args if isinstance(raw_args, str) else json.dumps(raw_args or "")
-                files = PATCH_FILE_RE.findall(s.replace("\\n", "\n"))
-                bucket = turn_edits.setdefault(cur, [])
-                lt = _ts(o.get("timestamp"))
-                # The call's own working directory, when it names one, decides where
-                # relative paths land -- for a patch header as much as a shell write.
-                wd, cmd = cwd, s
-                try:
-                    a = json.loads(s) if isinstance(s, str) and s.startswith("{") else None
-                    if isinstance(a, dict):
-                        wd = a.get("workdir") or a.get("cwd") or cwd
-                        c = a.get("cmd") if a.get("cmd") is not None else a.get("command")
-                        cmd = " ".join(c) if isinstance(c, list) else str(c or "")
-                except Exception:
-                    pass
-                if files:
-                    bucket += [(lt, "tool", edit_repo(f, wd)) for f in files]
-                else:
-                    bucket += [(lt, "shell", r) for r in shell_write_repos(cmd, wd)]
     ev, edits = [], []
     for tid, st in starts.items():
         if tid in seen_turns:
