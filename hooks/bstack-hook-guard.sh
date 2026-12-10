@@ -5,12 +5,13 @@
 # hooks fire in EVERY Claude Code session, including non-bstack repos. Two hooks
 # WRITE workspace state and would otherwise litter <workspace>/.control/ into an
 # unrelated repo (e.g. a client repo) every session:
-#   - knowledge-wakeup-hook.sh  → runs leverage-ship-sensor.py (writes
-#                                 <ws>/.control/leverage-ship-state.json)
+#   - knowledge-wakeup-hook.sh  → runs leverage-ship-sensor.py and
+#                                 leverage-fleet-sensor.py (write
+#                                 <ws>/.control/leverage-{ship,fleet}-state.json)
 #   - leverage-sensor.py (Stop) → makedirs+writes <ws>/.control/leverage-*.json
 #
-# This wrapper gates those hooks on the workspace being bstack-governed (has a
-# .control/ dir); if not, the hook is a no-op.
+# This wrapper gates those hooks on the workspace being bstack-governed (a
+# control directory of either spelling); if not, the hook is a no-op.
 #
 # Usage (from hooks/hooks.json):
 #   bash "${CLAUDE_PLUGIN_ROOT}/hooks/bstack-hook-guard.sh" <cmd> [args...]
@@ -33,6 +34,12 @@ source "$SELF_DIR/../scripts/lib/broomva-paths.sh" || exit 0
 
 # Not a bstack-governed workspace — no-op (exit 0, no output). The wrapped hooks are
 # SessionStart/Stop only, so "no opinion" is the correct neutral result.
-broomva_workspace_for --governed >/dev/null || exit 0
+# workspace_for refuses $HOME. --governed still requires the legacy control
+# directory, so a workspace that has moved to the new one is checked here.
+resolved="$(broomva_workspace_for && printf '.')" || exit 0
+resolved=${resolved%$'\n.'}
+if [ ! -d "$resolved/$BROOMVA_REPO_LEGACY_DIR" ] && [ ! -d "$resolved/$BROOMVA_REPO_DIR" ]; then
+    exit 0
+fi
 
 exec "$@"

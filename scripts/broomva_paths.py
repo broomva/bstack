@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-REGISTRY_SHA256 = "c34ba666df0aa02f7c6b6233675a6fe3a5d13b7368c60e0081b0a1431afbd1f4"
+REGISTRY_SHA256 = "bd4d104b78fe28daf9918a7b6512e893d90e5b55081b229c271a32878b69acd8"
 
 REPO_DIR = ".broomva"
 REPO_LEGACY_DIR = ".control"
@@ -116,6 +116,7 @@ REPO_STATE: Dict[str, str] = {
     'leverage_metrics': 'leverage-metrics.jsonl',
     'leverage_state': 'leverage-state.json',
     'leverage_ship_state': 'leverage-ship-state.json',
+    'leverage_fleet_state': 'leverage-fleet-state.json',
 }
 
 # name -> (path, legacy location or None)
