@@ -83,6 +83,24 @@ class SuppressionLintTests(unittest.TestCase):
         regex = _make_diff("app.js", ["+const pattern =", "+  /['\"]/; // eslint-disable-line no-undef"])
         self.assertEqual([hit.category for hit in lint.lint_diff(regex)], ["eslint-disable"])
 
+    def test_multiline_tsx_generics_do_not_open_jsx(self):
+        for params in ("T extends object", "T extends Map<K, V>", "T = string", "T, U", "const T extends string"):
+            with self.subTest(params=params):
+                diff = _make_diff("app.tsx", [f"+const f = <{params}>", "+  (x:T) => x;",
+                                              "+// @ts-ignore", "+const z = f(42);"])
+                self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
+
+    def test_postfix_division_preserves_comment(self):
+        for op in ("++", "--"):
+            diff = _make_diff("app.js", [f"+let x = i{op} / 2; // eslint-disable-line no-plusplus"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
+    def test_js_continued_quotes_preserve_literal_and_trailing_comment(self):
+        for quote in ("'", '"'):
+            diff = _make_diff("app.js", [f"+const x = {quote}one\\", "+// @ts-ignore\\",
+                                         f"+two{quote}; // eslint-disable-line"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
     def test_shared_parser_rejects_truncated_patch_and_empty_base(self):
         for name in ("lint_suppression_comments.py", "lint_test_weakening.py"):
             for args in (["--diff-file", "-"], ["--base", ""]):

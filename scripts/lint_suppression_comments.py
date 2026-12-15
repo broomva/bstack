@@ -334,6 +334,8 @@ def _js_can_start_regex(code_so_far: str, previous: bool = True) -> bool:
     s = code_so_far.rstrip()
     if not s:
         return previous
+    if s.endswith(("++", "--")):
+        return False
     last = s[-1]
     if last in "([{:;,=!?&|+-*%^~<>}":
         return True
@@ -356,6 +358,7 @@ class _CLikeState:
     jsx_modes: tuple[str, ...] = ()
     # A newline or a comment does not end a possible division expression.
     regex_allowed: bool = True
+    continued_quote: str | None = None
 
 
 def _split_c_like_line(
@@ -373,7 +376,8 @@ def _split_c_like_line(
     rust_raw = state.rust_raw_hashes
     rust_double = state.rust_in_double
     modes = list(state.jsx_modes)
-    in_str: str | None = None
+    in_str = state.continued_quote
+    continued_quote = None
     code_chars: list[str] = []
     comments: list[str] = []
     has_any_code = False
@@ -445,7 +449,9 @@ def _split_c_like_line(
 
         if in_str is not None:
             has_any_code = True
-            if ch == "\\" and i + 1 < n:
+            if ch == "\\":
+                if lang == "js" and i + 1 == n:
+                    continued_quote = in_str
                 i += 2
                 continue
             if ch == in_str:
@@ -467,8 +473,10 @@ def _split_c_like_line(
                 i += 2
                 continue
             if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars), state.regex_allowed)):
-                # Do not treat TSX generic arrow parameters as elements.
-                if (re.match(r"<(?:>|[\w$.:\-]+(?=[\s/>]|$))", line[i:])
+                # TSX disambiguates type parameters with a constraint,
+                # default or comma. The argument list can be on a later line.
+                generic = re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
+                if (not generic and re.match(r"<(?:>|[\w$.:\-]+(?=[\s/>]|$))", line[i:])
                         and not re.match(r"<[^<>]*>\s*\(", line[i:])):
                     modes.append("tag")
                     has_any_code = True
@@ -595,7 +603,11 @@ def _split_c_like_line(
         code,
         comments,
         has_any_code,
-        _CLikeState(block_depth, in_backtick, tuple(tmpl_stack), rust_raw, rust_double, tuple(modes), regex_allowed),
+        _CLikeState(
+            block_depth=block_depth, in_backtick=in_backtick, tmpl_brace_stack=tuple(tmpl_stack),
+            rust_raw_hashes=rust_raw, rust_in_double=rust_double, jsx_modes=tuple(modes),
+            regex_allowed=regex_allowed, continued_quote=continued_quote,
+        ),
     )
 
 
