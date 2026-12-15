@@ -545,6 +545,7 @@ def _validate_diff_structure(diff_text: str) -> None:
 
     null_old = null_new = False
     marked_deleted = marked_new = False
+    pending_move = None
     git_header_only = content_required = False
     saw_any_header = False
     in_file = False
@@ -557,6 +558,8 @@ def _validate_diff_structure(diff_text: str) -> None:
     new_rem = 0
 
     for idx, line in enumerate(raw_lines, start=1):
+        if pending_move and not line.startswith(pending_move + " to "):
+            raise PatchParseError(f"missing {pending_move} destination before line {idx}")
         if need_hunk and not line.startswith("@@"):
             raise PatchParseError(f"missing hunk after file headers before line {idx}")
         if (line == "\\ No newline at end of file" and have_file_pair and idx > 1
@@ -649,6 +652,12 @@ def _validate_diff_structure(diff_text: str) -> None:
             continue
 
         if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
+            move = re.match(r"^(copy|rename) (from|to) (.*)$", line)
+            if move:
+                operation, side, name = move.groups()
+                if not name.strip() or (side == "to" and pending_move != operation):
+                    raise PatchParseError(f"incomplete {operation} at line {idx}")
+                pending_move = operation if side == "from" else None
             marked_deleted |= line.startswith("deleted file mode ")
             marked_new |= line.startswith("new file mode ")
             if marked_deleted and marked_new:
@@ -686,7 +695,7 @@ def _validate_diff_structure(diff_text: str) -> None:
         raise PatchParseError("incomplete file header pair ('--- ' without '+++ ') at end of diff")
     if need_hunk:
         raise PatchParseError("missing hunk after file headers at end of diff")
-    if git_header_only:
+    if git_header_only or pending_move:
         raise PatchParseError("missing patch after git header at end of diff")
     if not saw_any_header:
         raise PatchParseError("non-empty input contains no unified diff headers")

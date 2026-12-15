@@ -46,7 +46,7 @@ class FeatureMapTests(unittest.TestCase):
                         *args], cwd=self.root, env=self.env, capture_output=True, check=True)
 
     def test_unsupported_yaml_commands(self):
-        for marker in ("|-", ">+", "|2-", ">-2", "|+ # blank", "*missing"):
+        for marker in ("|-", ">+", "|2-", ">-2", "|+ # blank", "*missing", "123", "1.2", "-3e2", "0xFF"):
             self.config.write_text(MAP.replace("make test", marker))
             self.check(code=1)
 
@@ -89,6 +89,9 @@ class FeatureMapTests(unittest.TestCase):
         (self.root / "src/café\nname.ts").write_text("// @ts-ignore\n")
         self.git("add", ".")
         self.git("commit", "-m", "unmapped")
+        config = self.root / "invalid-global.config"
+        config.write_text("[invalid\n")
+        self.env["GIT_CONFIG_GLOBAL"] = str(config)
         for base in ("main", "0" * 40):
             self.assertIn("no feature", self.check("--base", base, code=1))
             self.assertIn("ts-ignore", self.check("--base", base, code=1,

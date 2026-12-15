@@ -267,6 +267,16 @@ class SuppressionLintTests(unittest.TestCase):
         deletion = "--- a/a.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-// eslint-disable\n"
         self.assertEqual(lint.lint_diff(header + "deleted file mode 100644\n" + deletion), [])
 
+    def test_move_metadata_requires_both_paths(self):
+        header = "diff --git a/app.py b/new.py\n"
+        for paths in ("rename to new.py", "copy to new.py", "rename from app.py\ncopy to new.py"):
+            with self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(header + paths + "\n")
+
+    def test_export_default_regex_does_not_open_template(self):
+        diff = _make_diff("pattern.ts", ["+export default /[`]/;", "+// @ts-ignore", "+missing();"])
+        self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
+
     def test_changed_moves_require_content(self):
         for operation in ("copy", "rename"):
             head = "diff --git a/app.py b/new.py\n"
@@ -885,6 +895,21 @@ class SuppressionLintTests(unittest.TestCase):
             )
 
     # ── Round-2 M7 & N1: Malformed patches, orphan lines, bad UTF-8 exit 2 ─────
+    def test_patch_encoding_checked_after_ownership(self):
+        notes = b"--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+caf\xe9\n"
+        code = b"--- /dev/null\n+++ b/app.py\n@@ -0,0 +1 @@\n+x = 1\n"
+        for data, status in ((notes + code, 0), (notes + code.rstrip() + b" # noqa\n", 1),
+                             (notes.replace(b"notes.txt", b"app.py"), 2)):
+            proc = subprocess.run([sys.executable, "-I", str(_HERE / "lint_suppression_comments.py"),
+                                   "--diff-file", "-"], input=data, capture_output=True)
+            self.assertEqual(proc.returncode, status, proc.stderr)
+
+    def test_chained_directives_outside_complete_spans(self):
+        for line in ("import os  # noqa: E402#type: ignore", "x = 1  # note# type: ignore",
+                     "x = 1  # don't use `  # type: ignore"):
+            diff = _make_diff("app.py", ["+" + line])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["bare-type-ignore"])
+
     def test_malformed_patches_and_bad_utf8_exit_2(self) -> None:
         bad_cases = [
             "not a diff at all\n",

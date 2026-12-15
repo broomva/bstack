@@ -48,7 +48,9 @@ def _scalar(value: str, line_no: int) -> str:
     value = re.split(r"(?:^|\s)#", value, maxsplit=1)[0].strip()
     if re.search(r":(?:\s|$)", value) or value.startswith(("[", "{", "&", "!", "- ", "|", ">")):
         raise FeatureMapError(f"line {line_no}: expected a scalar, quote complex values")
-    if value.lower() in {"null", "~", "false", "true"}:
+    # Quote numeric-looking strings so other YAML readers see the same type.
+    if (value.lower() in {"null", "~", "false", "true", ".nan", ".inf", "+.inf", "-.inf"}
+            or re.fullmatch(r"[+-]?(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?|0x[0-9A-Fa-f]+|0o[0-7]+)", value)):
         raise FeatureMapError(f"line {line_no}: expected a string")
     return value
 
@@ -203,7 +205,7 @@ def validate(root: Path, map_path: Path, changed_files: list[str] | None = None)
 
 
 def _changed_from_base(root: Path, base: str) -> list[str]:
-    git = ["git", "-C", str(root)]
+    git = ["git", "-c", "diff.relative=false", "-C", str(root)]
     if re.fullmatch(r"0{40}|0{64}", base):
         command = ["ls-tree", "-r", "--name-only", "-z", "HEAD"]
     else:
@@ -212,7 +214,7 @@ def _changed_from_base(root: Path, base: str) -> list[str]:
         command = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--no-ext-diff",
                    "--no-textconv", "--end-of-options", f"{base}...HEAD", "--"]
     # Hooks can export repository paths that take precedence over git -C.
-    env = dict(os.environ)
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
                 "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
         env.pop(key, None)

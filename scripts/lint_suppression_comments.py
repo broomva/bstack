@@ -120,7 +120,7 @@ JS_TS_EXPECT_RE = re.compile(r"^(?:/\s*)?@ts-expect-error\b")
 JS_ESLINT_RE = re.compile(r"^eslint-disable(?:-next-line|-line)?\b")
 JS_BIOME_RE = re.compile(r"^biome-ignore(?:-all)?\b")
 JS_REGEX_PREFIX_KW = frozenset(
-    {"return", "throw", "case", "typeof", "void", "delete", "in", "of", "new", "yield", "await", "else", "do"}
+    {"return", "throw", "case", "default", "typeof", "void", "delete", "in", "of", "new", "yield", "await", "else", "do"}
 )
 
 # Rust attribute patterns.
@@ -800,17 +800,13 @@ def _is_complete_single_line_py_import(code_line: str) -> bool:
 
 
 def _split_unquoted_hash_segments(comment: str) -> list[str]:
-    """Split chained inline directives on whitespace-preceded `#` outside backtick code spans."""
+    """Only a complete backtick span protects a literal hash in prose."""
     segments: list[str] = []
     start = 0
-    in_backtick = False
-    for idx, ch in enumerate(comment):
-        if ch == "`":
-            in_backtick = not in_backtick
-            continue
-        if not in_backtick and ch == "#" and idx > start and comment[idx - 1].isspace():
-            segments.append(comment[start:idx])
-            start = idx + 1
+    for token in re.finditer(r"`[^`]*`|#", comment):
+        if token.group() == "#":
+            segments.append(comment[start:token.start()])
+            start = token.end()
     segments.append(comment[start:])
     return segments
 
@@ -818,7 +814,6 @@ def _split_unquoted_hash_segments(comment: str) -> list[str]:
 def _check_python_comment(comment: str, code_line: str) -> list[str]:
     """Check one Python `# ...` comment for directive-syntax noqa / type: ignore / pyright: ignore."""
     cats: list[str] = []
-    # Split chained inline directives on whitespace-preceded `#` outside backtick spans.
     segments = _split_unquoted_hash_segments(comment)
 
     for seg in segments:
@@ -1383,9 +1378,9 @@ def main(argv: Iterable[str] | None = None) -> int:
     try:
         if args.diff_file is not None:
             if args.diff_file == "-":
-                diff_text = sys.stdin.buffer.read().decode("utf-8")
+                diff_text = sys.stdin.buffer.read().decode("utf-8", errors="surrogateescape")
             else:
-                diff_text = pathlib.Path(args.diff_file).read_bytes().decode("utf-8")
+                diff_text = pathlib.Path(args.diff_file).read_bytes().decode("utf-8", errors="surrogateescape")
         else:
             diff_text = _git_diff(args.base, args.repo)
             if not args.worktree:
