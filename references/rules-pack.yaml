@@ -1,4 +1,4 @@
-# bstack rules pack: the registry rows for the hooks `bstack bootstrap` installs.
+# bstack rules pack: the registry rows for hooks and CI checks installed by bootstrap.
 #
 # Read by the `correct` skill (broomva/skills): `correct.py init --pack <this file>` adds
 # these rows to the rule registry it writes, and `correct.py check` then replays each proof
@@ -254,3 +254,67 @@ rules:
     target:
       level: hook
       mechanism: "replay a Stop event for a session with an active arc whose final turn is empty (blocked) and one whose final turn did work (allowed); the hook needs a fresh arc file and waits for the transcript, which a static case cannot build yet. Until then bstack's own tests/loop-stall-hooks.test.sh is its only check"
+
+  - id: feature-map-coverage
+    rule: Each changed file under a declared source root belongs to a feature with a verification command.
+    source: .control/feature-map.yaml
+    level: lint
+    runs_in: [ci]
+    enforcer: {path: scripts/feature_map_check.py}
+    proofs:
+      - from: Unmapped source file
+        files:
+          sample.txt: "x = 1"
+          map.yaml: |
+            source_roots:
+              - .
+            features:
+              sample:
+                paths:
+                  - sample.txt
+                verify_cmd: make test
+                surface: example
+                evidence_kind: tests
+        args: [--root, "{scratch}", --map, map.yaml, --diff-files, other.py]
+        expect_output: maps to no feature
+    controls:
+      - why: The sample feature owns sample.txt
+        files:
+          sample.txt: "x = 1"
+          map.yaml: |
+            source_roots:
+              - .
+            features:
+              sample:
+                paths:
+                  - sample.txt
+                verify_cmd: make test
+                surface: example
+                evidence_kind: tests
+        args: [--root, "{scratch}", --map, map.yaml, --diff-files, sample.txt]
+
+  - id: no-unbounded-suppressions
+    rule: Newly added production lint suppressions require a documented exception.
+    source: scripts/lint_suppression_comments.py
+    level: lint
+    runs_in: [ci]
+    enforcer: {path: scripts/lint_suppression_comments.py}
+    proofs:
+      - from: Bare Python suppression
+        files:
+          bare.txt: |
+            --- a/app.py
+            +++ b/app.py
+            @@ -0,0 +1 @@
+            +x = 1  # noqa
+        args: [--diff-file, "{scratch}/bare.txt"]
+        expect_output: bare-noqa
+    controls:
+      - why: A string containing a directive is harmless
+        files:
+          string.txt: |
+            --- a/app.py
+            +++ b/app.py
+            @@ -0,0 +1 @@
+            +x = "# noqa"
+        args: [--diff-file, "{scratch}/string.txt"]

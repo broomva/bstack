@@ -65,7 +65,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-REGISTRY_SHA256 = "bd4d104b78fe28daf9918a7b6512e893d90e5b55081b229c271a32878b69acd8"
+REGISTRY_SHA256 = "917df7925026573f11a0440e6ba8f2d4a547a13b374894ec81cf33f33abc00d3"
 
 REPO_DIR = ".broomva"
 REPO_LEGACY_DIR = ".control"
@@ -84,6 +84,7 @@ REPO: Dict[str, Tuple[str, bool, bool]] = {
     'asks': ('asks', True, False),
     'initiatives': ('initiatives', True, False),
     'arcs': ('arcs.yaml', True, False),
+    'feature_map': ('feature-map.yaml', True, False),
     'bands': ('bands', True, False),
     'decisions': ('decisions.jsonl', True, False),
     'grants': ('grants.jsonl', True, False),
@@ -180,6 +181,7 @@ REPO_NAMES_NEVER_IN_MACHINE_ROOT: Tuple[str, ...] = (
     'egri-journal.jsonl',
     'egri.yaml',
     'evals',
+    'feature-map.yaml',
     'grants.jsonl',
     'hillclimb',
     'hooks',

@@ -18,7 +18,7 @@
 # Unlike the Python reader, git calls here have no timeout: macOS ships no
 # portable `timeout`.
 
-BROOMVA_REGISTRY_SHA256="bd4d104b78fe28daf9918a7b6512e893d90e5b55081b229c271a32878b69acd8"
+BROOMVA_REGISTRY_SHA256="917df7925026573f11a0440e6ba8f2d4a547a13b374894ec81cf33f33abc00d3"
 BROOMVA_REPO_DIR=".broomva"
 BROOMVA_REPO_LEGACY_DIR=".control"
 # Owner-written governance under both spellings: the literal list gates hold. An
@@ -37,6 +37,7 @@ _broomva_repo_entry() {
         'asks') printf '%s\n' 'asks 1 0' ;;
         'initiatives') printf '%s\n' 'initiatives 1 0' ;;
         'arcs') printf '%s\n' 'arcs.yaml 1 0' ;;
+        'feature_map') printf '%s\n' 'feature-map.yaml 1 0' ;;
         'bands') printf '%s\n' 'bands 1 0' ;;
         'decisions') printf '%s\n' 'decisions.jsonl 1 0' ;;
         'grants') printf '%s\n' 'grants.jsonl 1 0' ;;
@@ -333,7 +334,7 @@ broomva_moved() {
     # Every entry is checked before answering, as in Python: a symlinked or multiply-linked
     # one later in the list is not hidden by an earlier one that exists.
     found=1
-    for p in 'policy.yaml' 'preauth.yaml' 'allowed_signers' 'asks' 'initiatives' 'arcs.yaml' 'bands' 'decisions.jsonl' 'grants.jsonl' 'rcs-parameters.toml' 'leverage-setpoints.yaml' 'hillclimb' 'spec-contract-grandfathered.txt' 'i2p-profile.json' 'i2p-profile.example.json' 'improvement-log.jsonl' 'private-scope-roots.txt' 'commands.yaml' 'topology.yaml' 'state.json' 'plant.yaml' 'runtime.yaml' 'problem-spec.template.yaml' 'egri.yaml' 'egri-journal.jsonl' 'evals' 'schemas'; do
+    for p in 'policy.yaml' 'preauth.yaml' 'allowed_signers' 'asks' 'initiatives' 'arcs.yaml' 'feature-map.yaml' 'bands' 'decisions.jsonl' 'grants.jsonl' 'rcs-parameters.toml' 'leverage-setpoints.yaml' 'hillclimb' 'spec-contract-grandfathered.txt' 'i2p-profile.json' 'i2p-profile.example.json' 'improvement-log.jsonl' 'private-scope-roots.txt' 'commands.yaml' 'topology.yaml' 'state.json' 'plant.yaml' 'runtime.yaml' 'problem-spec.template.yaml' 'egri.yaml' 'egri-journal.jsonl' 'evals' 'schemas'; do
         f="$1/$BROOMVA_REPO_DIR/$p"
         if [ -e "$f" ] || [ -L "$f" ]; then
             owner=0
