@@ -46,7 +46,9 @@ def _scalar(value: str, line_no: int) -> str:
             raise FeatureMapError(f"line {line_no}: invalid quoted scalar")
         return value[1:-1].replace("''", "'")
     value = re.split(r"(?:^|\s)#", value, maxsplit=1)[0].strip()
-    if value.startswith(("[", "{", "&", "!")) or value.lower() in {"null", "~", "false", "true", "|", ">"}:
+    if re.search(r":(?:\s|$)", value) or value.startswith(("[", "{", "&", "!", "- ")):
+        raise FeatureMapError(f"line {line_no}: expected a scalar, quote complex values")
+    if value.lower() in {"null", "~", "false", "true", "|", ">"}:
         raise FeatureMapError(f"line {line_no}: expected a string")
     return value
 

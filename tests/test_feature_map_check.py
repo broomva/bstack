@@ -60,7 +60,7 @@ class FeatureMapTests(unittest.TestCase):
         self.assertIn("no feature", self.check("--diff-files", "src/new.ts", code=1))
 
     def test_invalid_paths_and_duplicate_keys(self):
-        for bad in ("../src", "/src", "src/../lib", "*"):
+        for bad in ("../src", "/src", "src/../lib", "*", "src: true"):
             self.config.write_text(MAP.replace("- src\n", f"- {bad}\n"))
             self.check(code=1)
         self.config.write_text(MAP + "    verify_cmd: true\n")

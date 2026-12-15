@@ -90,7 +90,6 @@ CODE_EXTENSIONS: dict[str, str] = {
     ".go": "go",
 }
 
-HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:\s.*|$)")
 
 EXEMPTION_RE = re.compile(
     r"\ballow-suppression:\s*([^\r\n(]+?)\s*\((BRO-\d+|#\d+|[A-Z][A-Z0-9]+-\d+)\)",
@@ -136,25 +135,7 @@ SH_HEREDOC_DELIM_RE = re.compile(r"^(-?)\s*(?:\\([A-Za-z_][A-Za-z0-9_]*)|'([^']+
 # Go directive syntax (anchored at comment start).
 GO_NOLINT_RE = re.compile(r"^\s*nolint\b")
 
-ALLOWED_METADATA_PREFIXES = (
-    "index ",
-    "old mode ",
-    "new mode ",
-    "deleted file mode ",
-    "new file mode ",
-    "copy from ",
-    "copy to ",
-    "rename from ",
-    "rename to ",
-    "similarity index ",
-    "dissimilarity index ",
-    "Binary files ",
-    "GIT binary patch",
-)
-
-
-class PatchParseError(ValueError):
-    """Raised when unified-diff input is structurally malformed, truncated, or uninspectable binary."""
+PatchParseError = _ltw.PatchParseError
 
 
 @dataclasses.dataclass(frozen=True)
@@ -202,116 +183,6 @@ def has_valid_exemption(text: str) -> bool:
         if len(words) >= 2 and len(non_space) >= 6:
             return True
     return False
-
-
-def _validate_diff_structure(diff_text: str) -> None:
-    """Fail closed on malformed patches, malformed hunk headers, orphan additions, or incomplete headers."""
-    if not diff_text.strip():
-        return
-    raw_lines = re.split(r"\r?\n", diff_text)
-    if raw_lines and raw_lines[-1] == "":
-        raw_lines.pop()
-
-    saw_any_header = False
-    in_file = False
-    in_binary_patch = False
-    pending_old_hdr = False
-    have_file_pair = False
-    in_hunk = False
-    old_rem = 0
-    new_rem = 0
-
-    for idx, line in enumerate(raw_lines, start=1):
-        if (line == "\\ No newline at end of file" and have_file_pair and idx > 1
-                and raw_lines[idx - 2].startswith((" ", "+", "-"))):
-            continue
-        if in_hunk and (old_rem > 0 or new_rem > 0):
-            if line.startswith(" ") and old_rem > 0 and new_rem > 0:
-                old_rem -= 1
-                new_rem -= 1
-            elif line.startswith("-") and old_rem > 0:
-                old_rem -= 1
-            elif line.startswith("+") and new_rem > 0:
-                new_rem -= 1
-            elif line == "" and old_rem > 0 and new_rem > 0:
-                old_rem -= 1
-                new_rem -= 1
-            else:
-                raise PatchParseError(
-                    f"malformed or truncated hunk at diff line {idx} "
-                    f"(remaining old={old_rem}, new={new_rem})"
-                )
-            if old_rem == 0 and new_rem == 0:
-                in_hunk = False
-            continue
-
-        if in_binary_patch:
-            if line.startswith("diff --git "):
-                in_binary_patch = False
-            else:
-                continue
-
-        if line.startswith("diff --git "):
-            if pending_old_hdr:
-                raise PatchParseError(f"incomplete file header pair before line {idx}")
-            saw_any_header = True
-            in_file = True
-            pending_old_hdr = False
-            have_file_pair = False
-            continue
-
-        if line.startswith("--- "):
-            if pending_old_hdr:
-                raise PatchParseError(f"duplicate '--- ' header without matching '+++ ' at line {idx}")
-            saw_any_header = True
-            in_file = True
-            pending_old_hdr = True
-            have_file_pair = False
-            continue
-
-        if line.startswith("+++ "):
-            if not pending_old_hdr:
-                raise PatchParseError(f"'+++ ' header without preceding '--- ' at line {idx}")
-            pending_old_hdr = False
-            have_file_pair = True
-            continue
-
-        if line.startswith("@@"):
-            if pending_old_hdr or not have_file_pair:
-                raise PatchParseError(f"hunk header without complete '--- '/'+++ ' pair at line {idx}")
-            m = HUNK_HEADER_RE.match(line)
-            if not m:
-                raise PatchParseError(f"malformed hunk header at line {idx}: {line!r}")
-            old_rem = int(m.group(2)) if m.group(2) is not None else 1
-            new_rem = int(m.group(4)) if m.group(4) is not None else 1
-            in_hunk = old_rem > 0 or new_rem > 0
-            continue
-
-        if line == "GIT binary patch":
-            if not in_file:
-                raise PatchParseError(f"binary patch without preceding file header at line {idx}")
-            in_binary_patch = True
-            continue
-
-        if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
-            continue
-
-        if line.startswith(("+", "-")):
-            raise PatchParseError(f"orphan diff line outside active hunk at line {idx}: {line!r}")
-
-        if line == "" and not pending_old_hdr:
-            continue
-
-        raise PatchParseError(f"unexpected line outside unified diff hunk at line {idx}: {line!r}")
-
-    if in_hunk and (old_rem > 0 or new_rem > 0):
-        raise PatchParseError(
-            f"truncated hunk at end of diff (remaining old={old_rem}, new={new_rem})"
-        )
-    if pending_old_hdr:
-        raise PatchParseError("incomplete file header pair ('--- ' without '+++ ') at end of diff")
-    if not saw_any_header:
-        raise PatchParseError("non-empty input contains no unified diff headers")
 
 
 # ── Python lexer (standalone fallback; full-blob mode uses stdlib tokenize) ───
@@ -681,6 +552,7 @@ def _split_c_like_line(
 @dataclasses.dataclass(frozen=True)
 class _ShState:
     heredocs: tuple[tuple[str, bool], ...] = ()  # ((delimiter, strip_tabs), ...)
+    arithmetic: int = 0
 
 
 def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _ShState]:
@@ -699,7 +571,7 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
     i = 0
     n = len(line)
     in_str: str | None = None
-    arith_depth = 0
+    arith_depth = state.arithmetic
     code_chars: list[str] = []
     comments: list[str] = []
     has_any_code = False
@@ -732,11 +604,12 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
             in_str = ch
             i += 1
             continue
-        if line.startswith("$((", i):
+        if line.startswith(("$((", "(("), i):
+            opener = "$((" if ch == "$" else "(("
             has_any_code = True
             arith_depth += 1
-            code_chars.append("$((")
-            i += 3
+            code_chars.append(opener)
+            i += len(opener)
             continue
         if arith_depth > 0 and line.startswith("))", i):
             has_any_code = True
@@ -769,7 +642,7 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         code_chars.append(ch)
         i += 1
 
-    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs))
+    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs), arith_depth)
 
 
 # ── Directive classifiers (strict directive syntax, not explanatory prose) ────
@@ -1144,7 +1017,7 @@ def lint_diff(
     blob_reader: _GitNewBlobReader | None = None,
 ) -> list[Finding]:
     """Lint unified diff text and return all suppression findings in non-test source files."""
-    _validate_diff_structure(diff_text)
+    _ltw._validate_diff_structure(diff_text)
     if not diff_text.strip():
         return []
 
@@ -1342,6 +1215,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--repo", help="Optional git repository root for --base.")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
+    if args.base is not None and not args.base.strip():
+        parser.error("empty base")
     blob_reader: _GitNewBlobReader | None = None
     try:
         if args.diff_file is not None:

@@ -60,6 +60,18 @@ class SuppressionLintTests(unittest.TestCase):
         isolated.start()
         self.addCleanup(isolated.stop)
 
+    def test_shared_parser_rejects_truncated_patch_and_empty_base(self):
+        for name in ("lint_suppression_comments.py", "lint_test_weakening.py"):
+            for args in (["--diff-file", "-"], ["--base", ""]):
+                proc = subprocess.run([sys.executable, "-I", str(_HERE / name), *args],
+                                      input=b"--- a/app.py\n+++ b/app.py\n", capture_output=True)
+                self.assertEqual(proc.returncode, 2, proc.stderr)
+
+    def test_arithmetic_command_is_not_a_heredoc(self):
+        for lines in (["+(( mask = 1 << bits ))"], ["+((", "+mask = 1 << bits", "+))"]):
+            diff = _make_diff("run.bash", lines + ["+# shellcheck disable=SC2086", "+echo $var"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["shellcheck-disable"])
+
     def test_binary_patch_and_final_newline_marker(self):
         with self.assertRaises(lint.PatchParseError):
             lint.lint_diff("diff --git a/app.py b/app.py\nGIT binary patch\nliteral 3\nabc\n")

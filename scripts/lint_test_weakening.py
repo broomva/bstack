@@ -85,7 +85,7 @@ TEST_DIR_SUFFIXES = frozenset({
 })
 
 # Diff header pattern.
-HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:\s.*|$)")
 
 # Strict exemption format: non-empty reason text AND ticket reference in parentheses.
 EXEMPT_RE = re.compile(
@@ -493,6 +493,143 @@ def lang_for(path: str) -> str:
     if suffix == ".go":
         return "go"
     return "other"
+
+
+ALLOWED_METADATA_PREFIXES = (
+    "index ",
+    "old mode ",
+    "new mode ",
+    "deleted file mode ",
+    "new file mode ",
+    "copy from ",
+    "copy to ",
+    "rename from ",
+    "rename to ",
+    "similarity index ",
+    "dissimilarity index ",
+    "Binary files ",
+    "GIT binary patch",
+)
+
+
+class PatchParseError(ValueError):
+    """Raised when unified-diff input is structurally malformed, truncated, or uninspectable binary."""
+
+
+def _validate_diff_structure(diff_text: str) -> None:
+    """Fail closed on malformed patches, malformed hunk headers, orphan additions, or incomplete headers."""
+    if not diff_text.strip():
+        return
+    raw_lines = re.split(r"\r?\n", diff_text)
+    if raw_lines and raw_lines[-1] == "":
+        raw_lines.pop()
+
+    saw_any_header = False
+    in_file = False
+    in_binary_patch = False
+    pending_old_hdr = False
+    have_file_pair = False
+    need_hunk = False
+    in_hunk = False
+    old_rem = 0
+    new_rem = 0
+
+    for idx, line in enumerate(raw_lines, start=1):
+        if need_hunk and not line.startswith("@@"):
+            raise PatchParseError(f"missing hunk after file headers before line {idx}")
+        if (line == "\\ No newline at end of file" and have_file_pair and idx > 1
+                and raw_lines[idx - 2].startswith((" ", "+", "-"))):
+            continue
+        if in_hunk and (old_rem > 0 or new_rem > 0):
+            if line.startswith(" ") and old_rem > 0 and new_rem > 0:
+                old_rem -= 1
+                new_rem -= 1
+            elif line.startswith("-") and old_rem > 0:
+                old_rem -= 1
+            elif line.startswith("+") and new_rem > 0:
+                new_rem -= 1
+            elif line == "" and old_rem > 0 and new_rem > 0:
+                old_rem -= 1
+                new_rem -= 1
+            else:
+                raise PatchParseError(
+                    f"malformed or truncated hunk at diff line {idx} "
+                    f"(remaining old={old_rem}, new={new_rem})"
+                )
+            if old_rem == 0 and new_rem == 0:
+                in_hunk = False
+            continue
+
+        if in_binary_patch:
+            if line.startswith("diff --git "):
+                in_binary_patch = False
+            else:
+                continue
+
+        if line.startswith("diff --git "):
+            if pending_old_hdr:
+                raise PatchParseError(f"incomplete file header pair before line {idx}")
+            saw_any_header = True
+            in_file = True
+            pending_old_hdr = False
+            have_file_pair = False
+            continue
+
+        if line.startswith("--- "):
+            if pending_old_hdr:
+                raise PatchParseError(f"duplicate '--- ' header without matching '+++ ' at line {idx}")
+            saw_any_header = True
+            in_file = True
+            pending_old_hdr = True
+            have_file_pair = False
+            continue
+
+        if line.startswith("+++ "):
+            if not pending_old_hdr:
+                raise PatchParseError(f"'+++ ' header without preceding '--- ' at line {idx}")
+            pending_old_hdr = False
+            have_file_pair = need_hunk = True
+            continue
+
+        if line.startswith("@@"):
+            if pending_old_hdr or not have_file_pair:
+                raise PatchParseError(f"hunk header without complete '--- '/'+++ ' pair at line {idx}")
+            need_hunk = False
+            m = HUNK_HEADER_RE.match(line)
+            if not m:
+                raise PatchParseError(f"malformed hunk header at line {idx}: {line!r}")
+            old_rem = int(m.group(2)) if m.group(2) is not None else 1
+            new_rem = int(m.group(4)) if m.group(4) is not None else 1
+            in_hunk = old_rem > 0 or new_rem > 0
+            continue
+
+        if line == "GIT binary patch":
+            if not in_file:
+                raise PatchParseError(f"binary patch without preceding file header at line {idx}")
+            in_binary_patch = True
+            continue
+
+        if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
+            continue
+
+        if line.startswith(("+", "-")):
+            raise PatchParseError(f"orphan diff line outside active hunk at line {idx}: {line!r}")
+
+        if line == "" and not pending_old_hdr:
+            continue
+
+        raise PatchParseError(f"unexpected line outside unified diff hunk at line {idx}: {line!r}")
+
+    if in_hunk and (old_rem > 0 or new_rem > 0):
+        raise PatchParseError(
+            f"truncated hunk at end of diff (remaining old={old_rem}, new={new_rem})"
+        )
+    if pending_old_hdr:
+        raise PatchParseError("incomplete file header pair ('--- ' without '+++ ') at end of diff")
+    if need_hunk:
+        raise PatchParseError("missing hunk after file headers at end of diff")
+    if not saw_any_header:
+        raise PatchParseError("non-empty input contains no unified diff headers")
 
 
 def parse_unified_diff(diff_text: str) -> list[FileDiff]:
@@ -3716,7 +3853,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.diff_file and args.base:
+    if args.base is not None and not args.base.strip():
+        parser.error("empty base")
+    if args.diff_file is not None and args.base is not None:
         print(
             "[lint-test-weakening] error: pass either --diff-file or --base, not both",
             file=sys.stderr,
@@ -3737,7 +3876,8 @@ def main(argv: list[str] | None = None) -> int:
             merge_base = _resolve_merge_base(base_ref, repo_path)
             if merge_base:
                 file_reader = _GitBlobReader(repo_path, merge_base)
-    except (OSError, UnicodeError, RuntimeError) as exc:
+        _validate_diff_structure(diff_text)
+    except (OSError, UnicodeError, RuntimeError, PatchParseError) as exc:
         print(f"[lint-test-weakening] error: {exc}", file=sys.stderr)
         return 2
 
