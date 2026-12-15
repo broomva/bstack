@@ -25,7 +25,7 @@
 # Env overrides:
 #   BSTACK_DIR              override bstack root
 #   BSTACK_SKILLS_YAML      override roster YAML path
-#   BSTACK_NPX_CMD          override `npx --yes skills add` invocation
+#   BSTACK_NPX_CMD          override `npx --yes skills@latest add` invocation
 #                           (test fixtures use this to mock installs)
 #
 # SLO targets:
@@ -35,7 +35,7 @@ set -euo pipefail
 
 BSTACK_DIR="${BSTACK_DIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 ROSTER_YAML="${BSTACK_SKILLS_YAML:-$BSTACK_DIR/references/companion-skills.yaml}"
-NPX_CMD="${BSTACK_NPX_CMD:-npx --yes skills add}"
+NPX_CMD="${BSTACK_NPX_CMD:-npx --yes skills@latest add}"
 
 usage() {
     cat <<'EOF'

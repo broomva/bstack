@@ -146,8 +146,8 @@ bstack_upgrade() {
                 # Vendored install (≥ 0.9.0): self-upgrade via release tarball +
                 # sha256 verification + atomic swap. Points at the manual clone in
                 # bstack-upgrade/SKILL.md if the tarball is missing on the release
-                # (e.g. pre-0.9.0 releases without the tarball job). Never `npx
-                # skills add`: it can leave an install holding only SKILL.md.
+                # (e.g. pre-0.9.0 releases without the tarball job). The skills
+                # CLI does not run bstack bootstrap or upgrade the active checkout.
                 bstack_upgrade_vendored "$old" "$new"
                 return $?
             fi

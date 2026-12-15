@@ -5,14 +5,16 @@ description: "bstack — the Broomva Stack. Twenty irreducible primitives (P1-P2
 
 <!-- SELF-WARNING BANNER (BRO-1633) — do not remove; tests/skill-selfwarn-banner.test.sh asserts it. -->
 > [!CAUTION]
-> **Is this `SKILL.md` the only bstack file you have? Then you have a BROKEN partial install.**
-> If you ran `npx skills add broomva/bstack`, skills.sh copied only this file and **dropped `bin/`, `scripts/`, `schemas/`, and the templates** — the repo-root-`SKILL.md` case of [vercel-labs/skills#1523](https://github.com/vercel-labs/skills/issues/1523). There is **no `bstack` CLI, no `bstack bootstrap`, no `bstack doctor`.** bstack is a CLI + governance substrate, *not* a skill.
+> **Clone and bootstrap to set up the bstack CLI, workspace governance, and hooks.**
+> [Skills 1.5.18](https://github.com/vercel-labs/skills/issues/1523) fixed
+> missing supporting files on the Git-based remote install path.
+> `skills add broomva/bstack` is unsupported for workspace setup. Copying
+> the files leaves bootstrap, hook registration, and PATH setup to the operator.
 >
-> **Fix — install the real thing:**
 > ```bash
 > git clone https://github.com/broomva/bstack.git && cd bstack && ./bin/bstack bootstrap
 > ```
-> Just want the primitives primer for an agent (no CLI)? `npx skills add broomva/skills --skill bstack`.
+> Install or refresh just the primer with `npx skills@latest add broomva/skills --skill bstack`.
 
 # bstack — The Broomva Stack
 
@@ -33,8 +35,7 @@ Bootstrap itself is **two-flow** — a deterministic structured scaffold (the fl
 
 ## Quick start
 
-Install (bstack is a CLI/substrate — clone + bootstrap, NOT `npx skills add`, which
-would drop `bin/`/`scripts/` per vercel-labs/skills#1523):
+Clone bstack and run bootstrap to set up the workspace:
 ```bash
 git clone https://github.com/broomva/bstack.git && cd bstack && ./bin/bstack bootstrap
 ```

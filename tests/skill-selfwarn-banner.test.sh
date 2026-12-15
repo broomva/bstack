@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
 # skill-selfwarn-banner.test.sh — BRO-1633.
 #
-# `npx skills add broomva/bstack` lands ONLY the root SKILL.md and drops bin/scripts
-# (BRO-1561). Since SKILL.md is the one file that survives that partial install, it
-# must carry a loud self-warning so the broken install is self-diagnosing rather than
-# a silent deceptive success. This test keeps the banner from being removed or
-# hollowed out.
+# Explain the supported bootstrap path and distinguish it from file copying
+# even with the remote root-directory copy fix in current skills releases.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -27,14 +24,20 @@ else
   fail "self-warning banner marker missing from the top of SKILL.md"
 fi
 
-if printf '%s' "$HEAD" | grep -qiE 'BROKEN partial install|partial install'; then
-  ok "banner states the install is broken/partial"
+if printf '%s' "$HEAD" | grep -Fq 'skills add broomva/bstack` is unsupported for workspace setup'; then
+  ok "banner draws the workspace setup boundary even when supporting files are present"
 else
-  fail "banner does not warn about a broken/partial install"
+  fail "banner must explain that installing the repository as a skill leaves workspace setup incomplete"
 fi
 
-# The fix command must be present (clone + bootstrap — the only working install).
-if printf '%s' "$HEAD" | grep -qE 'git clone https://github.com/broomva/bstack'; then
+if printf '%s' "$HEAD" | grep -q 'Skills 1.5.18'; then
+  ok "banner acknowledges the upstream copy fix"
+else
+  fail "banner should identify the upstream copy fix"
+fi
+
+# The supported bootstrap command must be present.
+if printf '%s' "$HEAD" | grep -qE 'git clone https://github.com/broomva/bstack.*\./bin/bstack bootstrap'; then
   ok "banner gives the clone-install fix command"
 else
   fail "banner missing the 'git clone …/bstack' fix command"

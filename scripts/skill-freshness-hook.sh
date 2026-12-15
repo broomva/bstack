@@ -30,6 +30,6 @@ if [ "$stale" = "1" ]; then
   age="never"
   if [ -f "$MARKER" ]; then age="$(( (now - last) / 86400 ))d ago"; fi
   echo "[bstack P7] Skill freshness check overdue (last: $age)."
-  echo "[bstack P7]   Refresh: npx skills update -g   then:  mkdir -p \"$P7_HOME\" && touch \"$MARKER\""
+  echo "[bstack P7]   Refresh: npx skills@latest update -g   then:  mkdir -p \"$P7_HOME\" && touch \"$MARKER\""
 fi
 exit 0

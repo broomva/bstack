@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tests/autoupdate-vendored-guidance.test.sh — upgrade guidance for a vendored
-# install must never recommend `npx skills add`, which can leave an install
-# holding only SKILL.md (no bin/, scripts/ or hooks). BRO-2536.
+# install recommends a verified release tarball or a clone. A skills CLI
+# copy leaves workspace bootstrap to the operator. BRO-2536.
 #
 # Covers the SessionStart nudge (scripts/bstack-autoupdate-hook.sh) and the
 # fallbacks `bstack upgrade` prints (bin/bstack). Run from the repo root:
