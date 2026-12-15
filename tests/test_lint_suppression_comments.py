@@ -136,6 +136,8 @@ class SuppressionLintTests(unittest.TestCase):
 
     def test_nested_shell_expansions_restore_outer_quotes(self):
         for expression in (
+            """echo "${x:-don't}" """,
+            """s="${s//'/}" """,
             """x="$(grep "foo's" file)" """,
             """x="${var:-"a'b"}" """,
             """x="$(echo "${var:-"a'b"}")" """,
@@ -145,6 +147,39 @@ class SuppressionLintTests(unittest.TestCase):
                 lines = ["+" + line for line in expression.splitlines()]
                 diff = _make_diff("run.sh", lines + ["+# shellcheck disable=SC2086", "+echo $x"])
                 self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["shellcheck-disable"])
+
+    def test_git_encoding_and_paths_follow_ownership_from_subdirectory(self):
+        with tempfile.TemporaryDirectory() as td:
+            _init_git_repo(td)
+            root = pathlib.Path(td)
+            def git(*args):
+                subprocess.run(["git", *args], cwd=td, check=True, capture_output=True)
+            git("config", "diff.relative", "true")
+            legacy = root / "legacy.py"
+            legacy.write_bytes(b"# coding: latin-1\ns = 'caf\xe9'\n")
+            git("add", ".")
+            git("commit", "-qm", "seed")
+            sub = root / "sub"
+            sub.mkdir()
+            legacy.rename(sub / "test_latin1.py")
+            (sub / "app.py").write_text("x = 1\n")
+            (root / "outside.py").write_text("x = 1  # noqa\n")
+            git("add", "-A")
+            git("commit", "-qm", "move")
+            self.assertEqual(lint.main(["--base", "HEAD^", "--repo", td]), 1)
+            self.assertEqual(lint.main(["--base", "HEAD^", "--repo", str(sub)]), 1)
+            (sub / "test_latin1.py").rename(sub / "production.py")
+            git("add", "-A")
+            self.assertEqual(lint.main(["--worktree", "--repo", td]), 2)
+            git("commit", "-qm", "promote")
+            self.assertEqual(lint.main(["--base", "HEAD^", "--repo", td]), 2)
+
+    def test_parenthesized_jsx_children_remain_literal(self):
+        diff = _make_diff("app.tsx", [
+            "+const el = <div>", "+  <p>", "+    (Note) // @ts-ignore",
+            "+  </p>", "+  Matches paths under src/*.", "+</div>;", "+// @ts-ignore",
+        ])
+        self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [16])
 
     def test_worktree_skips_binary_assets_and_preserves_context(self):
         with tempfile.TemporaryDirectory() as td:
@@ -248,7 +283,8 @@ class SuppressionLintTests(unittest.TestCase):
             self.assertEqual(ltw.main(args), 2)
 
     def test_jsx_closing_tags_preserve_following_directives(self):
-        for markup in ("<p>Hello</p>", "<><Widget /></>", "<UI.Text>x</UI.Text>"):
+        for markup in ("<p>Hello</p>", "<><Widget /></>", "<UI.Text>x</UI.Text>",
+                       "<span>(Don't forget)</span>", "<div>(`)</div>"):
             diff = _make_diff("view.tsx", [f"+const x = {markup}; // eslint-disable-line no-unused-vars"])
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
 

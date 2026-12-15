@@ -45,6 +45,11 @@ class FeatureMapTests(unittest.TestCase):
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
                         *args], cwd=self.root, env=self.env, capture_output=True, check=True)
 
+    def test_unsupported_block_scalar_commands(self):
+        for marker in ("|-", ">+", "|2-", ">-2", "|+ # blank"):
+            self.config.write_text(MAP.replace("make test", marker))
+            self.check(code=1)
+
     def test_block_fields_require_space_before_value(self):
         for field in ("verify_cmd", "surface", "evidence_kind"):
             self.config.write_text(MAP.replace(field + ": ", field + ":"))

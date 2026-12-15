@@ -498,9 +498,12 @@ def _split_c_like_line(
             if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars), state.regex_allowed)):
                 # TSX disambiguates type parameters with a constraint,
                 # default or comma. The argument list can be on a later line.
-                generic = re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
-                if (not generic and re.match(r"<(?:>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
-                        and not re.match(r"<[^<>]*>\s*\(", line[i:] + "\n" + next_line)):
+                tag = re.match(r"<(?:>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
+                generic = mode != "text" and (
+                    re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
+                    or re.match(r"<[\w$]+>\s*\([^<>]*?\)\s*=>", line[i:] + "\n" + next_line)
+                )
+                if tag and not generic:
                     modes.append("tag")
                     has_any_code = True
                     i += 1
@@ -694,6 +697,11 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
                 continue
             if ch == in_str[-1]:
                 in_str = None
+            i += 1
+            continue
+        # Apostrophes in double-quoted parameter defaults are literal.
+        if expansions and expansions[-1] == ("}", '"') and ch == "'":
+            has_any_code = True
             i += 1
             continue
         if line.startswith("$'", i):
@@ -1159,6 +1167,9 @@ def lint_diff(
             )
         if not fdiff.hunks:
             continue
+        if any(re.search(r"[\udc80-\udcff]", line.text)
+               for hunk in fdiff.hunks for line in hunk.lines if line.kind != "-"):
+            raise PatchParseError(f"non-UTF-8 source in {path!r}")
 
         added_lines = {
             dl.new_lineno
@@ -1298,6 +1309,7 @@ def _git_diff(base: str | None, repo: str | None) -> str:
         [
             "-c",
             "diff.external=",
+            "-c", "diff.relative=false",
             "-c",
             f"core.attributesFile={devnull}",
             "diff",
@@ -1318,14 +1330,15 @@ def _git_diff(base: str | None, repo: str | None) -> str:
             *revisions,
             "--",
             # Forced text must not try to decode unrelated binary assets as UTF-8.
-            *(f":(icase)*{ext}" for ext in CODE_EXTENSIONS),
+            *(f":(top,icase)*{ext}" for ext in CODE_EXTENSIONS),
         ]
     )
     proc = subprocess.run(cmd, capture_output=True, check=False)
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"git diff failed ({proc.returncode}): {err}")
-    return proc.stdout.decode("utf-8")
+    # Preserve undecodable bytes until we know which checker owns the file.
+    return proc.stdout.decode("utf-8", errors="surrogateescape")
 
 
 def main(argv: Iterable[str] | None = None) -> int:
