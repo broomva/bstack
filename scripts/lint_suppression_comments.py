@@ -334,6 +334,11 @@ def _js_can_start_regex(code_so_far: str, previous: bool = True) -> bool:
     s = code_so_far.rstrip()
     if not s:
         return previous
+    # Prefix negation and postfix TS non-null assertions both preserve
+    # whether the preceding token expects an operand.
+    s = s.rstrip("!").rstrip()
+    if not s:
+        return True
     if s.endswith(("++", "--")):
         return False
     last = s[-1]
@@ -643,20 +648,20 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
 
     while i < n:
         ch = line[i]
-        if in_str == "'":
+        if in_str is not None:
             has_any_code = True
-            if ch == "'":
+            # Backslashes are literal only inside ordinary single quotes.
+            if in_str != "'" and ch == "\\" and i + 1 < n:
+                i += 2
+                continue
+            if ch == in_str[-1]:
                 in_str = None
             i += 1
             continue
-        if in_str == '"':
+        if line.startswith("$'", i):
             has_any_code = True
-            if ch == "\\" and i + 1 < n:
-                i += 2
-                continue
-            if ch == '"':
-                in_str = None
-            i += 1
+            in_str = "$'"
+            i += 2
             continue
         if ch == "\\" and i + 1 < n:
             has_any_code = True

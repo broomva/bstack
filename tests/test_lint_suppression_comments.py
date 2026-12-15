@@ -90,6 +90,26 @@ class SuppressionLintTests(unittest.TestCase):
                                               "+// @ts-ignore", "+const z = f(42);"])
                 self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
 
+    def test_ts_non_null_division_and_prefix_negation(self):
+        for expression in ("total!", "values[0]!", "getTotal()!", "total!!"):
+            with self.subTest(expression=expression):
+                diff = _make_diff("app.ts", [
+                    f"+const average = {expression} / count; // eslint-disable-line no-unused-vars",
+                    f"+const next = {expression}", "+  / count; /* eslint-disable-line no-unused-vars */",
+                ])
+                self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [10, 12])
+        control = _make_diff("app.ts", ["+const valid = !/['\"]/.test(x); // eslint-disable-line"])
+        self.assertEqual([hit.category for hit in lint.lint_diff(control)], ["eslint-disable"])
+
+    def test_ansi_c_shell_strings_escape_apostrophes(self):
+        for path in ("run.sh", "run.bash", "run.zsh"):
+            diff = _make_diff(path, [
+                r"+echo $'don\'t'", "+# shellcheck disable=SC2086", "+echo $x",
+                r"+echo $'don\'t", "+# shellcheck disable=SC1000", "+panic'",
+                "+# shellcheck disable=SC2034", "+unused=1",
+            ])
+            self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [11, 16])
+
     def test_postfix_division_preserves_comment(self):
         for op in ("++", "--"):
             diff = _make_diff("app.js", [f"+let x = i{op} / 2; // eslint-disable-line no-plusplus"])
