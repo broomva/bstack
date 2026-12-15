@@ -1,0 +1,23 @@
+name: SDLC hygiene
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  hygiene:
+    if: github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != ''
+    runs-on: ${{ vars.PROJECT_CHECK_RUNNER || 'ubuntu-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check feature coverage and production suppressions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          python3 -I scripts/feature_map_check.py --base "${BASE_SHA:?}"
+          python3 -I scripts/lint_suppression_comments.py --base "$BASE_SHA"

@@ -167,6 +167,21 @@ section() {
     [ "$QUIET" = "0" ] && echo "" && echo "$1"
 }
 
+# Advisory only. Use bstack's own tools, never execute a workspace verify_cmd.
+if [ "$QUIET" = 0 ] && command -v python3 >/dev/null 2>&1; then
+    if [ -f "$WORKSPACE/.control/feature-map.yaml" ]; then
+        python3 -I "$BSTACK_REPO/scripts/feature_map_check.py" --root "$WORKSPACE" >/dev/null ||
+            echo "  [info] feature map needs attention"
+    else
+        echo "  [info] run bstack bootstrap to scaffold .control/feature-map.yaml"
+    fi
+    if git -C "$WORKSPACE" rev-parse --verify HEAD >/dev/null 2>&1; then
+        git -C "$WORKSPACE" diff --text --no-ext-diff --no-textconv --no-color HEAD -- |
+            python3 -I -B "$BSTACK_REPO/scripts/lint_suppression_comments.py" --diff-file - ||
+            echo "  [info] suppression-comment lint needs attention"
+    fi
+fi
+
 # ── 1. Governance files exist ───────────────────────────────────────────────
 section "1. Governance files"
 # A governance file that exists but cannot be read gets one gap here, by name.

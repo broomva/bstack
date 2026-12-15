@@ -1,0 +1,17 @@
+# Map source paths to the feature and verification command that owns them.
+# Use two-space indentation and block lists. Roots are literal directories.
+# * matches within one segment, ** spans zero or more directories.
+# Add product features before changing src, app or lib. Commands are metadata.
+# Run python3 -I scripts/feature_map_check.py --base origin/main to check a branch.
+source_roots:
+  - src
+  - app
+  - lib
+  - scripts
+features:
+  project-scaffold:
+    paths:
+      - scripts/**
+    verify_cmd: python3 -I scripts/feature_map_check.py
+    surface: project tooling and bootstrap
+    evidence_kind: tests

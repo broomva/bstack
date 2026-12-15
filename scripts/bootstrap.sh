@@ -77,7 +77,7 @@ preserved=0
 scaffold_governance_file() {
     local target="$1"
     local template="$2"
-    if [ -f "$WORKSPACE_DIR/$target" ]; then
+    if [ -e "$WORKSPACE_DIR/$target" ] || [ -L "$WORKSPACE_DIR/$target" ]; then
         echo "  [keep] $target (existing — preserved)"
         preserved=$((preserved + 1))
         return
@@ -100,6 +100,14 @@ if [ ! -e "$WORKSPACE_DIR/scripts/setup-project.sh" ] && [ ! -L "$WORKSPACE_DIR/
     install -m 755 "$TEMPLATES_DIR/setup-project.sh.template" "$WORKSPACE_DIR/scripts/setup-project.sh"
 fi
 scaffold_governance_file ".control/policy.yaml" "policy.yaml.template"
+for checker in feature_map_check.py lint_suppression_comments.py lint_test_weakening.py; do
+    dst="$WORKSPACE_DIR/scripts/$checker"
+    if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+        install -m 755 "$SELF_DIR/$checker" "$dst"
+    fi
+done
+scaffold_governance_file ".control/feature-map.yaml" "feature-map.yaml"
+scaffold_governance_file ".github/workflows/sdlc-hygiene.yml" "gh-workflow-sdlc-hygiene.yml.template"
 scaffold_governance_file ".github/workflows/project-check.yml" "gh-workflow-project-check.yml.template"
 # Closure-contract arcs (the loop DEFINITIONS — the workspace's own editable
 # copy; compute-arc-status.sh otherwise falls back to the bundled template).
@@ -141,7 +149,7 @@ GITIGNORE="$WORKSPACE_DIR/.gitignore"
 # Machine-local globs that should always be ignored (absolute paths / runtime telemetry).
 LOCAL_GLOBS=(".control/audit/*.jsonl" "scripts/__pycache__/")
 # Committable substrate the loop needs — warn if a repo ignores these.
-COMMITTABLE_FILES=(".control/arcs.yaml" ".control/rcs-parameters.toml" ".control/policy.yaml")
+COMMITTABLE_FILES=(".control/feature-map.yaml" ".control/arcs.yaml" ".control/rcs-parameters.toml" ".control/policy.yaml")
 
 if command -v git >/dev/null 2>&1 && git -C "$WORKSPACE_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # Ensure machine-local globs are ignored (append the missing ones).

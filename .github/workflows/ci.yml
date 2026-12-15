@@ -60,6 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Run doctor against templates
         run: |
@@ -68,7 +71,21 @@ jobs:
           cp assets/templates/CLAUDE.md.template ./CLAUDE.md 2>/dev/null || true
           cp assets/templates/AGENTS.md.template ./AGENTS.md 2>/dev/null || true
           cp assets/templates/policy.yaml.template .control/policy.yaml 2>/dev/null || true
+          cp assets/templates/feature-map.yaml .control/feature-map.yaml
           bash scripts/doctor.sh --quiet
+
+      - name: Check feature coverage and production suppressions
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -eu
+          python3 -I scripts/feature_map_check.py --base "${BASE_SHA:?}"
+          python3 -I scripts/lint_suppression_comments.py --base "$BASE_SHA"
+
+      - name: Run isolated hygiene regressions
+        run: |
+          python3 -I tests/test_feature_map_check.py
+          python3 -I tests/test_lint_suppression_comments.py
 
   control-readers:
     name: control reader ratchet

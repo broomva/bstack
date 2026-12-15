@@ -21,7 +21,7 @@ set -uo pipefail
 unset CDPATH   # with it set, `cd` prints the directory it chose
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EXPECTED_ASSERTIONS=176
+EXPECTED_ASSERTIONS=178
 PASS=0; FAIL=0; FAILED=()
 pass() { echo "  [ok] $1"; PASS=$((PASS + 1)); }
 fail() { echo "  [FAIL] $1"; FAIL=$((FAIL + 1)); FAILED+=("$1"); }
@@ -251,6 +251,8 @@ is "without the plugin, bootstrap adds no note about hooks the replay could not 
 is "the registry was written beside the policy" test -f "$(registry_of "$WS")"
 replay "$WS"
 is "the skill's own check of that workspace exits 0" test "$RC" -eq 0
+is "feature map proof and control replay" row "$OUT" PASS feature-map-coverage
+is "suppression proof and control replay" row "$OUT" PASS no-unbounded-suppressions
 is "five hook rows and two gap rows come from the pack" test "$(echo "$HOOK_ROWS" | wc -l | tr -d ' ')/$(echo "$GAP_ROWS" | wc -l | tr -d ' ')" = "5/2"
 missing=""
 for id in $HOOK_ROWS; do row "$OUT" PASS "$id" || missing="$missing $id"; done
@@ -354,7 +356,7 @@ chmod 700 "$TMP/locked-tree/locked"
 is "the manifest stops on a folder it cannot list" test "$locked_rc" -ne 0
 is "it says the registry is kept" has "$WS.log" "already has a registry"
 is "and still replays it" has "$WS.log" "rule registry: replayed, and no row failed."
-is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 7 row(s) are in this registry"
+is "the registry holds the whole pack, and bootstrap shows the skill saying so" has "$WS.log" "pack   bstack: all 9 row(s) are in this registry"
 
 # ── 3. Each row fails when its hook stops refusing ───────────────────────────
 echo "3. a row fails when its hook stops refusing"
