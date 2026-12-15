@@ -37,7 +37,10 @@ jobs:
         run: |
           set -eu
           git init -qb initial
+          git -c user.name=bootstrap -c user.email=bootstrap@example.invalid commit --allow-empty -qm empty
           git add -A
+          python3 -I scripts/lint_suppression_comments.py --worktree
+          git diff --cached --text --no-ext-diff --no-textconv | python3 -I scripts/lint_suppression_comments.py --diff-file -
           git -c user.name=bootstrap -c user.email=bootstrap@example.invalid commit -qm seed
           base=0000000000000000000000000000000000000000
           python3 -I scripts/feature_map_check.py --base "$base"

@@ -45,6 +45,11 @@ class FeatureMapTests(unittest.TestCase):
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
                         *args], cwd=self.root, env=self.env, capture_output=True, check=True)
 
+    def test_block_fields_require_space_before_value(self):
+        for field in ("verify_cmd", "surface", "evidence_kind"):
+            self.config.write_text(MAP.replace(field + ": ", field + ":"))
+            self.check(code=1)
+
     def test_required_fields_and_each_glob(self):
         for field, value in (("verify_cmd", "make test"), ("surface", "API"), ("evidence_kind", "tests")):
             for replacement in ("", f"    {field}: '  '", f"    {field}: # missing"):

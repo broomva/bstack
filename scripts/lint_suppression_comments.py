@@ -342,11 +342,20 @@ def _js_can_start_regex(code_so_far: str, previous: bool = True) -> bool:
     if s.endswith(("++", "--")):
         return False
     last = s[-1]
+    if last == ")":
+        # A control statement can have an unbraced regex expression as its body.
+        depth = 0
+        for pos in range(len(s) - 1, -1, -1):
+            depth += (s[pos] == ")") - (s[pos] == "(")
+            if depth == 0:
+                control = re.search(r"\b(?:if|while|for|with)\s*$", s[:pos])
+                return bool(control and not s[:control.start()].rstrip().endswith("."))
     if last in "([{:;,=!?&|+-*%^~<>}":
         return True
     m = re.search(r"([A-Za-z_$][\w$]*)$", s)
     if m and m.group(1) in JS_REGEX_PREFIX_KW:
-        return True
+        # Member names such as data.return are operands, even when reserved.
+        return not s[:m.start()].rstrip().endswith(".")
     return False
 
 
@@ -370,7 +379,7 @@ def _split_c_like_line(
     line: str,
     lang: str,
     state: _CLikeState,
-    *, jsx: bool = False,
+    *, jsx: bool = False, next_line: str = "",
 ) -> tuple[str, list[str], bool, _CLikeState]:
     """Split JS/TS/Rust/Go line into (code_no_str, comment_tokens, has_any_code_token, next_state)."""
     i = 0
@@ -477,18 +486,27 @@ def _split_c_like_line(
                 modes[-1] = "close"
                 i += 2
                 continue
+            # JSX component type arguments may themselves contain generic types.
+            if mode in ("tag", "type") and ch == "<":
+                modes.append("type")
+                i += 1
+                continue
+            if mode == "type" and ch == ">" and not line[:i].endswith("="):
+                modes.pop()
+                i += 1
+                continue
             if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars), state.regex_allowed)):
                 # TSX disambiguates type parameters with a constraint,
                 # default or comma. The argument list can be on a later line.
                 generic = re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
-                if (not generic and re.match(r"<(?:>|[\w$.:\-]+(?=[\s/>]|$))", line[i:])
-                        and not re.match(r"<[^<>]*>\s*\(", line[i:])):
+                if (not generic and re.match(r"<(?:>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
+                        and not re.match(r"<[^<>]*>\s*\(", line[i:] + "\n" + next_line)):
                     modes.append("tag")
                     has_any_code = True
                     i += 1
                     continue
             if mode in ("tag", "close") and ch == ">":
-                if mode == "close" or (i and line[i - 1] == "/"):
+                if mode == "close" or line[:i].rstrip().endswith("/"):
                     modes.pop()
                 else:
                     modes[-1] = "text"
@@ -691,6 +709,12 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         if ch in ("'", '"'):
             has_any_code = True
             in_str = ch
+            i += 1
+            continue
+        # Parameter defaults contain literal text. Nested command substitutions
+        # push their own closing parenthesis and still recognize shell syntax.
+        if expansions and expansions[-1][0] == "}":
+            has_any_code = True
             i += 1
             continue
         if line.startswith(("$((", "(("), i):
@@ -1067,14 +1091,17 @@ def _scan_comment_lang_lines(
     sh_state = _ShState()
     prev_exempt = False
 
-    for lineno, text, is_added in entries:
+    for index, (lineno, text, is_added) in enumerate(entries):
         if lang == "python":
             code, comments, has_any_code, py_state = _split_py_line(text, py_state)
             cats: list[str] = []
             for c in comments:
                 cats.extend(_check_python_comment(c, code))
         elif lang == "js":
-            code, comments, has_any_code, c_state = _split_c_like_line(text, "js", c_state, jsx=jsx)
+            next_line = entries[index + 1][1] if jsx and index + 1 < len(entries) else ""
+            code, comments, has_any_code, c_state = _split_c_like_line(
+                text, "js", c_state, jsx=jsx, next_line=next_line
+            )
             cats = _check_js_comments(comments) if comments else []
         elif lang == "go":
             code, comments, has_any_code, c_state = _split_c_like_line(text, "go", c_state)
@@ -1146,14 +1173,18 @@ def lint_diff(
         full_src = blob_reader.read_new_file(path) if blob_reader is not None else None
         if blob_reader is not None and (full_src is None or "\x00" in full_src):
             raise PatchParseError(f"cannot inspect full source blob: {path!r}")
-        if full_src is not None:
-            # correct init requires a byte-identical copy of its fixture helper.
-            # Both CI pins ship two local-import directives in that vendor blob.
-            # Only its initial installation is exempt. Any edit is scanned.
-            if (fdiff.is_new and path == "scripts/rules_fixtures.py"
-                    and hashlib.sha256(full_src.encode()).hexdigest()
+        # correct init installs a pinned fixture helper with two local-import
+        # directives. In patch mode only a complete new file can match the pin.
+        if fdiff.is_new and path == "scripts/rules_fixtures.py":
+            fixture = full_src
+            hunk = fdiff.hunks[0]
+            if (fixture is None and len(fdiff.hunks) == 1 and not fdiff.missing_newline
+                    and hunk.new_start == 1 and all(dl.kind == "+" for dl in hunk.lines)):
+                fixture = "".join(dl.text + "\n" for dl in hunk.lines)
+            if (fixture and hashlib.sha256(fixture.encode()).hexdigest()
                     == "4bb7173c4ba9ba83b831d398d7f0b0bf4e0ad28a02a84637be6d19aa8a512e2f"):
                 continue
+        if full_src is not None:
             if lang == "python":
                 tok_map = _tokenize_python_blob(full_src)
                 if tok_map is not None:

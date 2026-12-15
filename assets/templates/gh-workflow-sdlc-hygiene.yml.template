@@ -1,10 +1,17 @@
 name: SDLC hygiene
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ['**']
 permissions:
   contents: read
 jobs:
   hygiene:
-    if: github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != ''
+    # New topic branches have an all-zero before SHA. Check them on PRs.
+    if: >-
+      (github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != '') &&
+      (github.event_name == 'pull_request' ||
+       (!github.event.deleted && github.ref_name == github.event.repository.default_branch))
     runs-on: ${{ vars.PROJECT_CHECK_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4

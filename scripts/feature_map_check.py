@@ -106,7 +106,7 @@ def parse_feature_map(text: str) -> tuple[list[str], dict[str, dict[str, object]
         elif indent == 4:
             if not feature:
                 raise FeatureMapError(f"line {line_no}: feature field without a feature")
-            match = re.fullmatch(r"(paths|verify_cmd|surface|evidence_kind):(?:\s*(.*))?", line)
+            match = re.fullmatch(r"(paths|verify_cmd|surface|evidence_kind):(?:\s+(.*))?", line)
             if not match:
                 raise FeatureMapError(f"line {line_no}: unknown field or indentation")
             field, raw_value = match.group(1), match.group(2) or ""

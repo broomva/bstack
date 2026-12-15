@@ -277,6 +277,7 @@ class FileDiff:
     is_deleted: bool = False
     is_binary: bool = False
     hunks: list[Hunk] = dataclasses.field(default_factory=list)
+    missing_newline: bool = False
 
     @property
     def display_path(self) -> str:
@@ -540,6 +541,7 @@ def _validate_diff_structure(diff_text: str) -> None:
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
 
+    null_old = null_new = False
     git_header_only = False
     saw_any_header = False
     in_file = False
@@ -601,6 +603,7 @@ def _validate_diff_structure(diff_text: str) -> None:
             saw_any_header = True
             in_file = True
             git_header_only = False
+            null_old = normalize_diff_path(line[4:].split(_TAB, 1)[0]) is None
             pending_old_hdr = True
             have_file_pair = False
             continue
@@ -609,6 +612,7 @@ def _validate_diff_structure(diff_text: str) -> None:
             if not pending_old_hdr:
                 raise PatchParseError(f"'+++ ' header without preceding '--- ' at line {idx}")
             pending_old_hdr = False
+            null_new = normalize_diff_path(line[4:].split(_TAB, 1)[0]) is None
             have_file_pair = need_hunk = True
             continue
 
@@ -621,6 +625,8 @@ def _validate_diff_structure(diff_text: str) -> None:
                 raise PatchParseError(f"malformed hunk header at line {idx}: {line!r}")
             old_rem = int(m.group(2)) if m.group(2) is not None else 1
             new_rem = int(m.group(4)) if m.group(4) is not None else 1
+            if (null_old and old_rem) or (null_new and new_rem):
+                raise PatchParseError(f"hunk contains lines for /dev/null at line {idx}")
             in_hunk = old_rem > 0 or new_rem > 0
             continue
 
@@ -671,12 +677,18 @@ def parse_unified_diff(diff_text: str) -> list[FileDiff]:
     new_rem = 0
     old_lineno = 0
     new_lineno = 0
+    in_binary_patch = False
 
     raw_lines = re.split(r"\r?\n", diff_text)
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
 
     for raw_line in raw_lines:
+        # Match the validator. Opaque payload cannot supply file headers.
+        if in_binary_patch:
+            if not raw_line.startswith("diff --git "):
+                continue
+            in_binary_patch = False
         in_hunk = current_hunk is not None and (old_rem > 0 or new_rem > 0)
         if in_hunk:
             if raw_line.startswith(_BS):
@@ -718,6 +730,8 @@ def parse_unified_diff(diff_text: str) -> list[FileDiff]:
             saw_old_hdr = False
             continue
 
+        if current_file is not None and raw_line.startswith(_BS):
+            current_file.missing_newline = True
         if raw_line.startswith("--- "):
             old_p = normalize_diff_path(raw_line[4:].split(_TAB, 1)[0], strip_prefix="a/")
             if current_file is None or current_file.hunks or saw_old_hdr:
@@ -764,6 +778,7 @@ def parse_unified_diff(diff_text: str) -> list[FileDiff]:
                 continue
             if raw_line.startswith("Binary files ") or raw_line == "GIT binary patch":
                 current_file.is_binary = True
+                in_binary_patch = raw_line == "GIT binary patch"
                 continue
             m_hunk = HUNK_HEADER_RE.match(raw_line)
             if m_hunk:

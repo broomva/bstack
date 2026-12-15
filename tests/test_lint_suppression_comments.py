@@ -75,6 +75,30 @@ class SuppressionLintTests(unittest.TestCase):
                     with patch.object(ltw.subprocess, "run", side_effect=replies):
                         self.assertEqual(ltw.main(["--base", "main"]), 2)
 
+    def test_regex_as_unbraced_control_body(self):
+        for prefix in ("if (ok())", "while (cond)", "for (;;)"):
+            diff = _make_diff("app.ts", [f"+{prefix} /`/.test(s);", "+// @ts-ignore"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
+
+    def test_tsx_tag_and_type_boundaries(self):
+        for lines in (
+            ["+const el = <Table<Row>>Don't forget</Table>;"],
+            ["+const el = <Table<List<Row>>>Press `</Table>;"],
+            ["+const el = <div a={1} / >;"],
+            ["+type F = <T>", "+  (x: T) => T;"],
+        ):
+            with self.subTest(lines=lines):
+                diff = _make_diff("app.tsx", lines + ["+// @ts-ignore"])
+                self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
+
+    def test_shell_parameter_defaults_are_literal(self):
+        for default in ("<<EOF", " # bar", " # shellcheck disable=SC2034"):
+            diff = _make_diff("run.sh", [
+                '+x="${foo:-' + default + '}"', "+f() { echo ok; }",
+                "+# shellcheck disable=SC2034", "+y=1",
+            ])
+            self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [12])
+
     def test_js_division_and_regex_across_lines(self):
         for operand in ("total", "values[0]", "getTotal()", "'42'", "`42`", "100"):
             diff = _make_diff("app.js", [f"+const average = {operand}", "+  /* units */",
@@ -138,6 +162,18 @@ class SuppressionLintTests(unittest.TestCase):
                 file.write("x = 1  # noqa\n")
             self.assertEqual(lint.main(args), 1)
 
+    def test_division_after_keyword_property(self):
+        for member in ("data.return", "data?.return", "stats. delete"):
+            diff = _make_diff("app.js", [f"+const growth = {member} / 100; // eslint-disable-line"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
+    def test_dev_null_header_cannot_contribute_lines(self):
+        for diff in ("--- a/app.py\n+++ /dev/null\n@@ -0,0 +1 @@\n+x = 1 # noqa\n",
+                     "--- /dev/null\n+++ b/app.py\n@@ -1 +0,0 @@\n-x = 1\n"):
+            with self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(diff)
+        self.assertEqual(lint.lint_diff("--- a/app.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x = 1\n"), [])
+
     def test_postfix_division_preserves_comment(self):
         for op in ("++", "--"):
             diff = _make_diff("app.js", [f"+let x = i{op} / 2; // eslint-disable-line no-plusplus"])
@@ -180,7 +216,7 @@ class SuppressionLintTests(unittest.TestCase):
 
     def test_test_checker_rejects_opaque_patches(self):
         for marker in ("Binary files a/test_app.py and b/test_app.py differ",
-                       "GIT binary patch\nliteral 3\nabc"):
+                       "GIT binary patch\nliteral 3\nabc", "GIT binary patch\nliteral 4\n+++ /dev/null"):
             patch_text = "diff --git a/test_app.py b/test_app.py\n" + marker + "\n"
             self.assertEqual(lint.lint_diff(patch_text), [])
             result = subprocess.run([sys.executable, "-I", str(_HERE / "lint_test_weakening.py"),
@@ -243,6 +279,8 @@ class SuppressionLintTests(unittest.TestCase):
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["shellcheck-disable"])
 
     def test_binary_patch_and_final_newline_marker(self):
+        with self.assertRaises(lint.PatchParseError):
+            lint.lint_diff("diff --git a/app.py b/app.py\nGIT binary patch\nliteral 4\n+++ /dev/null\n")
         with self.assertRaises(lint.PatchParseError):
             lint.lint_diff("diff --git a/app.py b/app.py\nGIT binary patch\nliteral 3\nabc\n")
         patch_text = _make_diff("app.py", ["+x = 1"]) + "\\ No newline at end of file\n"
