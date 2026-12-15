@@ -544,6 +544,7 @@ def _validate_diff_structure(diff_text: str) -> None:
         raw_lines.pop()
 
     null_old = null_new = False
+    marked_deleted = marked_new = False
     git_header_only = False
     saw_any_header = False
     in_file = False
@@ -591,6 +592,7 @@ def _validate_diff_structure(diff_text: str) -> None:
             if git_header_only:
                 raise PatchParseError(f"missing patch after git header before line {idx}")
             git_header_only = True
+            marked_deleted = marked_new = False
             if pending_old_hdr:
                 raise PatchParseError(f"incomplete file header pair before line {idx}")
             saw_any_header = True
@@ -615,6 +617,9 @@ def _validate_diff_structure(diff_text: str) -> None:
                 raise PatchParseError(f"'+++ ' header without preceding '--- ' at line {idx}")
             pending_old_hdr = False
             null_new = normalize_diff_path(line[4:].split(_TAB, 1)[0]) is None
+            if (marked_deleted and not null_new) or (marked_new and not null_old) or (null_new and null_old):
+                raise PatchParseError(f"conflicting file status at line {idx}")
+            marked_deleted = marked_new = False
             have_file_pair = need_hunk = True
             continue
 
@@ -632,6 +637,9 @@ def _validate_diff_structure(diff_text: str) -> None:
             in_hunk = old_rem > 0 or new_rem > 0
             continue
 
+        if (pending_old_hdr or have_file_pair) and line.startswith(ALLOWED_METADATA_PREFIXES):
+            raise PatchParseError(f"metadata after text headers at line {idx}")
+
         if line == "GIT binary patch":
             if not in_file:
                 raise PatchParseError(f"binary patch without preceding file header at line {idx}")
@@ -640,6 +648,10 @@ def _validate_diff_structure(diff_text: str) -> None:
             continue
 
         if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
+            marked_deleted |= line.startswith("deleted file mode ")
+            marked_new |= line.startswith("new file mode ")
+            if marked_deleted and marked_new:
+                raise PatchParseError(f"conflicting file modes at line {idx}")
             # A later index can still announce a content change after
             # a chmod, rename or copy. Require the body in that case.
             if line.startswith("index "):

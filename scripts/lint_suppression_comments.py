@@ -357,6 +357,9 @@ def _js_can_start_regex(code_so_far: str, previous: bool = True) -> bool:
         return True
     m = re.search(r"([A-Za-z_$][\w$]*)$", s)
     if m and m.group(1) in JS_REGEX_PREFIX_KW:
+        if m.group(1) == "of":
+            # Contextual keyword only in a for-of loop.
+            return bool(re.search(r"\bfor\s*(?:await\s*)?\([^;)]*\s+of$", s))
         # Member names such as data.return are operands, even when reserved.
         return not s[:m.start()].rstrip().endswith(".")
     return False
@@ -685,6 +688,15 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
             continue
         if in_str is None and expansions and not arith_depth:
             end, outer = expansions[-1]
+            # A case arm ends its pattern with ')' even without an opening
+            # parenthesis. Keep the outer substitution open until esac.
+            if end in (")", "esac") and ch in "ce":
+                prefix = line[:i].rstrip()
+                if not prefix or prefix[-1] in "(;|&)":
+                    if re.match(r"case\s", line[i:]):
+                        expansions.append(("esac", None))
+                    elif end == "esac" and re.match(r"esac(?=[\s;|&)]|$)", line[i:]):
+                        expansions.pop()
             if ch == end:
                 expansions.pop()
                 in_str = outer
@@ -1057,7 +1069,7 @@ def _scan_rust_lines(
                             # e.g. added closing `]` or `#` / `[` for a new attribute.
                             for add_ln, add_txt in attr_added_code:
                                 add_code, _, _, _ = _split_c_like_line(add_txt, "rust", _CLikeState())
-                                if add_code.strip():
+                                if re.search(r"[#\[\]()]|::", add_code):
                                     triggered = (add_ln, add_txt)
                                     break
                         if triggered is not None and not attr_exempt:

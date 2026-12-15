@@ -97,6 +97,13 @@ class SuppressionLintTests(unittest.TestCase):
                 diff = _make_diff("app.tsx", lines + ["+// @ts-ignore"])
                 self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
 
+    def test_case_pattern_does_not_close_command_substitution(self):
+        diff = _make_diff("run.sh", [
+            '+x="$(case "$a" in', '+  foo)', '+    # shellcheck disable=SC2086',
+            """+    echo "don't" ;;""", '+esac)"', '+# shellcheck disable=SC2086', '+echo $x',
+        ])
+        self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [12, 15])
+
     def test_shellcheck_multiple_options(self):
         diff = _make_diff("run.sh", [
             "+# shellcheck shell=bash disable=SC2086",
@@ -220,7 +227,7 @@ class SuppressionLintTests(unittest.TestCase):
             self.assertEqual(lint.main(args), 1)
 
     def test_division_after_keyword_property(self):
-        for member in ("data.return", "data?.return", "stats. delete"):
+        for member in ("of", "data.return", "data?.return", "stats. delete"):
             diff = _make_diff("app.js", [f"+const growth = {member} / 100; // eslint-disable-line"])
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
 
@@ -241,6 +248,17 @@ class SuppressionLintTests(unittest.TestCase):
             diff = _make_diff("app.js", [f"+const x = {quote}one\\", "+// @ts-ignore\\",
                                          f"+two{quote}; // eslint-disable-line"])
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
+    def test_git_metadata_cannot_reclassify_a_text_hunk(self):
+        header = "diff --git a/a.js b/a.js\n"
+        body = "--- a/a.js\n+++ b/a.js\n@@ -0,0 +1 @@\n+// eslint-disable\n"
+        for metadata in ("deleted file mode 100644", "rename to test_a.js", "copy to test_a.js"):
+            with self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(header + body + metadata + "\n")
+        with self.assertRaises(lint.PatchParseError):
+            lint.lint_diff(header + "deleted file mode 100644\n" + body)
+        deletion = "--- a/a.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-// eslint-disable\n"
+        self.assertEqual(lint.lint_diff(header + "deleted file mode 100644\n" + deletion), [])
 
     def test_patch_headers_require_a_filename(self):
         for old, new in (("a/app.py", "b/"), ("a/", "b/app.py"), ("", "b/app.py"),
@@ -561,6 +579,8 @@ class SuppressionLintTests(unittest.TestCase):
             ],
         )
         self.assertEqual(lint.lint_diff(comment_only_in_existing), [])
+        benign = comment_only_in_existing.replace("// more information", "missing_docs,")
+        self.assertEqual(lint.lint_diff(benign), [])
 
         # Adding a risky lint inside an existing multiline `#[allow(...)]` MUST trigger.
         added_into_existing = _make_diff(

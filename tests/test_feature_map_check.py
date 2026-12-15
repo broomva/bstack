@@ -45,8 +45,8 @@ class FeatureMapTests(unittest.TestCase):
         subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
                         *args], cwd=self.root, env=self.env, capture_output=True, check=True)
 
-    def test_unsupported_block_scalar_commands(self):
-        for marker in ("|-", ">+", "|2-", ">-2", "|+ # blank"):
+    def test_unsupported_yaml_commands(self):
+        for marker in ("|-", ">+", "|2-", ">-2", "|+ # blank", "*missing"):
             self.config.write_text(MAP.replace("make test", marker))
             self.check(code=1)
 
@@ -93,6 +93,19 @@ class FeatureMapTests(unittest.TestCase):
             self.assertIn("no feature", self.check("--base", base, code=1))
             self.assertIn("ts-ignore", self.check("--base", base, code=1,
                           script=SCRIPT.with_name("lint_suppression_comments.py")))
+
+    def test_older_reader_resolves_map_independently_of_policy(self):
+        script = self.root / SCRIPT.name
+        script.write_bytes(SCRIPT.read_bytes())
+        paths = SCRIPT.with_name("broomva_paths.py")
+        (self.root / paths.name).write_text(paths.read_text() + "\nREPO.pop('feature_map')\n")
+        reader = runpy.run_path(str(paths))
+        policy = self.root / reader["repo_rels"]("repo.policy")[0]
+        policy.parent.mkdir()
+        policy.touch()
+        self.check(script=script)
+        policy.with_name("feature-map.yaml").write_text("invalid")
+        self.check(script=script, code=1)
 
     def test_target_repository_overrides_hook_environment(self):
         self.git("init", "-b", "main")

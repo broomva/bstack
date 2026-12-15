@@ -117,6 +117,8 @@ def parse_feature_map(text: str) -> tuple[list[str], dict[str, dict[str, object]
             else:
                 if field in features[feature]:
                     raise FeatureMapError(f"line {line_no}: duplicate field {field!r}")
+                if raw_value.startswith("*"):
+                    raise FeatureMapError(f"line {line_no}: YAML aliases are unsupported")
                 features[feature][field] = _scalar(raw_value, line_no)
         elif indent == 6 and field == "paths" and line.startswith("- "):
             pattern = _path(_scalar(line[2:], line_no), line_no)
@@ -242,11 +244,10 @@ def main(argv: list[str] | None = None) -> int:
             map_path = root / args.map
         else:
             reader = runpy.run_path(str(Path(__file__).with_name("broomva_paths.py")))
-            if "feature_map" in reader["REPO"]:
-                map_path = reader["repo_path"]("repo.feature_map", root)
-            else:
-                # Bootstrap preserves older readers. Their policy uses the same roots.
-                map_path = reader["repo_path"]("repo.policy", root).with_name("feature-map.yaml")
+            # Bootstrap preserves existing readers. Supply the missing entry
+            # in memory so older readers still resolve each file independently.
+            reader["REPO"].setdefault("feature_map", ("feature-map.yaml", True, False))
+            map_path = reader["repo_path"]("repo.feature_map", root)
         changed = _changed_from_base(root, args.base) if args.base else args.diff_files
     except (OSError, FeatureMapError) as exc:
         print(f"feature-map: {exc}", file=sys.stderr)
