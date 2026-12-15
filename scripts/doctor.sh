@@ -172,7 +172,9 @@ if [ "$QUIET" = 0 ] && command -v python3 >/dev/null 2>&1; then
     # The validator resolves the canonical and legacy locations itself.
     python3 -I "$BSTACK_REPO/scripts/feature_map_check.py" --root "$WORKSPACE" >/dev/null ||
         echo "  [info] feature map needs attention (bstack bootstrap scaffolds a missing map)"
-    if git -C "$WORKSPACE" rev-parse --verify HEAD >/dev/null 2>&1; then
+    if (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+              GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+        git -C "$WORKSPACE" rev-parse --verify HEAD >/dev/null 2>&1); then
         python3 -I -B "$BSTACK_REPO/scripts/lint_suppression_comments.py" --worktree --repo "$WORKSPACE" ||
             echo "  [info] suppression-comment lint needs attention"
     fi

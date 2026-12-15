@@ -490,7 +490,7 @@ def _split_c_like_line(
                 i += 2
                 continue
             # JSX component type arguments may themselves contain generic types.
-            if mode in ("tag", "type") and ch == "<":
+            if mode in ("tag", "unpaired", "type") and ch == "<":
                 modes.append("type")
                 i += 1
                 continue
@@ -499,23 +499,21 @@ def _split_c_like_line(
                 i += 1
                 continue
             if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars), state.regex_allowed)):
-                # TSX disambiguates type parameters with a constraint,
-                # default or comma. The argument list can be on a later line.
-                tag = re.match(r"<(?:>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
-                # A bare <T> can introduce an arbitrarily complex function
-                # type. An actual JSX element also needs a matching end tag.
-                bare = re.match(r"<([\w$]+)\s*>", line[i:])
-                generic = mode != "text" and (
-                    re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
-                    or (bare and bare.group(1) not in closing_tags)
-                )
-                if tag and not generic:
-                    modes.append("tag")
+                # Only enter literal JSX text if a closing tag exists. Both
+                # type parameters and self-closing tags can span many lines.
+                tag = re.match(r"<(>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
+                if tag:
+                    name = tag.group(1)
+                    constrained = mode != "text" and re.match(
+                        r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:]
+                    )
+                    paired = name == ">" or (name in closing_tags and not constrained)
+                    modes.append("tag" if paired else "unpaired")
                     has_any_code = True
                     i += 1
                     continue
-            if mode in ("tag", "close") and ch == ">":
-                if mode == "close" or line[:i].rstrip().endswith("/"):
+            if mode in ("tag", "unpaired", "close") and ch == ">":
+                if mode != "tag" or line[:i].rstrip().endswith("/"):
                     modes.pop()
                 else:
                     modes[-1] = "text"
@@ -924,7 +922,7 @@ class _GitNewBlobReader:
         if self._repo:
             cmd.extend(["-C", self._repo])
         cmd.extend(["show", f"HEAD:{path}"])
-        proc = subprocess.run(cmd, capture_output=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, check=False, env=_ltw.git_env())
         if proc.returncode != 0:
             self._cache[path] = None
             return None
@@ -1108,7 +1106,7 @@ def _scan_comment_lang_lines(
     prev_exempt = False
 
     closing_tags = frozenset(
-        re.findall(r"</\s*([\w$]+)\s*>", "\n".join(text for _, text, _ in entries))
+        re.findall(r"</\s*([\w$.:\-]+)\s*>", "\n".join(text for _, text, _ in entries))
     ) if jsx else frozenset()
     for lineno, text, is_added in entries:
         if lang == "python":
@@ -1313,7 +1311,7 @@ def _git_diff(base: str | None, repo: str | None) -> str:
     if base is not None and re.fullmatch(r"0{40}|0{64}", base):
         # A first push has no parent. Compare the entire new tree.
         tree = subprocess.run(cmd + ["hash-object", "-t", "tree", "--stdin"],
-                              input=b"", capture_output=True, check=True)
+                              input=b"", capture_output=True, check=True, env=_ltw.git_env())
         revisions = [tree.stdout.decode().strip(), "HEAD"]
     cmd.extend(
         [
@@ -1343,7 +1341,7 @@ def _git_diff(base: str | None, repo: str | None) -> str:
             *(f":(top,icase)*{ext}" for ext in CODE_EXTENSIONS),
         ]
     )
-    proc = subprocess.run(cmd, capture_output=True, check=False)
+    proc = subprocess.run(cmd, capture_output=True, check=False, env=_ltw.git_env())
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"git diff failed ({proc.returncode}): {err}")

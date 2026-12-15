@@ -395,6 +395,8 @@ def normalize_diff_path(raw: str, *, strip_prefix: str | None = None) -> str | N
         path = path[2:]
     while path.startswith("./"):
         path = path[2:]
+    if not path or path.endswith("/") or path.rsplit("/", 1)[-1] in (".", "..") or "\0" in path:
+        raise PatchParseError(f"missing filename in patch path {raw!r}")
     return path
 
 
@@ -3247,9 +3249,7 @@ class _GitBlobReader:
     def __init__(self, repo: Path, merge_base: str) -> None:
         self._repo = repo
         self._merge_base = merge_base
-        self._env = dict(os.environ)
-        self._env["GIT_CONFIG_GLOBAL"] = "/dev/null" if os.name == "posix" else os.devnull
-        self._env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self._env = git_env()
         self._lines_cache: dict[tuple[str, str], list[str]] = {}
         self._lex_cursor: dict[tuple[str, str, str], tuple[int, LexState]] = {}
 
@@ -3829,10 +3829,19 @@ def lint_diff_text(
     return findings, checked
 
 
-def _resolve_merge_base(base_ref: str, repo: Path) -> str:
+def git_env() -> dict[str, str]:
+    """Keep hooks in the caller's repository from redirecting Git reads."""
     env = dict(os.environ)
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null" if os.name == "posix" else os.devnull
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+        env.pop(key, None)
+    env["GIT_CONFIG_GLOBAL"] = os.devnull
     env["GIT_CONFIG_NOSYSTEM"] = "1"
+    return env
+
+
+def _resolve_merge_base(base_ref: str, repo: Path) -> str:
+    env = git_env()
     try:
         proc = subprocess.run(
             ["git", "-C", str(repo), "merge-base", base_ref, "HEAD"],
@@ -3849,9 +3858,7 @@ def _resolve_merge_base(base_ref: str, repo: Path) -> str:
 
 
 def read_git_diff(base_ref: str, repo: Path) -> str:
-    env = dict(os.environ)
-    env["GIT_CONFIG_GLOBAL"] = "/dev/null" if os.name == "posix" else os.devnull
-    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env = git_env()
     try:
         proc = subprocess.run(
             [

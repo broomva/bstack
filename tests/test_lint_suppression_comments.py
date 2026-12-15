@@ -87,6 +87,8 @@ class SuppressionLintTests(unittest.TestCase):
             ["+const el = <div a={1} / >;"],
             ["+export interface Callable {", "+  <T>(x: T): T;", "+}"],
             ["+export type Identity = <T>(", "+  value: T,", "+) => T;"],
+            ["+const f = <T", "+  extends object>(obj: T) => obj;"],
+            ["+const f = <T", "+  extends Array<U>", "+>(obj: T) => obj;"],
             ["+type F = <T>", "+  (x: T) => T;"],
             ["+type First = <T>(values: Array<T>) => T;"],
             ["+type MapFn = <T>(", "+  fn: (item: T) => Array<T>", "+) => T;"],
@@ -239,6 +241,13 @@ class SuppressionLintTests(unittest.TestCase):
             diff = _make_diff("app.js", [f"+const x = {quote}one\\", "+// @ts-ignore\\",
                                          f"+two{quote}; // eslint-disable-line"])
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
+    def test_patch_headers_require_a_filename(self):
+        for old, new in (("a/app.py", "b/"), ("a/", "b/app.py"), ("", "b/app.py"),
+                         ("a/app.py", '"b/"'), ("a/app.py", "b/src/")):
+            diff = f"--- {old}\n+++ {new}\n@@ -0,0 +1,1 @@\n+x = 1  # noqa\n"
+            with self.subTest(old=old, new=new), self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(diff)
 
     def test_shared_parser_rejects_truncated_patch_and_empty_base(self):
         for name in ("lint_suppression_comments.py", "lint_test_weakening.py"):

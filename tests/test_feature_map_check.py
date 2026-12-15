@@ -94,6 +94,25 @@ class FeatureMapTests(unittest.TestCase):
             self.assertIn("ts-ignore", self.check("--base", base, code=1,
                           script=SCRIPT.with_name("lint_suppression_comments.py")))
 
+    def test_target_repository_overrides_hook_environment(self):
+        self.git("init", "-b", "main")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed")
+        self.git("switch", "-c", "change")
+        (self.root / "src/app.ts").write_text("// @ts-ignore\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "change")
+        with tempfile.TemporaryDirectory() as caller:
+            self.git("clone", "-q", "--branch", "main", str(self.root), caller)
+            self.env.update(GIT_DIR=str(Path(caller) / ".git"), GIT_WORK_TREE=caller,
+                            GIT_INDEX_FILE=str(Path(caller) / ".git/index"))
+            target = str(self.root)
+            self.assertIn("no feature", self.check("--root", target, "--base", "main", code=1))
+            lint = SCRIPT.with_name("lint_suppression_comments.py")
+            self.assertIn("ts-ignore", self.check("--repo", target, "--base", "main", script=lint, code=1))
+            (self.root / "src/main.py").write_text("x = 1  # noqa\n")
+            self.assertIn("bare-noqa", self.check("--repo", target, "--worktree", script=lint, code=1))
+
     def test_move_checks_destination_and_allows_retiring_old_glob(self):
         self.git("init", "-b", "main")
         self.git("add", ".")

@@ -209,8 +209,14 @@ def _changed_from_base(root: Path, base: str) -> list[str]:
         # has a live glob, and a move needs coverage at its destination.
         command = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--no-ext-diff",
                    "--no-textconv", "--end-of-options", f"{base}...HEAD", "--"]
+    # Hooks can export repository paths that take precedence over git -C.
+    env = dict(os.environ)
+    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"):
+        env.pop(key, None)
     proc = subprocess.run(
         git + command,
+        env=env,
         capture_output=True,
         check=False,
     )
