@@ -1,6 +1,9 @@
 # Release process
 
-bstack ships as a **CLI + governance substrate** installed via `git clone` + `bstack bootstrap` — it is NOT a skills.sh skill (a repo-root `SKILL.md` beside `bin/` would drop the CLI on `npx skills add`, vercel-labs/skills#1523). Every release must be reachable via the git tag so `bin/bstack-update-check` and downstream tooling can discover it. (The companion primitives *primer* skill is a separate artifact in the broomva/skills monorepo: `npx skills add broomva/skills --skill bstack`.)
+Set up the bstack CLI and workspace governance with `git clone` and
+`bstack bootstrap`. Tag every release so `bin/bstack-update-check` and
+downstream tooling can discover it. The companion primer is available via
+`npx skills@latest add broomva/skills --skill bstack`.
 
 ## Versioning policy (Semantic Versioning)
 

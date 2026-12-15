@@ -49,7 +49,7 @@ NEW=$(echo "$_UPD" | awk '{print $3}')
 # Git installs only — vendored upgrade is destructive without user confirm.
 if [ ! -d "$_BSTACK_ROOT/.git" ]; then
     echo "[bstack] v$NEW available (you're on v$OLD). Vendored install: run \`$_BSTACK_ROOT/bin/bstack upgrade\` (verified release tarball), or follow $_BSTACK_ROOT/bstack-upgrade/SKILL.md (clones main)."
-    echo "         Not \`npx skills add\`: it can leave an install holding only SKILL.md, without bin/, scripts/ or hooks."
+    echo "         Use the verified release tarball or clone for CLI updates. The skills CLI copies skill files and leaves workspace bootstrap to the operator."
     exit 0
 fi
 

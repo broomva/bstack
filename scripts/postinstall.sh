@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # bstack postinstall — wire control harness into the workspace.
 #
-# Run as part of the clone + `bstack bootstrap` flow (bstack is a CLI/substrate, not
-# a skills.sh skill — do NOT `npx skills add broomva/bstack`, it drops bin/scripts).
+# Run during workspace setup from a bstack checkout, after the files are available.
 # Activates the governance layer: git hooks, Claude Code hooks, conversation bridge,
 # and policy.
 #
@@ -483,7 +482,7 @@ echo "========================================="
 # ── 6. First-time setup hint ─────────────────────────────────────────────────
 # If the init marker is missing, the user hasn't run the onboarding wizard
 # on this machine. Hint them at it — don't auto-invoke since postinstall
-# runs non-interactively as part of `npx skills add`, and the wizard
+# runs non-interactively during workspace setup, and the wizard
 # expects either user prompts or agent-driven AskUserQuestion for inputs.
 BSTACK_MARKER="${BROOMVA_STATE_DIR:-$HOME/.config/broomva/bstack}/initialized"
 ONBOARD_SH="$(dirname "$0")/onboard.sh"

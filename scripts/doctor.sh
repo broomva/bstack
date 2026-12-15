@@ -416,7 +416,7 @@ if [ -f "$SETTINGS" ]; then
         if grep -q "$hk" "$SETTINGS"; then
             if [[ "$hk" = role-x-* ]] && grep -Fq "scripts/bstack-hooks/$hk" "$SETTINGS" &&
                 [ ! -r "$HOME/.agents/skills/role-x/scripts/$hk" ] && [ ! -r "$HOME/.claude/skills/role-x/scripts/$hk" ]; then
-                [ "$QUIET" = "1" ] || echo "  [info] companion skill 'role-x' not installed yet (hook $hk) — 'npx skills add broomva/skills --skill role-x -g'"
+                [ "$QUIET" = "1" ] || echo "  [info] companion skill 'role-x' not installed yet (hook $hk) — 'npx skills@latest add broomva/skills --skill role-x -g'"
                 continue
             fi
             ok "$hk wired ($label)"
@@ -446,7 +446,7 @@ for i in "${!SCRIPT_PATHS[@]}"; do
     if [ -e "$WORKSPACE/$path" ]; then
         _found="$path"
     elif [[ "$path" == skills/* ]]; then
-        # Skill mechanisms (P6/P9/P12) install GLOBALLY — `npx skills add -g` lands
+        # Skill mechanisms (P6/P9/P12) install GLOBALLY — `npx skills@latest add -g` lands
         # them in ~/.claude/skills AND ~/.agents/skills, not the workspace tree. A
         # workspace-relative miss is NOT a real gap if the skill resolves globally
         # (BRO-1715 — this section used to false-RED every non-self-hosting install).
@@ -460,7 +460,7 @@ for i in "${!SCRIPT_PATHS[@]}"; do
         ok "$label: $_found"
     else
         gap "$label mechanism missing: $path" \
-            "install the corresponding skill: npx skills add broomva/skills --skill <name> -g"
+            "install the corresponding skill: npx skills@latest add broomva/skills --skill <name> -g"
     fi
 done
 
@@ -552,7 +552,7 @@ else
 fi
 
 # /kg load skill — vendored in the broomva/skills monorepo (knowledge/kg).
-# Accepts either an `npx skills add broomva/skills --skill kg` install (under
+# Accepts either an `npx skills@latest add broomva/skills --skill kg` install (under
 # ~/.claude/skills/kg/ or ~/.agents/skills/kg/) or a legacy workspace-local v1 install.
 _kg_installed=0
 for _kg_path in "$HOME/.claude/skills/kg" "$HOME/.agents/skills/kg"; do
@@ -564,7 +564,7 @@ for _kg_path in "$HOME/.claude/skills/kg" "$HOME/.agents/skills/kg"; do
 done
 if [ "$_kg_installed" = "0" ]; then
     gap "/kg load skill missing at ~/.claude/skills/kg/ or ~/.agents/skills/kg/" \
-        "install via 'npx skills add broomva/skills --skill kg' (managed roster entry) — see references/skills-roster.md"
+        "install via 'npx skills@latest add broomva/skills --skill kg' (managed roster entry) — see references/skills-roster.md"
 fi
 
 # ── L3 trust gates (G-L3-1 + G-L3-2) ───────────────────────────────────────
@@ -601,7 +601,7 @@ if [ -d "$HOME/.agents/skills/autonomous" ] || [ -d "$HOME/.claude/skills/autono
     ok "autonomous skill installed (canonical operating mode available)"
 else
     gap "autonomous skill not installed" \
-        "install the canonical operating mode: npx skills add broomva/skills --skill autonomous"
+        "install the canonical operating mode: npx skills@latest add broomva/skills --skill autonomous"
 fi
 
 # ── 9. Naming convention propagation ────────────────────────────────────────
@@ -1547,7 +1547,7 @@ fi
 # that dangles is a HARD gap; a not-yet-installed companion skill
 # (~/.{claude,agents}/skills/<name>, name != bstack) is a SOFT info, not a gap
 # (fresh-aware, mirrors §23's soft-vs-hard nuance — a workspace can be audited
-# before `npx skills add` has run).
+# before `npx skills@latest add` has run).
 section "25. Wired hook command resolution"
 _HOOK_SETTINGS=()
 for _s in "$WORKSPACE/.claude/settings.json" "$WORKSPACE/.claude/settings.local.json"; do
@@ -1650,7 +1650,7 @@ PYEOF
                 gap "wired hook command dangles: $_p" \
                     "re-run 'bstack repair' to restore managed hook paths; if custom, fix its path in .claude/settings.json"
             else
-                [ "$QUIET" = "0" ] && echo "  [info] companion skill '$_name' not installed yet (hook $_p) — 'npx skills add broomva/skills --skill $_name -g'"
+                [ "$QUIET" = "0" ] && echo "  [info] companion skill '$_name' not installed yet (hook $_p) — 'npx skills@latest add broomva/skills --skill $_name -g'"
             fi
         done <<< "$_HOOK_REPORT"
     fi
@@ -1745,7 +1745,7 @@ else
                         "fix the path or drop the entry; for bstack-shipped hooks run 'bstack repair'"
                     ;;
                 SOFT)
-                    [ "$QUIET" = "0" ] && echo "  [info] companion skill '$_d' not installed yet (hook $_b on $_a) — 'npx skills add broomva/skills --skill $_d -g'"
+                    [ "$QUIET" = "0" ] && echo "  [info] companion skill '$_d' not installed yet (hook $_b on $_a) — 'npx skills@latest add broomva/skills --skill $_d -g'"
                     ;;
                 INFO)
                     [ "$QUIET" = "0" ] && echo "  [info] $_a [$_c]: $_b — $_d"

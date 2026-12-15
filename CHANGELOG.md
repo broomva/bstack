@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.59.1 — 2026-12-15
+
+### Fix the skills installer guidance and select the current CLI
+
+- Explain that current skills releases include files next to a remote
+  repository's root `SKILL.md`. Keep recovery instructions for partial
+  installs and use bootstrap to configure the workspace.
+- Install companion skills through `skills@latest` by default. Existing
+  explicit installer overrides remain available.
+
 ## 0.59.0 — 2026-12-09
 
 ### feat(leverage): the L3 governor measures again — fleet m6, m7 outward floor, unmeasured setpoints, agent wait time

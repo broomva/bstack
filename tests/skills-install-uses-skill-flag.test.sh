@@ -2,46 +2,55 @@
 # skills-install-uses-skill-flag.test.sh — installer contract guard.
 # Every roster entry now points at the broomva/skills monorepo (BRO-1584). The
 # installer MUST therefore install each with `--skill <name>` — a bare
-# `npx skills add broomva/skills` would pull the entire monorepo. This test mocks
-# the npx invocation and asserts every install carries --skill <name>.
+# `npx skills add broomva/skills` would pull the entire monorepo. Stub npx on PATH
+# to verify the default package selector and the targeted install arguments.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS + 1)); echo "  [pass] $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  [FAIL] $1"; }
 
-LOG="$(mktemp)"; MOCK="$(mktemp)"
+MOCK_DIR="$(mktemp -d)"
+LOG="$MOCK_DIR/default.log"
+OVERRIDE_LOG="$MOCK_DIR/override.log"
+MOCK="$MOCK_DIR/npx"
+OVERRIDE="$MOCK_DIR/custom-installer"
+trap 'rm -f "$LOG" "$OVERRIDE_LOG" "$MOCK" "$OVERRIDE"; rmdir "$MOCK_DIR"' EXIT
 cat > "$MOCK" <<'M'
 #!/usr/bin/env bash
-echo "$@" >> "$NPX_LOG"
+printf '%s\n' "$*" >> "$NPX_LOG"
 M
-chmod +x "$MOCK"
+cp "$MOCK" "$OVERRIDE"
+chmod +x "$MOCK" "$OVERRIDE"
+: > "$LOG"
+: > "$OVERRIDE_LOG"
 
-NPX_LOG="$LOG" BSTACK_DIR="$HERE" BSTACK_NPX_CMD="$MOCK" \
-  "$HERE/bin/bstack-skills" install --all >/dev/null 2>&1 || true
-
-TOTAL="$(wc -l < "$LOG" | tr -d ' ')"
-if [ "$TOTAL" -gt 0 ]; then ok "installer attempted $TOTAL skills"; else fail "installer made no invocations"; fi
-
-# every invocation that targets broomva/skills must carry --skill
-BARE="$(grep -E '(^| )broomva/skills( |$)' "$LOG" | grep -vc -- '--skill' || true)"
-if [ "${BARE:-0}" -eq 0 ]; then
-  ok "every broomva/skills install carries --skill <name> (no wholesale-monorepo install)"
+if env -u BSTACK_NPX_CMD NPX_LOG="$LOG" BSTACK_DIR="$HERE" PATH="$MOCK_DIR:$PATH" \
+    "$HERE/bin/bstack-skills" install --all >/dev/null 2>&1; then
+  ok "default installer completes with stubbed npx"
 else
-  fail "$BARE install(s) hit broomva/skills without --skill:"; grep -E '(^| )broomva/skills( |$)' "$LOG" | grep -v -- '--skill' | head
+  fail "default installer failed"
 fi
 
-# every install must be global (-g) so it lands in ~/.{agents,claude}/skills, where
-# `status` looks. Without -g the skills CLI installs cwd-relative (./.agents/skills),
-# invisible to status — an install↔status mismatch. (BRO-1588)
-NONGLOBAL="$(grep -E '(^| )broomva/skills( |$)' "$LOG" | grep -vcE '(^| )-g( |$)' || true)"
-if [ "${NONGLOBAL:-0}" -eq 0 ]; then
-  ok "every broomva/skills install carries -g (global install, status-visible)"
+# A nonempty log is required before checking every default invocation.
+# The target flag prevents wholesale monorepo installs. The global flag
+# makes installed skills visible to bstack status (BRO-1588).
+if [ ! -s "$LOG" ] || grep -qvE '^--yes skills@latest add broomva/skills --skill [^ ]+ -g$' "$LOG"; then
+  fail "default installer must invoke skills@latest with targeted global flags"
 else
-  fail "$NONGLOBAL install(s) hit broomva/skills without -g (would land cwd-relative, invisible to status):"; grep -E '(^| )broomva/skills( |$)' "$LOG" | grep -vE '(^| )-g( |$)' | head
+  ok "default installer invokes skills@latest with targeted global flags"
 fi
 
-rm -f "$LOG" "$MOCK"
+# Run a different command and require the same arguments with no npx prefix.
+if BSTACK_NPX_CMD="$OVERRIDE" NPX_LOG="$OVERRIDE_LOG" BSTACK_DIR="$HERE" PATH="$MOCK_DIR:$PATH" \
+    "$HERE/bin/bstack-skills" install --all >/dev/null 2>&1 &&
+    [ -s "$OVERRIDE_LOG" ] &&
+    sed 's/^--yes skills@latest add //' "$LOG" | cmp -s - "$OVERRIDE_LOG"; then
+  ok "installer override receives the same targeted global arguments"
+else
+  fail "installer override did not receive the default install arguments"
+fi
+
 echo ""
 echo "skills-install-uses-skill-flag: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

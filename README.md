@@ -2,7 +2,11 @@
 
 **A portable harness metalayer for AI-native development.** Twenty irreducible primitives plus a curated agent-skill roster that turn any agent-driven workspace into a self-operating system.
 
-bstack is a **CLI + governance substrate** (not a skill), so it installs by clone + bootstrap — `npx skills add broomva/bstack` would drop its `bin/`, `scripts/`, `schemas/`, and templates (the repo-root-`SKILL.md` case of [vercel-labs/skills#1523](https://github.com/vercel-labs/skills/issues/1523)):
+Clone bstack and run bootstrap to set up its CLI, workspace governance, and hooks.
+[Skills 1.5.18](https://github.com/vercel-labs/skills/issues/1523) fixed the
+Git-based copy of supporting files for remote root-level skills.
+`skills add broomva/bstack` is unsupported for workspace setup because
+copying files leaves the CLI and hooks unconfigured.
 
 ```bash
 git clone https://github.com/broomva/bstack.git
@@ -13,9 +17,9 @@ bstack bootstrap              # scaffolds governance + wires hooks + installs th
 
 Keep the clone and add its absolute `bin` directory to the PATH used by your harness on each machine. Project hook launchers call `bstack hook` through that PATH.
 
-`bstack bootstrap` installs the companion-skill roster from the **broomva/skills monorepo** — `npx skills add broomva/skills --skill <name>` per entry (see `references/companion-skills.yaml`). Works with Claude Code, Codex, Gemini CLI, OpenCode, and the [50+ agent CLIs the skills ecosystem supports](https://github.com/vercel-labs/skills).
+`bstack bootstrap` installs the companion-skill roster from the **broomva/skills monorepo** — `npx skills@latest add broomva/skills --skill <name>` per entry (see `references/companion-skills.yaml`). Works with Claude Code, Codex, Gemini CLI, OpenCode, and the [50+ agent CLIs the skills ecosystem supports](https://github.com/vercel-labs/skills).
 
-> Want just the primitives primer for an agent (no CLI)? `npx skills add broomva/skills --skill bstack`.
+> Install or refresh the standalone primer with `npx skills@latest add broomva/skills --skill bstack`.
 
 ### Claude Code and Codex plugins
 
