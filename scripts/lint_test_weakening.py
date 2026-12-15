@@ -595,7 +595,7 @@ def parse_unified_diff(diff_text: str) -> list[FileDiff]:
             if raw_line.startswith("deleted file mode "):
                 current_file.is_deleted = True
                 continue
-            if raw_line.startswith("Binary files "):
+            if raw_line.startswith("Binary files ") or raw_line == "GIT binary patch":
                 current_file.is_binary = True
                 continue
             m_hunk = HUNK_HEADER_RE.match(raw_line)

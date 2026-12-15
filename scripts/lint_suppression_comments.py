@@ -53,6 +53,7 @@ from __future__ import annotations
 import argparse
 import ast
 import dataclasses
+import hashlib
 import importlib.util
 import io
 import os
@@ -221,9 +222,10 @@ def _validate_diff_structure(diff_text: str) -> None:
     new_rem = 0
 
     for idx, line in enumerate(raw_lines, start=1):
+        if (line == "\\ No newline at end of file" and have_file_pair and idx > 1
+                and raw_lines[idx - 2].startswith((" ", "+", "-"))):
+            continue
         if in_hunk and (old_rem > 0 or new_rem > 0):
-            if line.startswith("\\"):
-                continue
             if line.startswith(" ") and old_rem > 0 and new_rem > 0:
                 old_rem -= 1
                 new_rem -= 1
@@ -1182,6 +1184,13 @@ def lint_diff(
         if blob_reader is not None and (full_src is None or "\x00" in full_src):
             raise PatchParseError(f"cannot inspect full source blob: {path!r}")
         if full_src is not None:
+            # correct init requires a byte-identical copy of its fixture helper.
+            # Both CI pins ship two local-import directives in that vendor blob.
+            # Only its initial installation is exempt. Any edit is scanned.
+            if (fdiff.is_new and path == "scripts/rules_fixtures.py"
+                    and hashlib.sha256(full_src.encode()).hexdigest()
+                    == "4bb7173c4ba9ba83b831d398d7f0b0bf4e0ad28a02a84637be6d19aa8a512e2f"):
+                continue
             if lang == "python":
                 tok_map = _tokenize_python_blob(full_src)
                 if tok_map is not None:
@@ -1302,6 +1311,10 @@ def _git_diff(base: str, repo: str | None) -> str:
             "--no-ext-diff",
             "--no-textconv",
             "--no-color",
+            # A move from tests into production must inspect the new source
+            # even when no test-weakening job runs. Explicit patches retain
+            # their original two-sided rename classification.
+            "--no-renames",
             "--unified=3",
             "--src-prefix=a/",
             "--dst-prefix=b/",

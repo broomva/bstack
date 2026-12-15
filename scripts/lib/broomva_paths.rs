@@ -45,7 +45,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const REGISTRY_SHA256: &str = "bd4d104b78fe28daf9918a7b6512e893d90e5b55081b229c271a32878b69acd8";
+pub const REGISTRY_SHA256: &str = "917df7925026573f11a0440e6ba8f2d4a547a13b374894ec81cf33f33abc00d3";
 
 pub const REPO_DIR: &str = ".broomva";
 pub const REPO_LEGACY_DIR: &str = ".control";
@@ -64,6 +64,7 @@ pub const REPO: &[(&str, &str, bool, bool)] = &[
     ("asks", "asks", true, false),
     ("initiatives", "initiatives", true, false),
     ("arcs", "arcs.yaml", true, false),
+    ("feature_map", "feature-map.yaml", true, false),
     ("bands", "bands", true, false),
     ("decisions", "decisions.jsonl", true, false),
     ("grants", "grants.jsonl", true, false),
@@ -157,6 +158,7 @@ pub const REPO_NAMES_NEVER_IN_MACHINE_ROOT: &[&str] = &[
     "egri-journal.jsonl",
     "egri.yaml",
     "evals",
+    "feature-map.yaml",
     "grants.jsonl",
     "hillclimb",
     "hooks",

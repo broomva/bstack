@@ -25,6 +25,7 @@ import os
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 import re
+import runpy
 import subprocess
 import sys
 
@@ -202,7 +203,9 @@ def _changed_from_base(root: Path, base: str) -> list[str]:
     if re.fullmatch(r"0{40}|0{64}", base):
         command = ["ls-tree", "-r", "--name-only", "-z", "HEAD"]
     else:
-        command = ["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff",
+        # Ownership applies to the resulting tree. A deleted feature no longer
+        # has a live glob, and a move needs coverage at its destination.
+        command = ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "--no-ext-diff",
                    "--no-textconv", "--end-of-options", f"{base}...HEAD", "--"]
     proc = subprocess.run(
         git + command,
@@ -217,7 +220,7 @@ def _changed_from_base(root: Path, base: str) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", default=".", help="project repository root (default: cwd)")
-    parser.add_argument("--map", default=".control/feature-map.yaml", help="feature map path relative to --root")
+    parser.add_argument("--map", help="override the registered feature map path relative to --root")
     parser.add_argument("--base", help="compare changed paths from BASE...HEAD")
     parser.add_argument("--diff-files", nargs="+", help="explicit changed paths to check")
     args = parser.parse_args(argv)
@@ -226,12 +229,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.base and args.diff_files:
         parser.error("--base and --diff-files are mutually exclusive")
     root = Path(args.root).resolve()
-    map_path = Path(args.map)
-    if not map_path.is_absolute():
-        map_path = root / map_path
     try:
+        if args.map:
+            map_path = root / args.map
+        else:
+            reader = runpy.run_path(str(Path(__file__).with_name("broomva_paths.py")))
+            if "feature_map" in reader["REPO"]:
+                map_path = reader["repo_path"]("repo.feature_map", root)
+            else:
+                # Bootstrap preserves older readers. Their policy uses the same roots.
+                map_path = reader["repo_path"]("repo.policy", root).with_name("feature-map.yaml")
         changed = _changed_from_base(root, args.base) if args.base else args.diff_files
-    except FeatureMapError as exc:
+    except (OSError, FeatureMapError) as exc:
         print(f"feature-map: {exc}", file=sys.stderr)
         return 2
     errors = validate(root, map_path, changed)

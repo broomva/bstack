@@ -1,5 +1,6 @@
 """Exercise the isolated CLI against real temporary trees and Git histories."""
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -27,7 +28,8 @@ class FeatureMapTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         self.env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-        self.config = self.root / ".control/feature-map.yaml"
+        reader = runpy.run_path(str(SCRIPT.with_name("broomva_paths.py")))
+        self.config = self.root / reader["repo_rels"]("repo.feature_map")[-1]
         self.config.parent.mkdir()
         self.config.write_text(MAP)
         (self.root / "src").mkdir()
@@ -81,6 +83,16 @@ class FeatureMapTests(unittest.TestCase):
             self.assertIn("no feature", self.check("--base", base, code=1))
             self.assertIn("ts-ignore", self.check("--base", base, code=1,
                           script=SCRIPT.with_name("lint_suppression_comments.py")))
+
+    def test_move_checks_destination_and_allows_retiring_old_glob(self):
+        self.git("init", "-b", "main")
+        self.git("add", ".")
+        self.git("commit", "-m", "seed")
+        self.git("switch", "-c", "move")
+        self.git("mv", "src/main.py", "src/app.ts")
+        self.config.write_text(MAP.replace("src/**/*.py", "src/app.ts"))
+        self.git("commit", "-am", "move")
+        self.check("--base", "main")
 
     def test_starter_map_and_no_command_execution(self):
         (self.root / "scripts").mkdir()

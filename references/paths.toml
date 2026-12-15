@@ -59,6 +59,7 @@ hooks = { path = "hooks", owner = true, legacy = false }
 asks = { path = "asks" }
 initiatives = { path = "initiatives" }
 arcs = { path = "arcs.yaml" }
+feature_map = { path = "feature-map.yaml" }
 bands = { path = "bands" }
 decisions = { path = "decisions.jsonl" }
 grants = { path = "grants.jsonl" }

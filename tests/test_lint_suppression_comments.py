@@ -60,6 +60,25 @@ class SuppressionLintTests(unittest.TestCase):
         isolated.start()
         self.addCleanup(isolated.stop)
 
+    def test_binary_patch_and_final_newline_marker(self):
+        with self.assertRaises(lint.PatchParseError):
+            lint.lint_diff("diff --git a/app.py b/app.py\nGIT binary patch\nliteral 3\nabc\n")
+        patch_text = _make_diff("app.py", ["+x = 1"]) + "\\ No newline at end of file\n"
+        self.assertEqual(lint.lint_diff(patch_text), [])
+
+    def test_test_file_promoted_to_production(self):
+        with tempfile.TemporaryDirectory() as td:
+            _init_git_repo(td)
+            root = pathlib.Path(td)
+            (root / "test_app.py").write_text("x = 1\n" * 20)
+            for args in (["add", "."], ["commit", "-qm", "test"], ["switch", "-qc", "move"],
+                         ["mv", "test_app.py", "app.py"]):
+                subprocess.run(["git", *args], cwd=td, check=True)
+            with (root / "app.py").open("a") as file:
+                file.write("y = 2  # noqa")
+            subprocess.run(["git", "commit", "-qam", "move"], cwd=td, check=True)
+            self.assertEqual(lint.main(["--repo", td, "--base", "main"]), 1)
+
     def test_binary_asset_is_out_of_scope_but_nul_source_fails_closed(self):
         with tempfile.TemporaryDirectory() as td:
             _init_git_repo(td)

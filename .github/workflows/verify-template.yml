@@ -32,3 +32,18 @@ jobs:
           grep -F -- "--branch v$(cat VERSION) " "$workflow"
           grep -F "$(git -C .tools/skills rev-parse HEAD)" "$workflow"
           test -x "$RUNNER_TEMP/generated/scripts/control-gate-hook.sh"
+      - name: Run generated hygiene checks on the initial tree
+        working-directory: ${{ runner.temp }}/generated
+        run: |
+          set -eu
+          git init -qb initial
+          git add -A
+          git -c user.name=bootstrap -c user.email=bootstrap@example.invalid commit -qm seed
+          base=0000000000000000000000000000000000000000
+          python3 -I scripts/feature_map_check.py --base "$base"
+          python3 -I scripts/lint_suppression_comments.py --base "$base"
+          echo 'x = 1  # noqa' >> scripts/rules_fixtures.py
+          git -c user.name=bootstrap -c user.email=bootstrap@example.invalid commit -qam change
+          result=0
+          python3 -I scripts/lint_suppression_comments.py --base HEAD^ || result=$?
+          test "$result" = 1
