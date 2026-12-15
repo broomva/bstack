@@ -330,10 +330,10 @@ def _split_py_line(line: str, state: _PyState) -> tuple[str, list[str], bool, _P
 
 
 # ── JS / TS / Rust / Go lexer ─────────────────────────────────────────────────
-def _js_can_start_regex(code_so_far: str) -> bool:
+def _js_can_start_regex(code_so_far: str, previous: bool = True) -> bool:
     s = code_so_far.rstrip()
     if not s:
-        return True
+        return previous
     last = s[-1]
     if last in "([{:;,=!?&|+-*%^~<>}":
         return True
@@ -354,6 +354,8 @@ class _CLikeState:
     rust_in_double: bool = False
     # Nested JSX alternates tag attributes, literal children and JS expressions.
     jsx_modes: tuple[str, ...] = ()
+    # A newline or a comment does not end a possible division expression.
+    regex_allowed: bool = True
 
 
 def _split_c_like_line(
@@ -434,6 +436,8 @@ def _split_c_like_line(
                 continue
             if ch == "`":
                 in_backtick = False
+                if lang == "js":
+                    code_chars.append("0")
                 i += 1
                 continue
             i += 1
@@ -446,6 +450,8 @@ def _split_c_like_line(
                 continue
             if ch == in_str:
                 in_str = None
+                if lang == "js":
+                    code_chars.append("0")
             i += 1
             continue
 
@@ -460,7 +466,7 @@ def _split_c_like_line(
                 modes[-1] = "close"
                 i += 2
                 continue
-            if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars))):
+            if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars), state.regex_allowed)):
                 # Do not treat TSX generic arrow parameters as elements.
                 if (re.match(r"<(?:>|[\w$.:\-]+(?=[\s/>]|$))", line[i:])
                         and not re.match(r"<[^<>]*>\s*\(", line[i:])):
@@ -513,7 +519,7 @@ def _split_c_like_line(
             closing_tag = i > 0 and line[i - 1] == "<" and re.match(
                 r"/(?:[\w$.:\-]+)?\s*>", line[i:]
             )
-            if lang == "js" and not closing_tag and _js_can_start_regex("".join(code_chars)):
+            if lang == "js" and not closing_tag and _js_can_start_regex("".join(code_chars), state.regex_allowed):
                 has_any_code = True
                 j = i + 1
                 in_cc = False
@@ -535,7 +541,7 @@ def _split_c_like_line(
                         break
                     j += 1
                 if closed:
-                    code_chars.append(" ")
+                    code_chars.append("0")
                     i = j
                     continue
 
@@ -583,11 +589,13 @@ def _split_c_like_line(
         code_chars.append(ch)
         i += 1
 
+    code = "".join(code_chars)
+    regex_allowed = lang == "js" and _js_can_start_regex(code, state.regex_allowed)
     return (
-        "".join(code_chars),
+        code,
         comments,
         has_any_code,
-        _CLikeState(block_depth, in_backtick, tuple(tmpl_stack), rust_raw, rust_double, tuple(modes)),
+        _CLikeState(block_depth, in_backtick, tuple(tmpl_stack), rust_raw, rust_double, tuple(modes), regex_allowed),
     )
 
 

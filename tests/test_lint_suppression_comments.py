@@ -60,6 +60,29 @@ class SuppressionLintTests(unittest.TestCase):
         isolated.start()
         self.addCleanup(isolated.stop)
 
+    def test_git_mode_requires_merge_base_and_both_blob_reads(self):
+        diff = _make_diff("test_app.py", ["-x = 1", "+x = 2"], 20, 20)
+        def success(data):
+            return subprocess.CompletedProcess([], 0, data, b"")
+
+        failure = subprocess.CompletedProcess([], 1, b"", b"read error")
+        for probe in (1, 2, 3):
+            for error in (failure, subprocess.TimeoutExpired("git", 30)):
+                with self.subTest(probe=probe, error=error):
+                    replies = [success(diff.encode()), success(b"a" * 40 + b"\n"),
+                               success(b"\n" * 20), success(b"\n" * 20)]
+                    replies[probe] = error
+                    with patch.object(ltw.subprocess, "run", side_effect=replies):
+                        self.assertEqual(ltw.main(["--base", "main"]), 2)
+
+    def test_js_division_and_regex_across_lines(self):
+        for operand in ("total", "values[0]", "getTotal()", "'42'", "`42`", "100"):
+            diff = _make_diff("app.js", [f"+const average = {operand}", "+  /* units */",
+                                          "+  / count; // eslint-disable-line no-undef"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+        regex = _make_diff("app.js", ["+const pattern =", "+  /['\"]/; // eslint-disable-line no-undef"])
+        self.assertEqual([hit.category for hit in lint.lint_diff(regex)], ["eslint-disable"])
+
     def test_shared_parser_rejects_truncated_patch_and_empty_base(self):
         for name in ("lint_suppression_comments.py", "lint_test_weakening.py"):
             for args in (["--diff-file", "-"], ["--base", ""]):

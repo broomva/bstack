@@ -3235,10 +3235,10 @@ class _GitBlobReader:
         self._env = dict(os.environ)
         self._env["GIT_CONFIG_GLOBAL"] = "/dev/null" if os.name == "posix" else os.devnull
         self._env["GIT_CONFIG_NOSYSTEM"] = "1"
-        self._lines_cache: dict[tuple[str, str], list[str] | None] = {}
+        self._lines_cache: dict[tuple[str, str], list[str]] = {}
         self._lex_cursor: dict[tuple[str, str, str], tuple[int, LexState]] = {}
 
-    def _load_lines(self, side: str, rel_path: str) -> list[str] | None:
+    def _load_lines(self, side: str, rel_path: str) -> list[str]:
         key = (side, rel_path)
         if key in self._lines_cache:
             return self._lines_cache[key]
@@ -3250,13 +3250,11 @@ class _GitBlobReader:
                 env=self._env,
                 timeout=30,
             )
-        except (OSError, subprocess.TimeoutExpired):
-            self._lines_cache[key] = None
-            return None
-        if proc.returncode != 0:
-            self._lines_cache[key] = None
-            return None
-        text = proc.stdout.decode("utf-8", errors="replace")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError(f"cannot read {side} blob for {rel_path!r}: {exc}") from exc
+        if proc.returncode != 0 or b"\x00" in proc.stdout:
+            raise RuntimeError(f"cannot inspect {side} blob for {rel_path!r}")
+        text = proc.stdout.decode("utf-8")
         lines = re.split(r"\r?\n", text)
         self._lines_cache[key] = lines
         return lines
@@ -3267,12 +3265,10 @@ class _GitBlobReader:
         rel_path: str | None,
         start_lineno: int,
         lang: str,
-    ) -> LexState | None:
+    ) -> LexState:
         if not rel_path or start_lineno <= 1:
             return LexState()
         lines = self._load_lines(side, rel_path)
-        if lines is None:
-            return None
         target = min(start_lineno - 1, len(lines))
         ckey = (side, rel_path, lang)
         cur_idx, st = self._lex_cursor.get(ckey, (0, LexState()))
@@ -3818,7 +3814,7 @@ def lint_diff_text(
     return findings, checked
 
 
-def _resolve_merge_base(base_ref: str, repo: Path) -> str | None:
+def _resolve_merge_base(base_ref: str, repo: Path) -> str:
     env = dict(os.environ)
     env["GIT_CONFIG_GLOBAL"] = "/dev/null" if os.name == "posix" else os.devnull
     env["GIT_CONFIG_NOSYSTEM"] = "1"
@@ -3829,11 +3825,12 @@ def _resolve_merge_base(base_ref: str, repo: Path) -> str | None:
             env=env,
             timeout=30,
         )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if proc.returncode != 0:
-        return None
-    return proc.stdout.decode("utf-8", errors="replace").strip() or None
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"cannot resolve merge base for {base_ref!r}: {exc}") from exc
+    oid = proc.stdout.decode("ascii").strip()
+    if proc.returncode != 0 or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", oid):
+        raise RuntimeError(f"cannot resolve merge base for {base_ref!r}")
+    return oid
 
 
 def read_git_diff(base_ref: str, repo: Path) -> str:
@@ -3910,8 +3907,7 @@ def main(argv: list[str] | None = None) -> int:
             repo_path = Path(args.repo)
             diff_text = read_git_diff(base_ref, repo_path)
             merge_base = _resolve_merge_base(base_ref, repo_path)
-            if merge_base:
-                file_reader = _GitBlobReader(repo_path, merge_base)
+            file_reader = _GitBlobReader(repo_path, merge_base)
         _validate_diff_structure(diff_text)
         findings, checked = lint_diff_text(diff_text, file_reader=file_reader)
     except (OSError, UnicodeError, RuntimeError, PatchParseError) as exc:
