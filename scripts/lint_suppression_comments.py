@@ -510,7 +510,11 @@ def _split_c_like_line(
                     constrained = mode != "text" and re.match(
                         r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:]
                     )
-                    paired = name == ">" or (name in closing_tags and not constrained)
+                    # Function signatures can reuse an actual component name.
+                    signature = mode != "text" and re.match(
+                        r"<[\w$]+\s*>\s*\([^;]*?\)\s*(?:=>|:)", line[i:]
+                    )
+                    paired = name == ">" or (name in closing_tags and not (constrained or signature))
                     modes.append("tag" if paired else "unpaired")
                     has_any_code = True
                     i += 1
@@ -744,15 +748,16 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         if line.startswith(("$((", "(("), i):
             opener = "$((" if ch == "$" else "(("
             has_any_code = True
-            arith_depth += 1
+            arith_depth += 2
             code_chars.append(opener)
             i += len(opener)
             continue
-        if arith_depth > 0 and line.startswith("))", i):
+        # Grouping parentheses can close next to one another before a shift.
+        if arith_depth and ch in "()":
             has_any_code = True
-            arith_depth -= 1
-            code_chars.append("))")
-            i += 2
+            arith_depth += 1 if ch == "(" else -1
+            code_chars.append(ch)
+            i += 1
             continue
         if ch == "#" and (i == 0 or line[i - 1].isspace() or line[i - 1] in ";|&()"):
             comments.append(line[i + 1 :])
@@ -1113,7 +1118,7 @@ def _scan_comment_lang_lines(
         block_depth=init_lex.block_comment_depth,
         in_backtick=init_lex.in_backtick,
     )
-    jsx = path.lower().endswith((".jsx", ".tsx"))
+    jsx = lang == "js" and not path.lower().endswith(".ts")
     sh_state = _ShState()
     prev_exempt = False
 

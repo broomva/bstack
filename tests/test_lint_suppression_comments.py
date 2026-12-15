@@ -89,6 +89,8 @@ class SuppressionLintTests(unittest.TestCase):
             ["+export type Identity = <T>(", "+  value: T,", "+) => T;"],
             ["+const f = <T", "+  extends object>(obj: T) => obj;"],
             ["+const f = <T", "+  extends Array<U>", "+>(obj: T) => obj;"],
+            ["+type RenderFn = <Row>(row: Row) => React.ReactNode;", "+const el = <Row>cell</Row>;"],
+            ["+interface Renderer { <Item>(item: Item): void; }", "+const el = <Item>cell</Item>;"],
             ["+type F = <T>", "+  (x: T) => T;"],
             ["+type First = <T>(values: Array<T>) => T;"],
             ["+type MapFn = <T>(", "+  fn: (item: T) => Array<T>", "+) => T;"],
@@ -119,6 +121,11 @@ class SuppressionLintTests(unittest.TestCase):
                                 ("E402 f401", "added-noqa"), ("e402, F401", "added-noqa")):
             diff = _make_diff("app.py", [f"+import os  # noqa: {codes}"])
             self.assertEqual([hit.category for hit in lint.lint_diff(diff)], [category])
+
+    def test_arithmetic_grouping_cannot_start_a_heredoc(self):
+        for expr in ("x=$(( (a + (b)) << 2 ))", "(( mask = (a + (b)) << 2 ))"):
+            diff = _make_diff("run.sh", ["+" + expr, "+# shellcheck disable=SC2086", "+echo $x"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["shellcheck-disable"])
 
     def test_shell_parameter_defaults_are_literal(self):
         for default in ("<<EOF", " # bar", " # shellcheck disable=SC2034"):
@@ -260,6 +267,19 @@ class SuppressionLintTests(unittest.TestCase):
         deletion = "--- a/a.js\n+++ /dev/null\n@@ -1 +0,0 @@\n-// eslint-disable\n"
         self.assertEqual(lint.lint_diff(header + "deleted file mode 100644\n" + deletion), [])
 
+    def test_changed_moves_require_content(self):
+        for operation in ("copy", "rename"):
+            head = "diff --git a/app.py b/new.py\n"
+            paths = f"{operation} from app.py\n{operation} to new.py\n"
+            self.assertEqual(lint.lint_diff(head + "similarity index 100%\n" + paths), [])
+            for change in ("similarity index 80%", "dissimilarity index 20%", "index abc1234..def1234"):
+                incomplete = head + change + "\n" + paths
+                for suffix in ("", "diff --git a/b b/b\nold mode 100644\nnew mode 100755\n"):
+                    with self.assertRaises(lint.PatchParseError):
+                        lint.lint_diff(incomplete + suffix)
+                body = "--- a/app.py\n+++ b/new.py\n@@ -0,0 +1 @@\n+x = 1  # noqa\n"
+                self.assertEqual(len(lint.lint_diff(incomplete + body)), 1)
+
     def test_patch_headers_require_a_filename(self):
         for old, new in (("a/app.py", "b/"), ("a/", "b/app.py"), ("", "b/app.py"),
                          ("a/app.py", '"b/"'), ("a/app.py", "b/src/")):
@@ -284,7 +304,7 @@ class SuppressionLintTests(unittest.TestCase):
                                         + "index e69de29..0000000\n"), [])
 
     def test_jsx_text_and_embedded_expressions(self):
-        for path in ("app.tsx", "app.jsx"):
+        for path in ("app.tsx", "app.jsx", "app.js", "app.mjs", "app.cjs"):
             diff = _make_diff(path, [
                 "+const el = <p>Don't forget</p>; // eslint-disable-line no-unused-vars",
                 "+const nested = <>",

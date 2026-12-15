@@ -545,7 +545,7 @@ def _validate_diff_structure(diff_text: str) -> None:
 
     null_old = null_new = False
     marked_deleted = marked_new = False
-    git_header_only = False
+    git_header_only = content_required = False
     saw_any_header = False
     in_file = False
     in_binary_patch = False
@@ -592,6 +592,7 @@ def _validate_diff_structure(diff_text: str) -> None:
             if git_header_only:
                 raise PatchParseError(f"missing patch after git header before line {idx}")
             git_header_only = True
+            content_required = False
             marked_deleted = marked_new = False
             if pending_old_hdr:
                 raise PatchParseError(f"incomplete file header pair before line {idx}")
@@ -652,11 +653,20 @@ def _validate_diff_structure(diff_text: str) -> None:
             marked_new |= line.startswith("new file mode ")
             if marked_deleted and marked_new:
                 raise PatchParseError(f"conflicting file modes at line {idx}")
-            # A later index can still announce a content change after
-            # a chmod, rename or copy. Require the body in that case.
-            if line.startswith("index "):
-                git_header_only = not _empty_file_transition(line)
-            elif line.startswith(("new mode ", "copy to ", "rename to ", "Binary files ")):
+            # Once a header declares changed content, subsequent path or
+            # mode metadata cannot discharge the requirement for a body.
+            if line.startswith(("similarity index ", "dissimilarity index ")):
+                score = re.fullmatch(r"(dis)?similarity index (\d{1,3})%", line)
+                if not score or int(score[2]) > 100:
+                    raise PatchParseError(f"invalid similarity score at line {idx}")
+                content_required |= int(score[2]) != (0 if score[1] else 100)
+                git_header_only |= content_required
+            elif line.startswith("index "):
+                content_required |= not _empty_file_transition(line)
+                git_header_only = content_required
+            elif line.startswith(("new mode ", "copy to ", "rename to ")):
+                git_header_only = content_required
+            elif line.startswith("Binary files "):
                 git_header_only = False
             continue
 
