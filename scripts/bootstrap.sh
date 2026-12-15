@@ -106,7 +106,9 @@ for checker in feature_map_check.py lint_suppression_comments.py lint_test_weake
         install -m 755 "$SELF_DIR/$checker" "$dst"
     fi
 done
-scaffold_governance_file ".control/feature-map.yaml" "feature-map.yaml"
+feature_map_path="$(broomva_repo_path repo.feature_map "$WORKSPACE_DIR")"
+feature_map_rel=${feature_map_path#"$WORKSPACE_DIR"/}
+scaffold_governance_file "$feature_map_rel" "feature-map.yaml"
 scaffold_governance_file ".github/workflows/sdlc-hygiene.yml" "gh-workflow-sdlc-hygiene.yml.template"
 scaffold_governance_file ".github/workflows/project-check.yml" "gh-workflow-project-check.yml.template"
 # Closure-contract arcs (the loop DEFINITIONS — the workspace's own editable
@@ -149,7 +151,7 @@ GITIGNORE="$WORKSPACE_DIR/.gitignore"
 # Machine-local globs that should always be ignored (absolute paths / runtime telemetry).
 LOCAL_GLOBS=(".control/audit/*.jsonl" "scripts/__pycache__/")
 # Committable substrate the loop needs — warn if a repo ignores these.
-COMMITTABLE_FILES=(".control/feature-map.yaml" ".control/arcs.yaml" ".control/rcs-parameters.toml" ".control/policy.yaml")
+COMMITTABLE_FILES=("$feature_map_rel" ".control/arcs.yaml" ".control/rcs-parameters.toml" ".control/policy.yaml")
 
 if command -v git >/dev/null 2>&1 && git -C "$WORKSPACE_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # Ensure machine-local globs are ignored (append the missing ones).

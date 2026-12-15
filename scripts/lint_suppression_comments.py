@@ -622,6 +622,8 @@ class _ShState:
     heredocs: tuple[tuple[str, bool], ...] = ()  # ((delimiter, strip_tabs), ...)
     arithmetic: int = 0
     quote: str | None = None
+    # Expansion terminator and enclosing quote to restore on return.
+    expansions: tuple[tuple[str, str | None], ...] = ()
 
 
 def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _ShState]:
@@ -634,12 +636,13 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         delim, strip_tabs = state.heredocs[0]
         candidate = line.lstrip("\t") if strip_tabs else line
         if candidate == delim:
-            return "", [], True, _ShState(state.heredocs[1:])
+            return "", [], True, dataclasses.replace(state, heredocs=state.heredocs[1:])
         return "", [], True, state
 
     i = 0
     n = len(line)
     in_str = state.quote
+    expansions = list(state.expansions)
     arith_depth = state.arithmetic
     code_chars: list[str] = []
     comments: list[str] = []
@@ -648,6 +651,23 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
 
     while i < n:
         ch = line[i]
+        # A substitution inside double quotes has its own quote context.
+        if in_str in (None, '"') and line.startswith(("$(", "${"), i) and not line.startswith("$((", i):
+            expansions.append((")" if line[i + 1] == "(" else "}", in_str))
+            in_str = None
+            has_any_code = True
+            i += 2
+            continue
+        if in_str is None and expansions and not arith_depth:
+            end, outer = expansions[-1]
+            if ch == end:
+                expansions.pop()
+                in_str = outer
+                has_any_code = True
+                i += 1
+                continue
+            if ch == "(" and end == ")" and not line.startswith("((", i):
+                expansions.append((")", None))
         if in_str is not None:
             has_any_code = True
             # Backslashes are literal only inside ordinary single quotes.
@@ -711,7 +731,7 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         code_chars.append(ch)
         i += 1
 
-    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs), arith_depth, in_str)
+    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs), arith_depth, in_str, tuple(expansions))
 
 
 # ── Directive classifiers (strict directive syntax, not explanatory prose) ────
@@ -1231,14 +1251,14 @@ def lint_diff(
     return findings
 
 
-def _git_diff(base: str, repo: str | None) -> str:
+def _git_diff(base: str | None, repo: str | None) -> str:
     # B1: Force textual diff and disable external diff, textconv, and .gitattributes (`-diff`) bypasses.
     devnull = "/dev/null" if os.name == "posix" else os.devnull
     cmd = ["git"]
     if repo:
         cmd.extend(["-C", repo])
-    revisions = [f"{base}...HEAD"]
-    if re.fullmatch(r"0{40}|0{64}", base):
+    revisions = ["HEAD"] if base is None else [f"{base}...HEAD"]
+    if base is not None and re.fullmatch(r"0{40}|0{64}", base):
         # A first push has no parent. Compare the entire new tree.
         tree = subprocess.run(cmd + ["hash-object", "-t", "tree", "--stdin"],
                               input=b"", capture_output=True, check=True)
@@ -1258,7 +1278,9 @@ def _git_diff(base: str, repo: str | None) -> str:
             # even when no test-weakening job runs. Explicit patches retain
             # their original two-sided rename classification.
             "--no-renames",
-            "--unified=3",
+            # Working-tree mode gets lexical context directly from the diff,
+            # without opening untrusted files or following symlinks on disk.
+            "--unified=1000000000" if base is None else "--unified=3",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--end-of-options",
@@ -1282,7 +1304,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     src = parser.add_mutually_exclusive_group(required=True)
     src.add_argument("--diff-file", help="Path to a unified diff file, or '-' for stdin.")
     src.add_argument("--base", help="Git base ref to diff against HEAD (e.g. origin/main).")
-    parser.add_argument("--repo", help="Optional git repository root for --base.")
+    src.add_argument("--worktree", action="store_true", help="Compare tracked working-tree files with HEAD.")
+    parser.add_argument("--repo", help="Git repository root for --base or --worktree.")
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.base is not None and not args.base.strip():
@@ -1296,7 +1319,8 @@ def main(argv: Iterable[str] | None = None) -> int:
                 diff_text = pathlib.Path(args.diff_file).read_bytes().decode("utf-8")
         else:
             diff_text = _git_diff(args.base, args.repo)
-            blob_reader = _GitNewBlobReader(repo=args.repo)
+            if not args.worktree:
+                blob_reader = _GitNewBlobReader(repo=args.repo)
         findings = lint_diff(diff_text, blob_reader=blob_reader)
     except (OSError, subprocess.CalledProcessError, RuntimeError, UnicodeDecodeError, PatchParseError) as exc:
         print(f"lint_suppression_comments: error: {exc}", file=sys.stderr)

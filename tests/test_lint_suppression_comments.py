@@ -110,6 +110,34 @@ class SuppressionLintTests(unittest.TestCase):
             ])
             self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [11, 16])
 
+    def test_nested_shell_expansions_restore_outer_quotes(self):
+        for expression in (
+            """x="$(grep "foo's" file)" """,
+            """x="${var:-"a'b"}" """,
+            """x="$(echo "${var:-"a'b"}")" """,
+            """x="$(\ngrep "foo's" file\n)" """,
+        ):
+            with self.subTest(expression=expression):
+                lines = ["+" + line for line in expression.splitlines()]
+                diff = _make_diff("run.sh", lines + ["+# shellcheck disable=SC2086", "+echo $x"])
+                self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["shellcheck-disable"])
+
+    def test_worktree_skips_binary_assets_and_preserves_context(self):
+        with tempfile.TemporaryDirectory() as td:
+            _init_git_repo(td)
+            root = pathlib.Path(td)
+            (root / "photo.png").write_bytes(b"\x89PNG\x00")
+            (root / "app.py").write_text('s = """\n' + 'text\n' * 10 + '"""\n')
+            subprocess.run(["git", "add", "."], cwd=td, check=True)
+            subprocess.run(["git", "commit", "-qm", "seed"], cwd=td, check=True)
+            (root / "photo.png").write_bytes(b"\x89PNG\x00\xff")
+            (root / "app.py").write_text('s = """\n' + 'text\n' * 10 + '# noqa\n"""\n')
+            args = ["--worktree", "--repo", td]
+            self.assertEqual(lint.main(args), 0)
+            with (root / "app.py").open("a") as file:
+                file.write("x = 1  # noqa\n")
+            self.assertEqual(lint.main(args), 1)
+
     def test_postfix_division_preserves_comment(self):
         for op in ("++", "--"):
             diff = _make_diff("app.js", [f"+let x = i{op} / 2; // eslint-disable-line no-plusplus"])
