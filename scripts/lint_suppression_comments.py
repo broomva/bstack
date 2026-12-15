@@ -470,7 +470,12 @@ def _split_c_like_line(
                 block_depth = 1
                 i += 2
                 continue
-            if lang == "js" and _js_can_start_regex("".join(code_chars)):
+            # A JSX closing tag or fragment is not a regex. Consuming
+            # through the next slash would swallow a trailing directive.
+            closing_tag = i > 0 and line[i - 1] == "<" and re.match(
+                r"/(?:[\w$.:\-]+)?\s*>", line[i:]
+            )
+            if lang == "js" and not closing_tag and _js_can_start_regex("".join(code_chars)):
                 has_any_code = True
                 j = i + 1
                 in_cc = False
@@ -553,6 +558,7 @@ def _split_c_like_line(
 class _ShState:
     heredocs: tuple[tuple[str, bool], ...] = ()  # ((delimiter, strip_tabs), ...)
     arithmetic: int = 0
+    quote: str | None = None
 
 
 def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _ShState]:
@@ -570,7 +576,7 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
 
     i = 0
     n = len(line)
-    in_str: str | None = None
+    in_str = state.quote
     arith_depth = state.arithmetic
     code_chars: list[str] = []
     comments: list[str] = []
@@ -642,7 +648,7 @@ def _split_sh_line(line: str, state: _ShState) -> tuple[str, list[str], bool, _S
         code_chars.append(ch)
         i += 1
 
-    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs), arith_depth)
+    return "".join(code_chars), comments, has_any_code, _ShState(tuple(new_heredocs), arith_depth, in_str)
 
 
 # ── Directive classifiers (strict directive syntax, not explanatory prose) ────

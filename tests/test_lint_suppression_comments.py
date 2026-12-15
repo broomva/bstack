@@ -67,6 +67,26 @@ class SuppressionLintTests(unittest.TestCase):
                                       input=b"--- a/app.py\n+++ b/app.py\n", capture_output=True)
                 self.assertEqual(proc.returncode, 2, proc.stderr)
 
+    def test_new_file_index_requires_content_except_empty_blob(self):
+        header = "diff --git a/app.py b/app.py\nnew file mode 100644\n"
+        for suffix in ("", "index 0000000..d210f91\n"):
+            with self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(header + suffix)
+        self.assertEqual(lint.lint_diff(header + "index 0000000..e69de29\n"), [])
+        self.assertEqual(lint.lint_diff(header.replace("new file", "deleted file")
+                                        + "index e69de29..0000000\n"), [])
+
+    def test_jsx_closing_tags_preserve_following_directives(self):
+        for markup in ("<p>Hello</p>", "<><Widget /></>", "<UI.Text>x</UI.Text>"):
+            diff = _make_diff("view.tsx", [f"+const x = {markup}; // eslint-disable-line no-unused-vars"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["eslint-disable"])
+
+    def test_shell_multiline_quote_ends_before_real_directive(self):
+        for quote in ("'", '"'):
+            diff = _make_diff("run.sh", [f"+printf '%s' {quote}", "+# shellcheck disable=SC2086",
+                                         f"+{quote}", "+# shellcheck disable=SC2086"])
+            self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [13])
+
     def test_git_metadata_without_change_is_truncated(self):
         incomplete = "diff --git a/app.py b/app.py\nindex 1111111..2222222 100644\n"
         for suffix in ("", _make_diff("other.py", ["+x = 1"])):

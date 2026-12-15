@@ -43,6 +43,7 @@ import argparse
 import ast
 import dataclasses
 import fnmatch
+import hashlib
 import os
 import re
 import subprocess
@@ -516,6 +517,21 @@ class PatchParseError(ValueError):
     """Raised when unified-diff input is structurally malformed, truncated, or uninspectable binary."""
 
 
+# Git abbreviates object IDs. An empty add/delete is the one content
+# transition that legitimately carries an index line without a patch.
+_EMPTY_BLOBS = tuple(hashlib.new(algorithm, b"blob 0\0").hexdigest()
+                     for algorithm in ("sha1", "sha256"))
+
+
+def _empty_file_transition(line: str) -> bool:
+    match = re.fullmatch(r"index ([0-9a-f]{4,64})\.\.([0-9a-f]{4,64})(?: [0-7]+)?", line)
+    if not match:
+        return False
+    old, new = match.groups()
+    return any((not before.strip("0") and any(oid.startswith(after) for oid in _EMPTY_BLOBS))
+               for before, after in ((old, new), (new, old)))
+
+
 def _validate_diff_structure(diff_text: str) -> None:
     """Fail closed on malformed patches, malformed hunk headers, orphan additions, or incomplete headers."""
     if not diff_text.strip():
@@ -616,9 +632,11 @@ def _validate_diff_structure(diff_text: str) -> None:
             continue
 
         if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
-            # Mode changes, empty files, copies and renames can lack hunks.
-            if line.startswith(("new mode ", "new file mode ", "deleted file mode ",
-                                "copy to ", "rename to ", "Binary files ")):
+            # A later index can still announce a content change after
+            # a chmod, rename or copy. Require the body in that case.
+            if line.startswith("index "):
+                git_header_only = not _empty_file_transition(line)
+            elif line.startswith(("new mode ", "copy to ", "rename to ", "Binary files ")):
                 git_header_only = False
             continue
 
