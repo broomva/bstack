@@ -101,10 +101,11 @@ PY_NOQA_RE = re.compile(
     r"^\s*(?P<filewide>(?:ruff|flake8)\s*:\s*)?noqa\b(?P<colon>\s*:\s*(?P<rest>.*))?",
     re.IGNORECASE,
 )
-# Case-sensitive lint code tokens (comma- or whitespace-separated, e.g. `E402 F401`, `E402, BLE001`).
-# Stops before lowercase explanatory prose such as `# noqa: E402  one strict parser`.
+# Case-insensitive lint code tokens (comma- or whitespace-separated, e.g. `E402 F401`, `E402, BLE001`).
+# Stops before explanatory prose such as `# noqa: E402  one strict parser`.
 PY_RULE_CODE_LIST_RE = re.compile(
-    r"^\s*([A-Z]{1,6}[0-9]{1,5}(?:(?:\s*,\s*|\s+)[A-Z]{1,6}[0-9]{1,5})*)"
+    r"^\s*([A-Z]+[0-9]+\b(?:(?:\s*,\s*|\s+)[A-Z]+[0-9]+\b)*)",
+    re.IGNORECASE | re.ASCII,
 )
 PY_IMPORT_STMT_RE = re.compile(r"^\s*(?:from\s+[.\w]+\s+import\s+\S|import\s+[A-Za-z_][\w.]*)")
 PY_TYPE_IGNORE_RE = re.compile(
@@ -129,7 +130,9 @@ RS_RISKY_LINT_RE = re.compile(
 )
 
 # Shell directive syntax (anchored at comment start).
-SH_SHELLCHECK_RE = re.compile(r"^\s*shellcheck\s+disable\s*=", re.IGNORECASE)
+SH_SHELLCHECK_RE = re.compile(
+    r"^\s*shellcheck\s+(?:[\w-]+=\S*\s+)*disable\s*=", re.IGNORECASE
+)
 SH_HEREDOC_DELIM_RE = re.compile(r"^(-?)\s*(?:\\([^\s;&|<>()]+)|'([^']+)'|\"([^\"]+)\"|([^\s;&|<>()]+))")
 
 # Go directive syntax (anchored at comment start).
@@ -379,7 +382,7 @@ def _split_c_like_line(
     line: str,
     lang: str,
     state: _CLikeState,
-    *, jsx: bool = False, next_line: str = "",
+    *, jsx: bool = False, closing_tags: frozenset[str] = frozenset(),
 ) -> tuple[str, list[str], bool, _CLikeState]:
     """Split JS/TS/Rust/Go line into (code_no_str, comment_tokens, has_any_code_token, next_state)."""
     i = 0
@@ -499,9 +502,12 @@ def _split_c_like_line(
                 # TSX disambiguates type parameters with a constraint,
                 # default or comma. The argument list can be on a later line.
                 tag = re.match(r"<(?:>|[\w$.:\-]+(?=[\s/<>]|$))", line[i:])
+                # A bare <T> can introduce an arbitrarily complex function
+                # type. An actual JSX element also needs a matching end tag.
+                bare = re.match(r"<([\w$]+)\s*>", line[i:])
                 generic = mode != "text" and (
                     re.match(r"<(?:const\s+)?[\w$]+(?:\s+extends\b|\s*[,=])", line[i:])
-                    or re.match(r"<[\w$]+>\s*\([^<>]*?\)\s*=>", line[i:] + "\n" + next_line)
+                    or (bare and bare.group(1) not in closing_tags)
                 )
                 if tag and not generic:
                     modes.append("tag")
@@ -813,10 +819,12 @@ def _check_python_comment(comment: str, code_line: str) -> list[str]:
                 if not m_codes:
                     cats.append("bare-noqa")
                 else:
-                    codes = [c.strip() for c in re.split(r"[\s,]+", m_codes.group(1).strip()) if c.strip()]
+                    codes = re.split(r"[\s,]+", m_codes.group(1).upper())
                     if "BLE001" in codes:
                         cats.append("blind-except-noqa")
-                    elif not filewide and codes == ["E402"] and _is_complete_single_line_py_import(code_line):
+                    elif (not filewide and codes == ["E402"]
+                          and not rest[m_codes.end():].lstrip().startswith(",")
+                          and _is_complete_single_line_py_import(code_line)):
                         pass
                     else:
                         cats.append("added-noqa")
@@ -1099,16 +1107,18 @@ def _scan_comment_lang_lines(
     sh_state = _ShState()
     prev_exempt = False
 
-    for index, (lineno, text, is_added) in enumerate(entries):
+    closing_tags = frozenset(
+        re.findall(r"</\s*([\w$]+)\s*>", "\n".join(text for _, text, _ in entries))
+    ) if jsx else frozenset()
+    for lineno, text, is_added in entries:
         if lang == "python":
             code, comments, has_any_code, py_state = _split_py_line(text, py_state)
             cats: list[str] = []
             for c in comments:
                 cats.extend(_check_python_comment(c, code))
         elif lang == "js":
-            next_line = entries[index + 1][1] if jsx and index + 1 < len(entries) else ""
             code, comments, has_any_code, c_state = _split_c_like_line(
-                text, "js", c_state, jsx=jsx, next_line=next_line
+                text, "js", c_state, jsx=jsx, closing_tags=closing_tags
             )
             cats = _check_js_comments(comments) if comments else []
         elif lang == "go":

@@ -85,11 +85,31 @@ class SuppressionLintTests(unittest.TestCase):
             ["+const el = <Table<Row>>Don't forget</Table>;"],
             ["+const el = <Table<List<Row>>>Press `</Table>;"],
             ["+const el = <div a={1} / >;"],
+            ["+export interface Callable {", "+  <T>(x: T): T;", "+}"],
+            ["+export type Identity = <T>(", "+  value: T,", "+) => T;"],
             ["+type F = <T>", "+  (x: T) => T;"],
+            ["+type First = <T>(values: Array<T>) => T;"],
+            ["+type MapFn = <T>(", "+  fn: (item: T) => Array<T>", "+) => T;"],
         ):
             with self.subTest(lines=lines):
                 diff = _make_diff("app.tsx", lines + ["+// @ts-ignore"])
                 self.assertEqual([hit.category for hit in lint.lint_diff(diff)], ["ts-ignore"])
+
+    def test_shellcheck_multiple_options(self):
+        diff = _make_diff("run.sh", [
+            "+# shellcheck shell=bash disable=SC2086",
+            "+# shellcheck source=/dev/null disable=SC1091",
+            "+# shellcheck shell=bash source=/dev/null disable=SC2086,SC1091",
+            "+# shellcheck source=disable=SC2086",
+            "+# shellcheck options can include disable=SC2086",
+        ])
+        self.assertEqual([hit.line_no for hit in lint.lint_diff(diff)], [10, 11, 12])
+
+    def test_mixed_case_noqa_codes_do_not_get_import_exemption(self):
+        for codes, category in (("E402, f401, ble001", "blind-except-noqa"),
+                                ("E402 f401", "added-noqa"), ("e402, F401", "added-noqa")):
+            diff = _make_diff("app.py", [f"+import os  # noqa: {codes}"])
+            self.assertEqual([hit.category for hit in lint.lint_diff(diff)], [category])
 
     def test_shell_parameter_defaults_are_literal(self):
         for default in ("<<EOF", " # bar", " # shellcheck disable=SC2034"):
