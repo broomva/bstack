@@ -3286,9 +3286,14 @@ class _GitBlobReader:
 
 
 def _is_relevant_file_diff(file_diff: FileDiff) -> bool:
-    if file_diff.is_deleted or file_diff.is_binary or not file_diff.hunks:
+    if file_diff.is_deleted or not (is_test_file(file_diff.new_path) or is_test_file(file_diff.old_path)):
         return False
-    return is_test_file(file_diff.new_path) or is_test_file(file_diff.old_path)
+    if file_diff.is_binary or any(
+        "\x00" in line.text or re.search(r"[\udc80-\udcff]", line.text)
+        for hunk in file_diff.hunks for line in hunk.lines
+    ):
+        raise PatchParseError(f"uninspectable binary test diff: {file_diff.display_path!r}")
+    return bool(file_diff.hunks)
 
 
 def lint_file_diff(
@@ -3846,11 +3851,12 @@ def read_git_diff(base_ref: str, repo: Path) -> str:
                 "-C",
                 str(repo),
                 "diff",
+                "--text",
                 "--no-ext-diff",
                 "--no-textconv",
                 "--no-color",
                 "--unified=3",
-                f"{base_ref}...HEAD",
+                "--end-of-options", f"{base_ref}...HEAD", "--",
             ],
             capture_output=True,
             env=env,
@@ -3861,7 +3867,7 @@ def read_git_diff(base_ref: str, repo: Path) -> str:
     if proc.returncode != 0:
         err = proc.stderr.decode("utf-8", errors="replace").strip() or f"exit {proc.returncode}"
         raise RuntimeError(f"git diff --unified=3 {base_ref}...HEAD failed: {err}")
-    return proc.stdout.decode("utf-8", errors="replace")
+    return proc.stdout.decode("utf-8", errors="surrogateescape")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -3896,9 +3902,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.diff_file is not None:
             if args.diff_file == "-":
-                diff_text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+                diff_text = sys.stdin.buffer.read().decode("utf-8", errors="surrogateescape")
             else:
-                diff_text = Path(args.diff_file).read_bytes().decode("utf-8", errors="replace")
+                diff_text = Path(args.diff_file).read_bytes().decode("utf-8", errors="surrogateescape")
         else:
             base_ref = args.base or "origin/main"
             repo_path = Path(args.repo)
@@ -3907,11 +3913,11 @@ def main(argv: list[str] | None = None) -> int:
             if merge_base:
                 file_reader = _GitBlobReader(repo_path, merge_base)
         _validate_diff_structure(diff_text)
+        findings, checked = lint_diff_text(diff_text, file_reader=file_reader)
     except (OSError, UnicodeError, RuntimeError, PatchParseError) as exc:
         print(f"[lint-test-weakening] error: {exc}", file=sys.stderr)
         return 2
 
-    findings, checked = lint_diff_text(diff_text, file_reader=file_reader)
     if not findings:
         print(f"[lint-test-weakening] OK ({checked} test file(s) checked)")
         return 0

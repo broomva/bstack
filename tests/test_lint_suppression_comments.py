@@ -76,6 +76,52 @@ class SuppressionLintTests(unittest.TestCase):
         self.assertEqual(lint.lint_diff(header.replace("new file", "deleted file")
                                         + "index e69de29..0000000\n"), [])
 
+    def test_jsx_text_and_embedded_expressions(self):
+        for path in ("app.tsx", "app.jsx"):
+            diff = _make_diff(path, [
+                "+const el = <p>Don't forget</p>; // eslint-disable-line no-unused-vars",
+                "+const nested = <>",
+                "+  <em>Don't // @ts-ignore</em>",
+                "+  {items.map(x => <b>{x}</b>)}",
+                "+  {/* eslint-disable-next-line no-console */}",
+                "+</>;",
+            ])
+            self.assertEqual([(hit.line_no, hit.category) for hit in lint.lint_diff(diff)],
+                             [(10, "eslint-disable"), (14, "eslint-disable")])
+
+    def test_test_checker_rejects_opaque_patches(self):
+        for marker in ("Binary files a/test_app.py and b/test_app.py differ",
+                       "GIT binary patch\nliteral 3\nabc"):
+            patch_text = "diff --git a/test_app.py b/test_app.py\n" + marker + "\n"
+            self.assertEqual(lint.lint_diff(patch_text), [])
+            result = subprocess.run([sys.executable, "-I", str(_HERE / "lint_test_weakening.py"),
+                                     "--diff-file", "-"], input=patch_text, text=True, capture_output=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("uninspectable binary test diff", result.stderr)
+
+    def test_both_git_checkers_force_text_for_their_own_sources(self):
+        with tempfile.TemporaryDirectory() as td:
+            _init_git_repo(td)
+            root = pathlib.Path(td)
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=td, capture_output=True, check=True)
+
+            (root / ".gitattributes").write_text("* -diff\n")
+            git("add", ".")
+            git("commit", "-qm", "attributes")
+            git("switch", "-qc", "change")
+            (root / "test_app.py").write_text("x = 1  # noqa\n")
+            (root / "app.tsx").write_text("const el = <p>Don't forget</p>; // eslint-disable-line no-unused-vars\n")
+            git("add", ".")
+            git("commit", "-qm", "directives")
+            args = ["--repo", td, "--base", "main"]
+            self.assertEqual(ltw.main(args), 1)
+            self.assertEqual(lint.main(args), 1)
+            (root / "test_app.py").write_bytes(b"x = 1\x00\n")
+            git("commit", "-qam", "binary")
+            self.assertEqual(ltw.main(args), 2)
+
     def test_jsx_closing_tags_preserve_following_directives(self):
         for markup in ("<p>Hello</p>", "<><Widget /></>", "<UI.Text>x</UI.Text>"):
             diff = _make_diff("view.tsx", [f"+const x = {markup}; // eslint-disable-line no-unused-vars"])

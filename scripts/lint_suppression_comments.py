@@ -352,12 +352,15 @@ class _CLikeState:
     # Rust multiline string states.
     rust_raw_hashes: int | None = None
     rust_in_double: bool = False
+    # Nested JSX alternates tag attributes, literal children and JS expressions.
+    jsx_modes: tuple[str, ...] = ()
 
 
 def _split_c_like_line(
     line: str,
     lang: str,
     state: _CLikeState,
+    *, jsx: bool = False,
 ) -> tuple[str, list[str], bool, _CLikeState]:
     """Split JS/TS/Rust/Go line into (code_no_str, comment_tokens, has_any_code_token, next_state)."""
     i = 0
@@ -367,6 +370,7 @@ def _split_c_like_line(
     tmpl_stack = list(state.tmpl_brace_stack)
     rust_raw = state.rust_raw_hashes
     rust_double = state.rust_in_double
+    modes = list(state.jsx_modes)
     in_str: str | None = None
     code_chars: list[str] = []
     comments: list[str] = []
@@ -423,6 +427,8 @@ def _split_c_like_line(
                 # Enter executable JS/TS template interpolation `${ ... }`.
                 in_backtick = False
                 tmpl_stack.append(1)
+                if modes:
+                    modes.append("expr")
                 code_chars.append("{")
                 i += 2
                 continue
@@ -442,6 +448,38 @@ def _split_c_like_line(
                 in_str = None
             i += 1
             continue
+
+        if jsx:
+            mode = modes[-1] if modes else "js"
+            if mode == "text" and ch not in "<{":
+                # Quotes and apparent comment openers are literal JSX text.
+                has_any_code |= not ch.isspace()
+                i += 1
+                continue
+            if mode == "text" and line.startswith("</", i):
+                modes[-1] = "close"
+                i += 2
+                continue
+            if ch == "<" and (mode == "text" or _js_can_start_regex("".join(code_chars))):
+                # Do not treat TSX generic arrow parameters as elements.
+                if (re.match(r"<(?:>|[\w$.:\-]+(?=[\s/>]|$))", line[i:])
+                        and not re.match(r"<[^<>]*>\s*\(", line[i:])):
+                    modes.append("tag")
+                    has_any_code = True
+                    i += 1
+                    continue
+            if mode in ("tag", "close") and ch == ">":
+                if mode == "close" or (i and line[i - 1] == "/"):
+                    modes.pop()
+                else:
+                    modes[-1] = "text"
+                code_chars.append(">")
+                i += 1
+                continue
+            if ch == "{" and modes:
+                modes.append("expr")
+            elif ch == "}" and mode == "expr":
+                modes.pop()
 
         # Handle template interpolation brace tracking in JS/TS.
         if lang == "js" and tmpl_stack:
@@ -549,7 +587,7 @@ def _split_c_like_line(
         "".join(code_chars),
         comments,
         has_any_code,
-        _CLikeState(block_depth, in_backtick, tuple(tmpl_stack), rust_raw, rust_double),
+        _CLikeState(block_depth, in_backtick, tuple(tmpl_stack), rust_raw, rust_double, tuple(modes)),
     )
 
 
@@ -980,6 +1018,7 @@ def _scan_comment_lang_lines(
         block_depth=init_lex.block_comment_depth,
         in_backtick=init_lex.in_backtick,
     )
+    jsx = path.lower().endswith((".jsx", ".tsx"))
     sh_state = _ShState()
     prev_exempt = False
 
@@ -990,7 +1029,7 @@ def _scan_comment_lang_lines(
             for c in comments:
                 cats.extend(_check_python_comment(c, code))
         elif lang == "js":
-            code, comments, has_any_code, c_state = _split_c_like_line(text, "js", c_state)
+            code, comments, has_any_code, c_state = _split_c_like_line(text, "js", c_state, jsx=jsx)
             cats = _check_js_comments(comments) if comments else []
         elif lang == "go":
             code, comments, has_any_code, c_state = _split_c_like_line(text, "go", c_state)
