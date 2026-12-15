@@ -524,6 +524,7 @@ def _validate_diff_structure(diff_text: str) -> None:
     if raw_lines and raw_lines[-1] == "":
         raw_lines.pop()
 
+    git_header_only = False
     saw_any_header = False
     in_file = False
     in_binary_patch = False
@@ -567,6 +568,9 @@ def _validate_diff_structure(diff_text: str) -> None:
                 continue
 
         if line.startswith("diff --git "):
+            if git_header_only:
+                raise PatchParseError(f"missing patch after git header before line {idx}")
+            git_header_only = True
             if pending_old_hdr:
                 raise PatchParseError(f"incomplete file header pair before line {idx}")
             saw_any_header = True
@@ -580,6 +584,7 @@ def _validate_diff_structure(diff_text: str) -> None:
                 raise PatchParseError(f"duplicate '--- ' header without matching '+++ ' at line {idx}")
             saw_any_header = True
             in_file = True
+            git_header_only = False
             pending_old_hdr = True
             have_file_pair = False
             continue
@@ -606,10 +611,15 @@ def _validate_diff_structure(diff_text: str) -> None:
         if line == "GIT binary patch":
             if not in_file:
                 raise PatchParseError(f"binary patch without preceding file header at line {idx}")
+            git_header_only = False
             in_binary_patch = True
             continue
 
         if in_file and line.startswith(ALLOWED_METADATA_PREFIXES):
+            # Mode changes, empty files, copies and renames can lack hunks.
+            if line.startswith(("new mode ", "new file mode ", "deleted file mode ",
+                                "copy to ", "rename to ", "Binary files ")):
+                git_header_only = False
             continue
 
         if line.startswith(("+", "-")):
@@ -628,6 +638,8 @@ def _validate_diff_structure(diff_text: str) -> None:
         raise PatchParseError("incomplete file header pair ('--- ' without '+++ ') at end of diff")
     if need_hunk:
         raise PatchParseError("missing hunk after file headers at end of diff")
+    if git_header_only:
+        raise PatchParseError("missing patch after git header at end of diff")
     if not saw_any_header:
         raise PatchParseError("non-empty input contains no unified diff headers")
 

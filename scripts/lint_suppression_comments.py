@@ -114,8 +114,8 @@ PY_TYPE_IGNORE_RE = re.compile(
 
 # JS/TS directive syntax (anchored at comment start, allowing JSDoc leading `*` in `/** biome-ignore-all */`).
 JS_COMMENT_LEAD_RE = re.compile(r"^[\s*]*")
-JS_TS_IGNORE_RE = re.compile(r"^@ts-(?:ignore|nocheck)\b")
-JS_TS_EXPECT_RE = re.compile(r"^@ts-expect-error\b")
+JS_TS_IGNORE_RE = re.compile(r"^(?:/\s*)?@ts-(?:ignore|nocheck)\b")
+JS_TS_EXPECT_RE = re.compile(r"^(?:/\s*)?@ts-expect-error\b")
 JS_ESLINT_RE = re.compile(r"^eslint-disable(?:-next-line|-line)?\b")
 JS_BIOME_RE = re.compile(r"^biome-ignore(?:-all)?\b")
 JS_REGEX_PREFIX_KW = frozenset(
@@ -130,7 +130,7 @@ RS_RISKY_LINT_RE = re.compile(
 
 # Shell directive syntax (anchored at comment start).
 SH_SHELLCHECK_RE = re.compile(r"^\s*shellcheck\s+disable\s*=", re.IGNORECASE)
-SH_HEREDOC_DELIM_RE = re.compile(r"^(-?)\s*(?:\\([A-Za-z_][A-Za-z0-9_]*)|'([^']+)'|\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_]*))")
+SH_HEREDOC_DELIM_RE = re.compile(r"^(-?)\s*(?:\\([^\s;&|<>()]+)|'([^']+)'|\"([^\"]+)\"|([^\s;&|<>()]+))")
 
 # Go directive syntax (anchored at comment start).
 GO_NOLINT_RE = re.compile(r"^\s*nolint\b")

@@ -67,6 +67,21 @@ class SuppressionLintTests(unittest.TestCase):
                                       input=b"--- a/app.py\n+++ b/app.py\n", capture_output=True)
                 self.assertEqual(proc.returncode, 2, proc.stderr)
 
+    def test_git_metadata_without_change_is_truncated(self):
+        incomplete = "diff --git a/app.py b/app.py\nindex 1111111..2222222 100644\n"
+        for suffix in ("", _make_diff("other.py", ["+x = 1"])):
+            with self.assertRaises(lint.PatchParseError):
+                lint.lint_diff(incomplete + suffix)
+        mode = "diff --git a/app.py b/app.py\nold mode 100644\nnew mode 100755\n"
+        self.assertEqual(lint.lint_diff(mode), [])
+
+    def test_triple_slash_directive_and_shell_delimiter(self):
+        ts = _make_diff("app.ts", ["+/// @ts-ignore", '+const x: number = "abc"'])
+        self.assertEqual([hit.category for hit in lint.lint_diff(ts)], ["ts-ignore"])
+        sh = _make_diff("run.sh", ["+cat <<END-DATA", "+# shellcheck disable=SC1111",
+                                   "+END-DATA", "+# shellcheck disable=SC2086"])
+        self.assertEqual([hit.line_no for hit in lint.lint_diff(sh)], [13])
+
     def test_arithmetic_command_is_not_a_heredoc(self):
         for lines in (["+(( mask = 1 << bits ))"], ["+((", "+mask = 1 << bits", "+))"]):
             diff = _make_diff("run.bash", lines + ["+# shellcheck disable=SC2086", "+echo $var"])
