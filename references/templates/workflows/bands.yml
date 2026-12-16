@@ -37,7 +37,7 @@ jobs:
     env:
       BANDS_FILE: .control/bands/ci-failure-rate.yaml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Fetch bstack
