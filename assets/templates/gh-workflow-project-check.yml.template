@@ -7,10 +7,10 @@ jobs:
     if: github.event.repository.private == false || vars.PROJECT_CHECK_RUNNER != ''
     runs-on: ${{ vars.PROJECT_CHECK_RUNNER || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install pinned project tools

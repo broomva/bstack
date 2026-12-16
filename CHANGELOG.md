@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.60.0 — 2026-12-15
+
+### Bootstrap Node 24 workflows and check feature coverage by default
+
+- Generated projects, reference workflows and bstack CI use Node 24 actions.
+  CI checks the action versions in a freshly generated project and the shipped workflows.
+- Bootstrap adds a feature map and checks for new production lint suppressions.
+  Doctor reports both checks as advisories. The generated workflow enforces them
+  on pull requests and default-branch pushes.
+
+### Migration
+
+- Update self-hosted runners to v2.327.1 or later for Node 24.
+  Bootstrap preserves existing workflow files. Update existing uses of checkout,
+  setup-python and upload-artifact to v7 and github-script to v9.
+- Map product files under src, app and lib to features and verification commands
+  before changing them. The starter map covers scripts.
+
 ## 0.59.1 — 2026-12-15
 
 ### Fix the skills installer guidance and select the current CLI

@@ -6,16 +6,16 @@ jobs:
   generate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: broomva/skills
           ref: 463bfba317163aca3016184079aa7c75df35b2bf
           path: .tools/skills
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Generate released tree
@@ -25,6 +25,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install PyYAML==6.0.3
           export PATH="$RUNNER_TEMP/venv/bin:$PATH" BSTACK_CORRECT="$PWD/.tools/skills/skills/governance/correct/scripts/correct.py"
           scripts/generate-project-template.sh "$RUNNER_TEMP/generated"
+      - name: Check Node 24 actions in generated workflows, reference templates and CI
+        run: '"$RUNNER_TEMP/venv/bin/python" -I tests/check_workflow_actions.py "$RUNNER_TEMP/generated"'
       - name: Verify the generated CI uses this release and the same registry runner
         run: |
           set -eu
