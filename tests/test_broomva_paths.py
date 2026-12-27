@@ -1289,10 +1289,11 @@ class Round6(Tmp):
         self.assertEqual(out.stdout, f"{cr}\n".encode(), "bytes: text mode would translate the \\r")
 
     def test_git_that_leaves_its_pipes_open_still_times_out(self) -> None:
-        # git exits, but a process it started holds stdout open past the deadline.
+        # Keep only stdout open. If both pipes close together, the stderr reader
+        # can lose the race after the deadline and mask a missing stdout timeout.
         bindir = self.tmp / "bin"
         bindir.mkdir()
-        (bindir / "git").write_text(f'#!/bin/sh\nsleep {bp.GIT_TIMEOUT + 4} &\nexec "{shutil.which("git")}" "$@"\n')
+        (bindir / "git").write_text(f'#!/bin/sh\nsleep {bp.GIT_TIMEOUT + 4} 2>/dev/null &\nexec "{shutil.which("git")}" "$@"\n')
         (bindir / "git").chmod(0o755)
         repo = make_repo(self.tmp / "r")
         # Without the deadline the call returns the repo once the sleep ends; with it, an error.

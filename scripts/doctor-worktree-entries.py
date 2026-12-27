@@ -75,6 +75,8 @@ grammar is annotated unresolved.
   decoded. For a LaunchAgent the entry is the Program and every
   ProgramArguments string together.
 
+On macOS the walker skips automount roots to avoid activating system maps
+from an internal slash. Explicit path words crossing them are unresolved.
 Only a fully readable entry is scanned. The principle of the scan: a reading may
 only ADD candidates; the raw text is always a candidate too. No rule replaces the
 text it interprets (a word by its value after `=`, a word joined with the next),
@@ -165,6 +167,7 @@ null. A usage error prints mode null.
 """
 import argparse
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -274,11 +277,26 @@ def tree_root(path):
     return top
 
 
+@functools.lru_cache(maxsize=1)
+def automount_roots():
+    """Identify Darwin autofs roots once, including their aliases on the data volume."""
+    if sys.platform != 'darwin':
+        return frozenset()
+    try:
+        table = subprocess.check_output(['/sbin/mount', '-t', 'autofs'], text=True, timeout=3)
+        roots = re.findall(r'^.*? on (.+) \(autofs[,)]', table, re.MULTILINE)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        roots = ['/home']  # Darwin's standard auto_home map when the mount table is unavailable.
+    return frozenset(identity(st) for path in roots if (st := stat_or_none(path)) is not None)
+
+
 class FileSystem:
     """Directory listings (folded) and stat answers, cached for one entry."""
 
     def __init__(self):
         self.listings = {}
+        self.automounts = automount_roots()
+        self.skipped = False
 
     def folded_names(self, folder):
         if folder not in self.listings:
@@ -298,6 +316,12 @@ class FileSystem:
         component stops growing only when its folded spelling starts no folded
         name in its directory (see fold), so the walk costs a few listings.
         """
+        self.skipped = False
+        if self.automounts:
+            st = stat_or_none(base)
+            if st is not None and identity(st) in self.automounts:
+                self.skipped = True
+                return
         folder, component = base, ''
         for length, c in enumerate(rest, 1):
             if c == '/':
@@ -305,6 +329,9 @@ class FileSystem:
                     nested = os.path.join(folder, component)
                     st = stat_or_none(nested)
                     if st is None or not stat.S_ISDIR(st.st_mode):
+                        return
+                    if identity(st) in self.automounts:
+                        self.skipped = True
                         return
                     folder, component = nested, ''
                 continue
@@ -317,7 +344,9 @@ class FileSystem:
             if special or key in names:
                 joined = os.path.join(folder, component)
                 st = stat_or_none(joined)
-                if st is not None:
+                # Do not probe .git on an automount prefix. Keep growing the
+                # component so that an unrelated longer name still matches.
+                if st is not None and identity(st) not in self.automounts:
                     yield os.path.normpath(joined), st, length
 
 
@@ -394,6 +423,7 @@ def named_paths(text, home, cwd=None):
         resolves it), except where it lies inside an absolute path found above.
     """
     fs = FileSystem()
+    skipped = False
     files, seen, folders, covered = [], set(), {}, []
 
     word_start = set()  # identities reached from a start that begins a word
@@ -422,6 +452,7 @@ def named_paths(text, home, cwd=None):
                     add(path, st, begins_word)
                 elif stat.S_ISDIR(st.st_mode) and tree_root(path) is not None:
                     add_folder(path, st)
+            skipped |= begins_word and fs.skipped
     starts = [i for i in range(len(text))
               if (i == 0 or text[i - 1] in RELATIVE_STARTS_AFTER)
               and text[i] not in DELIMITERS and text[i] not in '/~$']
@@ -432,7 +463,8 @@ def named_paths(text, home, cwd=None):
                 for path, st, _ in fs.walk(folder, variant):
                     if stat.S_ISREG(st.st_mode):
                         add(path, st)
-    unresolved = []
+                skipped |= fs.skipped
+    unresolved = ['automount traversal skipped'] if skipped else []
     for start, piece in relative_readings(text):
         if '/' not in piece or piece.startswith(('/', '~/', '$HOME/', '${HOME}/', '-')) or piece in STANDARD_STREAMS:
             continue
