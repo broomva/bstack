@@ -64,6 +64,7 @@ jobs:
 
       - name: Record tested revision
         id: finish
+        if: ${{ !cancelled() && steps.initial.outcome == 'success' }}
         env:
           INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
         run: python3 -I -B scripts/ci_candidate.py finish
@@ -109,6 +110,7 @@ jobs:
 
       - name: Record tested revision
         id: finish
+        if: ${{ !cancelled() && steps.initial.outcome == 'success' }}
         env:
           INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
         run: python3 -I -B scripts/ci_candidate.py finish
@@ -151,6 +153,7 @@ jobs:
 
       - name: Record tested revision
         id: finish
+        if: ${{ !cancelled() && steps.initial.outcome == 'success' }}
         env:
           INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
         run: python3 -I -B scripts/ci_candidate.py finish
@@ -199,22 +202,11 @@ jobs:
         # env override for the bootstrap skill-install loop). The full
         # `tests/*.test.sh` suite now runs on every PR — no more vetted
         # allowlist.
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          fail=0
-          for t in tests/*.test.sh; do
-            echo ""
-            echo "=== $t ==="
-            if ! bash "$t"; then
-              echo "::error file=$t::test failed"
-              fail=1
-            fi
-          done
-          exit "$fail"
+        run: bash scripts/run-ci-suites.sh tests
 
       - name: Record tested revision
         id: finish
+        if: ${{ !cancelled() && steps.initial.outcome == 'success' }}
         env:
           INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
         run: python3 -I -B scripts/ci_candidate.py finish
@@ -247,22 +239,11 @@ jobs:
         #   03 — status surface (Phase 2 v0.5.0)
         #   04 — schemas validate (Phase 3 v0.6.0)
         #   05 — crystallize detector (Phase 7 v0.9.5)
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          fail=0
-          for t in tests/canary/*.test.sh; do
-            echo ""
-            echo "=== $t ==="
-            if ! bash "$t"; then
-              echo "::error file=$t::canary failed"
-              fail=1
-            fi
-          done
-          exit "$fail"
+        run: bash scripts/run-ci-suites.sh tests/canary
 
       - name: Record tested revision
         id: finish
+        if: ${{ !cancelled() && steps.initial.outcome == 'success' }}
         env:
           INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
         run: python3 -I -B scripts/ci_candidate.py finish

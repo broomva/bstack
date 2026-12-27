@@ -1,4 +1,4 @@
-"""Bind a successful job to the Git object checked out for its workflow event."""
+"""Bind a job to the Git object checked out for its workflow event."""
 import json
 import os
 from pathlib import Path

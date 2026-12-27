@@ -68,6 +68,23 @@ class Candidate(unittest.TestCase):
             self.assertIn("BSTACK_CI_RECEIPT ", log.getvalue())
             self.assertEqual(output.read_text(), line * 2)
 
+    def test_failed_suite_survives_a_long_log_and_empty_is_not_green(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            def run():
+                return subprocess.run(["bash", str(ROOT/"scripts/run-ci-suites.sh"), tmp],
+                                      text=True, capture_output=True)
+            self.assertNotEqual(run().returncode, 0)
+            first = Path(tmp) / "a failing.test.sh"
+            first.write_text("exit 2\n")
+            (Path(tmp) / "later.test.sh").write_text("printf '%40000s' later\n")
+            result = run()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertGreater(len(result.stdout), 32000)
+            self.assertIn("Suites executed: 2, failed: 1", result.stdout[-500:])
+            self.assertIn(f"Failed suite: {first}", result.stdout[-500:])
+            first.write_text("exit 0\n")
+            self.assertEqual(run().returncode, 0)
+
     def test_merge_parents_survive_depth_one_checkout(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "origin"

@@ -64,8 +64,10 @@ CI runs the same checks via `.github/workflows/ci.yml`.
 ## Tested revisions
 
 Each CI job checks the local commit against the event before working and
-again after success. Pull requests also require the exact ordered base and
-head parents. The **Tested revisions** job collects one `BSTACK_CI_RECEIPT`
+again on completion, including failure. Cancelled runs may have no receipt.
+The test and canary jobs repeat failed suite names at the end of their logs.
+An empty suite directory fails. Pull requests require the exact ordered base
+and head parents. The **Tested revisions** job collects one `BSTACK_CI_RECEIPT`
 line per job in a short log, including the run, attempt, commit, tree and
 parents. A partial rerun can retain successful jobs from an earlier attempt
 of that same run. Missing or conflicting outputs fail the summary.
