@@ -1,0 +1,19 @@
+name: Reconsider a duplicate
+description: Ask for a fresh review when a duplicate closure seems incorrect.
+body:
+  - type: markdown
+    attributes:
+      value: Remove private information. You can also comment on the original report.
+  - type: input
+    id: original
+    attributes:
+      label: Closed issue and proposed canonical issue numbers
+    validations:
+      required: true
+  - type: textarea
+    id: difference
+    attributes:
+      label: What may have been missed?
+      description: A different trigger, version or remaining failure helps. No root cause analysis required.
+    validations:
+      required: true
