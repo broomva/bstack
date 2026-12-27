@@ -12,18 +12,25 @@ jobs:
   lint:
     name: Lint shell + JSON templates
     runs-on: ubuntu-latest
+    outputs:
+      receipt: ${{ steps.finish.outputs.receipt }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Verify event and checkout
+        id: initial
+        run: python3 -I -B scripts/ci_candidate.py start
 
       - name: ShellCheck (scripts + bin)
         run: |
           # Only lint files that have a shebang we recognize.
           set -euo pipefail
-          mapfile -t targets < <(
-            find scripts bin -type f \( -name "*.sh" -o ! -name "*.*" \) 2>/dev/null \
-              | xargs -I {} sh -c 'head -n1 "{}" | grep -q "^#!.*sh" && echo "{}"' \
-              | sort -u
-          )
+          targets=()
+          while IFS= read -r -d '' candidate; do
+            if head -n1 "$candidate" | grep -q "^#!.*sh"; then
+              targets+=("$candidate")
+            fi
+          done < <(find scripts bin -type f \( -name "*.sh" -o ! -name "*.*" \) -print0)
           if [ "${#targets[@]}" -eq 0 ]; then
             echo "No shell scripts found to lint."
             exit 0
@@ -34,7 +41,7 @@ jobs:
           #   SC2155 — declare-and-assign masks return code (intentional).
           #   SC2034 — unused variable. Several scripts intentionally name
           #            variables that are only used in conditional branches
-          #            shellcheck can't see. Suppressed at the lint gate;
+          #            the linter can't see. Suppressed at the lint gate;
           #            per-file SC2034 audit is a follow-up.
           shellcheck --severity=warning \
             --exclude=SC1091,SC2155,SC2034 \
@@ -55,14 +62,26 @@ jobs:
           done
           exit "$fail"
 
+      - name: Record tested revision
+        id: finish
+        env:
+          INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
+        run: python3 -I -B scripts/ci_candidate.py finish
+
   doctor:
     name: bstack doctor (primitive-contract lint)
     runs-on: ubuntu-latest
+    outputs:
+      receipt: ${{ steps.finish.outputs.receipt }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify event and checkout
+        id: initial
+        run: python3 -I -B scripts/ci_candidate.py start
 
       - name: Run doctor against templates
         run: |
@@ -84,17 +103,30 @@ jobs:
 
       - name: Run isolated hygiene regressions
         run: |
+          python3 -I -B tests/test_ci_candidate.py
           python3 -I tests/test_feature_map_check.py
           python3 -I tests/test_lint_suppression_comments.py
+
+      - name: Record tested revision
+        id: finish
+        env:
+          INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
+        run: python3 -I -B scripts/ci_candidate.py finish
 
   control-readers:
     name: control reader ratchet
     runs-on: ubuntu-latest
+    outputs:
+      receipt: ${{ steps.finish.outputs.receipt }}
     steps:
       - uses: actions/checkout@v7
         with:
           # The base commit and the merge base must exist for --base-ref.
           fetch-depth: 0
+
+      - name: Verify event and checkout
+        id: initial
+        run: python3 -I -B scripts/ci_candidate.py start
 
       - name: Ratchet code files that mention the legacy .control folder
         # BRO-4083. A code file that mentions `.control` must already be in
@@ -117,11 +149,23 @@ jobs:
             python3 scripts/check_control_readers.py
           fi
 
+      - name: Record tested revision
+        id: finish
+        env:
+          INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
+        run: python3 -I -B scripts/ci_candidate.py finish
+
   tests:
     name: tests/*.test.sh
     runs-on: ubuntu-latest
+    outputs:
+      receipt: ${{ steps.finish.outputs.receipt }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Verify event and checkout
+        id: initial
+        run: python3 -I -B scripts/ci_candidate.py start
 
       - name: Install python deps for tests
         # PyYAML is the primary parser path for validate-skill-frontmatter.py
@@ -169,12 +213,24 @@ jobs:
           done
           exit "$fail"
 
+      - name: Record tested revision
+        id: finish
+        env:
+          INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
+        run: python3 -I -B scripts/ci_candidate.py finish
+
   canary:
     name: bstack canary suite (substrate invariants)
     runs-on: ubuntu-latest
     needs: [lint, doctor]
+    outputs:
+      receipt: ${{ steps.finish.outputs.receipt }}
     steps:
       - uses: actions/checkout@v7
+
+      - name: Verify event and checkout
+        id: initial
+        run: python3 -I -B scripts/ci_candidate.py start
 
       - name: Install jq + python deps for canary
         run: |
@@ -204,3 +260,22 @@ jobs:
             fi
           done
           exit "$fail"
+
+      - name: Record tested revision
+        id: finish
+        env:
+          INITIAL_RECEIPT: ${{ steps.initial.outputs.receipt }}
+        run: python3 -I -B scripts/ci_candidate.py finish
+
+  provenance:
+    name: Tested revisions
+    needs: [lint, doctor, control-readers, tests, canary]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify and summarize job receipts
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: python3 -I -B scripts/ci_candidate.py collect
