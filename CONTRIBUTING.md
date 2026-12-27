@@ -2,6 +2,37 @@
 
 Thanks for opening a PR. bstack is the substrate that turns an agent-driven workspace into a self-operating system — every change to it propagates to every install. The contribution rules below exist to keep that propagation reliable.
 
+## Duplicate review and appeals
+
+Use the bug report form for failures. A maintainer can compare a report with
+the original canonical issue using redacted, independently reproduced evidence.
+Use consistent short identifiers for the affected surface, version, reproducer
+and cause. Omit unknown fields and set verified only after confirming all four.
+Never use a placeholder for missing evidence.
+
+```sh
+python3 -I scripts/triage.py <<'JSON'
+{
+  "report": {"id": 2, "surface": "install", "version": "1.0", "reproducer": "empty-home", "cause": "bad-path", "verified": true},
+  "canonical": {"id": 1, "surface": "install", "version": "1.0", "reproducer": "empty-home", "cause": "bad-path", "verified": true}
+}
+JSON
+```
+
+Only `suggest_link` proposes a duplicate. Before closing manually, check the
+canonical issue is accessible and still covers the failure, preserve new
+evidence there, and comment on the original with the link, matching evidence
+and how to appeal. Keep distinct and waiting reports open. Ask for missing
+details without an expiry deadline.
+
+To appeal, comment on the closed report or use **Reconsider a duplicate**.
+Reviewers pass `"appeal": true` at the top level to suspend matching. Have
+another maintainer review the difference, unmark an incorrect duplicate,
+reopen the original and link the decision on both threads. Pass
+`"reopened": true` to keep it open. When auditing, count actual closures,
+appeals and reopenings separately from suggestions. An empty sample gives
+no estimate of correctness.
+
 ## Branch + PR shape
 
 - **Branch names**: `feat/<slug>`, `fix/<slug>`, `chore/<slug>`, `docs/<slug>`.

@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a failure, including a regression that resembles another issue.
+body:
+  - type: markdown
+    attributes:
+      value: Remove credentials, private paths and identifying information before submitting.
+  - type: input
+    id: environment
+    attributes:
+      label: Affected command, version and environment
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproducer
+      description: Include the expected and actual behavior. Describe missing evidence if blocked.
+    validations:
+      required: true
+  - type: textarea
+    id: related
+    attributes:
+      label: Related issues and differences
