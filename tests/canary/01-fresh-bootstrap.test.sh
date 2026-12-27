@@ -40,12 +40,11 @@ mkdir -p "$TW/.claude"
 # Run bootstrap against the fresh workspace.
 # BSTACK_SKIP_SKILLS=1 skips the network-bound `npx skills add` loop.
 echo "Step 1: bstack bootstrap"
-if HOME="$TH" \
-    BROOMVA_WORKSPACE="$TW" \
-    BSTACK_SKIP_SKILLS=1 \
-    BSTACK_STATE_DIR="$TH/.bstack" \
-    BROOMVA_STATE_DIR="$TH/.config/broomva/bstack" \
-    bash "$REPO/scripts/bootstrap.sh" >/dev/null 2>&1; then
+# Bootstrap and doctor must agree on the home, even on a configured runner.
+export HOME="$TH" BROOMVA_HOME="$TH/.broomva" BSTACK_DOCTOR_HOME="$TH"
+export BROOMVA_WORKSPACE="$TW" BSTACK_STATE_DIR="$TH/.bstack"
+export BROOMVA_STATE_DIR="$TH/.config/broomva/bstack"
+if BSTACK_SKIP_SKILLS=1 bash "$REPO/scripts/bootstrap.sh" >/dev/null 2>&1; then
     pass "bootstrap.sh exited 0"
 else
     fail "bootstrap.sh exited non-zero"
@@ -115,25 +114,21 @@ else
     fail "loop-wire hook marker missing (actuation wire not wired at SessionStart)"
 fi
 
-# Step 4: doctor runs cleanly (no crash) and produces the expected report
-# shape. Doctor reports gaps for primitive mechanisms that depend on
-# companion-skill installs not yet present in this minimal fixture — that
-# is expected; the canary asserts doctor *runs*, not that the fresh
-# minimal workspace passes every check. Full-install compliance is the
-# job of canary/06 once skills auto-install ships (Phase 4 deliverable).
+# Check both the summary and status of the same invocation.
 echo ""
-echo "Step 4: bstack doctor --quiet runs without crashing"
-out=$(BROOMVA_WORKSPACE="$TW" bash "$REPO/scripts/doctor.sh" --quiet 2>&1 || true)
+echo "Step 4: bstack doctor --quiet on the bootstrapped fixture"
+out=$(bash "$REPO/scripts/doctor.sh" --quiet 2>&1)
+doctor_rc=$?
 if echo "$out" | grep -qE "\[bstack doctor\] [0-9]+/[0-9]+"; then
     pass "doctor produced summary line (gaps OK on minimal fixture)"
 else
     echo "$out" | tail -10 | sed 's/^/    /'
     fail "doctor did not produce expected summary line"
 fi
-# Sanity: doctor exits 0 (never blocks a session per HC-1 invariant).
-if BROOMVA_WORKSPACE="$TW" bash "$REPO/scripts/doctor.sh" --quiet >/dev/null 2>&1; then
-    pass "doctor exit 0 (HC-1: never block)"
+if [ "$doctor_rc" -eq 0 ]; then
+    pass "doctor exit 0"
 else
+    echo "$out" | tail -10 | sed 's/^/    /'
     fail "doctor exited non-zero on minimal fixture"
 fi
 
