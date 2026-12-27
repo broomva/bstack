@@ -3,11 +3,23 @@ import json
 import sys
 
 
+FIELDS = ("surface", "version", "environment", "reproducer", "cause")
+
+
+def unique_keys(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("repeated field")
+    return result
+
+
 def observation(value):
     if not isinstance(value, dict) or type(value.get("id")) is not int or value["id"] <= 0:
         raise ValueError("expected a positive issue number")
+    if value.keys() - {"id", "verified", *FIELDS}:
+        raise ValueError("unknown observation field, put appeal and reopened at the top level")
     fields = []
-    for key in ("surface", "version", "reproducer", "cause"):
+    for key in FIELDS:
         field = value.get(key, "")
         if not isinstance(field, str):
             raise ValueError(f"expected text for {key}")
@@ -37,6 +49,6 @@ def recommend(report, canonical=None, *, appeal=False, reopened=False):
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(recommend(**json.load(sys.stdin)), sort_keys=True))
+        print(json.dumps(recommend(**json.load(sys.stdin, object_pairs_hook=unique_keys)), sort_keys=True))
     except (ValueError, TypeError) as exc:
         sys.exit(f"invalid triage record: {exc}")
